@@ -94,7 +94,7 @@ docker compose start mingyu-server
 
 - 升级前备份 `mingyu.db`（停服时含 `-wal`/`-shm`）、`config.toml`、`session.key`、
   `token.key` 与封面/歌词 sidecar
-- 升级：替换 `./mingyu-server`（或重新 `make server-linux`）后执行 `docker compose up -d`，
+- 升级：替换 `./mingyu-server`（或重新 `make server-linux`）后执行 `docker compose up -d --force-recreate`，
   再重新生成/解压并同步 `web/dist/`
 - 回滚：停服，恢复匹配的二进制与数据库快照/配置；`-restore` 不会覆盖已有数据库
 

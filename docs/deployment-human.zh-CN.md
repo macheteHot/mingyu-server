@@ -67,7 +67,7 @@ curl -fsS http://127.0.0.1:4533/healthz   # {"status":"ok"}
 
 `docker-compose.yml` 使用 `alpine:3.22`，容器启动时安装 `ffmpeg`、`curl` 和
 `su-exec`，不需要预先构建 Mingyu 镜像。容器挂载 `./mingyu-server`、`./data` 和
-`./config.toml`；升级时替换二进制后重新执行 `docker compose up -d` 即可。
+`./config.toml`；升级时替换二进制后重新执行 `docker compose up -d --force-recreate` 即可。
 
 裸机运行时直接执行：
 
@@ -172,7 +172,7 @@ DataDir = ""    # 可选的应用数据子目录，保持与曲库分离
 - 备份 `config.toml`、`data/`（`mingyu.db`、`session.key`、`token.key`）与曲库。服务每天
   02:00 在 `AppDataPath/backups` 生成 SQLite 快照（`BackupKeep` 默认 3）
 - 停服时手动快照：`./mingyu-server -config config.toml -backup /safe/dir` 与 `-restore`
-- 升级：先备份，替换 `./mingyu-server`（或重新构建二进制），执行 `docker compose up -d`，
+- 升级：先备份，替换 `./mingyu-server`（或重新构建二进制），执行 `docker compose up -d --force-recreate`，
   再重新构建/替换并同步 `web/dist/` 到静态服务器
 
 ## 裸机 / systemd（可选）

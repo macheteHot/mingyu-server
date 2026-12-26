@@ -52,7 +52,7 @@ go run . -config config.dev.toml   # 后端 API：http://127.0.0.1:4533/api/docs
 ```bash
 cp config.example.toml config.toml
 make server-linux   # 或从 Release 下载 Linux 二进制
-docker compose up -d
+docker compose up -d --force-recreate
 ```
 
 `docker-compose.yml` 会挂载 `./mingyu-server`、`./data:/data` 和 `./config.toml:/config/config.toml`，只发布后端 `127.0.0.1:4533`，并在容器启动时安装 ffmpeg。空的 `config.toml` 即可使用：`DataFolder=/data`、`Auth.Mode=builtin`，首次启动自动生成 `/data` 下的 `session.key` 和 `token.key`。前端不包含在容器内，请单独托管 `web/dist/`。

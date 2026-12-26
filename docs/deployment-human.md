@@ -78,7 +78,7 @@ curl -fsS http://127.0.0.1:4533/healthz   # {"status":"ok"}
 `docker-compose.yml` uses `alpine:3.22` and installs `ffmpeg`, `curl` and
 `su-exec` on container start, so no prebuilt Mingyu image is required. The
 container mounts `./mingyu-server`, `./data` and `./config.toml`; replace the
-binary file and rerun `docker compose up -d` to upgrade.
+binary file and rerun `docker compose up -d --force-recreate` to upgrade.
 
 For a bare-metal install, run the binary directly:
 
@@ -194,7 +194,7 @@ is read-only and provided by the deployer.
 - Manual snapshots while stopped: `./mingyu-server -config config.toml -backup
   /safe/dir` and `-restore`.
 - Upgrade: back up, replace `./mingyu-server` (or rebuild the binary),
-  `docker compose up -d`, then rebuild/replace and sync `web/dist/` on the
+  `docker compose up -d --force-recreate`, then rebuild/replace and sync `web/dist/` on the
   static host.
 
 ## Manual / systemd (optional)

@@ -52,7 +52,7 @@ Or run the backend container using the supplied Compose file and a Linux binary:
 ```bash
 cp config.example.toml config.toml
 make server-linux   # or download the linux binary from a release
-docker compose up -d
+docker compose up -d --force-recreate
 ```
 
 `docker-compose.yml` mounts `./mingyu-server`, `./data:/data` and `./config.toml:/config/config.toml`, publishes the backend on `127.0.0.1:4533`, and installs ffmpeg inside the container at startup. An empty `config.toml` works: `DataFolder=/data`, `Auth.Mode=builtin`, and `session.key` / `token.key` are generated under `/data` on first start. The frontend is not part of the container; serve `web/dist/` separately.

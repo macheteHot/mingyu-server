@@ -211,7 +211,7 @@ Acceptance:
   `./mingyu-server -config <config> -backup <dir>`), plus `config.toml`,
   `TokenEncryptionKey`, `SessionSecret`/`session.key`, cookies and covers.
 - Upgrade: replace `./mingyu-server` with the new binary (or rebuild with
-  `make server-linux`) and run `docker compose up -d`; replace/sync `web/dist/`;
+  `make server-linux`) and run `docker compose up -d --force-recreate`; replace/sync `web/dist/`;
   then re-verify health and login.
 - Rollback: stop the container/service and restore the previous binary and
   matching database snapshot/config. `-restore` refuses to overwrite an existing
