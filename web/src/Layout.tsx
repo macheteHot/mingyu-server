@@ -14,6 +14,7 @@ import {
   QuestionCircleOutlined,
   RobotOutlined,
   SearchOutlined,
+  SoundOutlined,
   TeamOutlined,
   ThunderboltOutlined,
   UnorderedListOutlined,
@@ -116,7 +117,7 @@ export default function Layout({ me, section, onSelect, children }: Props) {
         { id: 'libraryAdmin', label: t('曲库管理'), icon: <FolderOpenOutlined /> },
         { id: 'lyrics', label: t('歌词'), icon: <FileTextOutlined /> },
         { id: 'clean', label: t('刮削'), icon: <ThunderboltOutlined /> },
-        { id: 'sources', label: t('音源'), icon: <ApiOutlined /> },
+        { id: 'sources', label: t('音源'), icon: <SoundOutlined /> },
       ],
     },
     {
