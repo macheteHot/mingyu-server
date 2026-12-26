@@ -10,6 +10,7 @@ import (
 
 	"github.com/macheteHot/mingyu-server/internal/lyric"
 	"github.com/macheteHot/mingyu-server/internal/media"
+	"github.com/macheteHot/mingyu-server/internal/online"
 	"github.com/macheteHot/mingyu-server/internal/store"
 )
 
@@ -68,7 +69,7 @@ func lyricsRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/songs/{id}/lyrics/request",
 			Summary:     "High-precision lyric request progress",
-			Description: "Lightweight polling endpoint for a song's high-precision lyric request. Returns the same caller-visible request fields as the lyrics response and song detail (state, canRequest, requestedByMe, message, taskId, issueId), plus progress (current stage, stageDetail, stageUpdatedAt, createdAt, startedAt, attempts) while a generation task is active and pollAfterMs (3000) as a polling hint. It never triggers generation, writes state or exposes requester names, token usage or raw provider errors. Returns state \"none\" when no request is active and 404 for unknown songs.",
+			Description: "Lightweight polling endpoint for a song's high-precision lyric request. Returns the same caller-visible request fields as the lyrics response and song detail (state, canRequest, requestedByMe, message, taskId, issueId), plus progress (current stage, stageDetail, stageUpdatedAt, createdAt, startedAt, attempts) while a generation task is active and pollAfterMs (3000) as a polling hint. It never triggers generation, writes state or exposes requester names, token usage or raw provider errors. Returns state \"none\" when no request is active, 404 for unknown songs and 409 conflict for temporary online songs.",
 			Tag:         TagLyrics,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleSongLyricsRequestProgress,
@@ -80,6 +81,7 @@ func lyricsRoutes() []RouteSpec {
 				{Status: http.StatusUnauthorized, Type: ErrorResponse{}, Description: "Missing or invalid token"},
 				{Status: http.StatusForbidden, Type: ErrorResponse{}, Description: "Cross-site cookie-authenticated request rejected"},
 				{Status: http.StatusNotFound, Type: ErrorResponse{}, Description: "Song not found"},
+				{Status: http.StatusConflict, Type: ErrorResponse{}, Description: "Temporary online songs cannot use the high-precision lyrics request workflow"},
 				{Status: http.StatusInternalServerError, Type: ErrorResponse{}, Description: "Could not load lyric request"},
 			},
 		},
@@ -87,7 +89,7 @@ func lyricsRoutes() []RouteSpec {
 			Method:      http.MethodPost,
 			Pattern:     "/api/v1/songs/{id}/lyrics/request",
 			Summary:     "Request high-precision lyrics",
-			Description: "Explicitly requests high-precision audio recognition for the song, passing the lyric version the client observed in observedVersion (empty string when no lyrics are shown). The server decides synchronously whether to queue generation, wait for approval, wait for model enablement, merge into an existing task, open or merge a manual-review issue when generated lyrics are requested again, mark suspected instrumental, refresh after a newly generated lyric, or reject the request for authoritative manual lyrics. Accepted responses uniformly return message \"已请求\" without exposing workflow details; internal state remains available in the GET lyrics request metadata for polling. Returns immediately without waiting for model generation. Repeated requests are idempotent; manual lyrics return 409 conflict and never create a task.",
+			Description: "Explicitly requests high-precision audio recognition for the song, passing the lyric version the client observed in observedVersion (empty string when no lyrics are shown). The server decides synchronously whether to queue generation, wait for approval, wait for model enablement, merge into an existing task, open or merge a manual-review issue when generated lyrics are requested again, mark suspected instrumental, refresh after a newly generated lyric, or reject the request for authoritative manual lyrics. Accepted responses uniformly return message \"已请求\" without exposing workflow details; internal state remains available in the GET lyrics request metadata for polling. Returns immediately without waiting for model generation. Repeated requests are idempotent; manual lyrics return 409 conflict and never create a task. Temporary online songs are always rejected with 409 conflict and never create a task.",
 			Tag:         TagLyrics,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleSongLyricsRequest,
@@ -101,7 +103,7 @@ func lyricsRoutes() []RouteSpec {
 				{Status: http.StatusUnauthorized, Type: ErrorResponse{}, Description: "Missing or invalid token"},
 				{Status: http.StatusForbidden, Type: ErrorResponse{}, Description: "Cross-site cookie-authenticated request rejected"},
 				{Status: http.StatusNotFound, Type: ErrorResponse{}, Description: "Song not found"},
-				{Status: http.StatusConflict, Type: ErrorResponse{}, Description: "Manual lyrics are authoritative and cannot be reported"},
+				{Status: http.StatusConflict, Type: ErrorResponse{}, Description: "Manual lyrics are authoritative and cannot be reported, or the song is a temporary online track"},
 				{Status: http.StatusUnprocessableEntity, Type: ErrorResponse{}, Description: "Missing observedVersion"},
 				{Status: http.StatusInternalServerError, Type: ErrorResponse{}, Description: "Could not create lyric request"},
 			},
@@ -317,9 +319,36 @@ func buildLyricRequestInfo(origin string, outcome store.LyricRequestOutcome, req
 	}
 }
 
+// rejectTemporaryLyricRequest refuses high-precision lyric requests for
+// virtual online tracks that have not been saved to the library yet. The
+// client hides the button from Song.temporary, but direct API calls still get
+// an explicit conflict instead of creating a task or touching the plugin.
+func (s *Server) rejectTemporaryLyricRequest(w http.ResponseWriter, r *http.Request) bool {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" || s.online == nil || !s.online.Enabled() {
+		return false
+	}
+	if _, ok := s.resolveTrack(r.Context(), id); ok {
+		return false
+	}
+	prefix, sourceID, ok := s.online.ParseRef(id)
+	if !ok || prefix == online.HintPrefix || strings.TrimSpace(sourceID) == "" {
+		return false
+	}
+	if _, found := s.online.SourceName(prefix); !found {
+		return false
+	}
+	writeError(w, http.StatusConflict, CodeConflict,
+		"Temporary songs cannot request high-precision lyrics; save the song to the library first", nil)
+	return true
+}
+
 func (s *Server) handleSongLyricsRequestProgress(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.requireUser(w, r)
 	if !ok {
+		return
+	}
+	if s.rejectTemporaryLyricRequest(w, r) {
 		return
 	}
 	track, ok := s.resolveTrack(r.Context(), r.PathValue("id"))
@@ -362,6 +391,9 @@ func (s *Server) handleSongLyricsRequestProgress(w http.ResponseWriter, r *http.
 func (s *Server) handleSongLyricsRequest(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.requireUser(w, r)
 	if !ok {
+		return
+	}
+	if s.rejectTemporaryLyricRequest(w, r) {
 		return
 	}
 	track, ok := s.resolveTrack(r.Context(), r.PathValue("id"))

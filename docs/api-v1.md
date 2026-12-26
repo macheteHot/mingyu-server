@@ -2514,7 +2514,7 @@ Schema: [`LyricOffsetRequest`](#lyricoffsetrequest)
 
 **Summary:** High-precision lyric request progress
 
-Lightweight polling endpoint for a song's high-precision lyric request. Returns the same caller-visible request fields as the lyrics response and song detail (state, canRequest, requestedByMe, message, taskId, issueId), plus progress (current stage, stageDetail, stageUpdatedAt, createdAt, startedAt, attempts) while a generation task is active and pollAfterMs (3000) as a polling hint. It never triggers generation, writes state or exposes requester names, token usage or raw provider errors. Returns state "none" when no request is active and 404 for unknown songs.
+Lightweight polling endpoint for a song's high-precision lyric request. Returns the same caller-visible request fields as the lyrics response and song detail (state, canRequest, requestedByMe, message, taskId, issueId), plus progress (current stage, stageDetail, stageUpdatedAt, createdAt, startedAt, attempts) while a generation task is active and pollAfterMs (3000) as a polling hint. It never triggers generation, writes state or exposes requester names, token usage or raw provider errors. Returns state "none" when no request is active, 404 for unknown songs and 409 conflict for temporary online songs.
 
 **Path parameters**
 
@@ -2530,6 +2530,7 @@ Lightweight polling endpoint for a song's high-precision lyric request. Returns 
 | 401 | Missing or invalid token | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 404 | Song not found | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 409 | Temporary online songs cannot use the high-precision lyrics request workflow | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 500 | Could not load lyric request | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 
 #### `POST /api/v1/songs/{id}/lyrics/request`
@@ -2540,7 +2541,7 @@ Lightweight polling endpoint for a song's high-precision lyric request. Returns 
 
 **Summary:** Request high-precision lyrics
 
-Explicitly requests high-precision audio recognition for the song, passing the lyric version the client observed in observedVersion (empty string when no lyrics are shown). The server decides synchronously whether to queue generation, wait for approval, wait for model enablement, merge into an existing task, open or merge a manual-review issue when generated lyrics are requested again, mark suspected instrumental, refresh after a newly generated lyric, or reject the request for authoritative manual lyrics. Accepted responses uniformly return message "已请求" without exposing workflow details; internal state remains available in the GET lyrics request metadata for polling. Returns immediately without waiting for model generation. Repeated requests are idempotent; manual lyrics return 409 conflict and never create a task.
+Explicitly requests high-precision audio recognition for the song, passing the lyric version the client observed in observedVersion (empty string when no lyrics are shown). The server decides synchronously whether to queue generation, wait for approval, wait for model enablement, merge into an existing task, open or merge a manual-review issue when generated lyrics are requested again, mark suspected instrumental, refresh after a newly generated lyric, or reject the request for authoritative manual lyrics. Accepted responses uniformly return message "已请求" without exposing workflow details; internal state remains available in the GET lyrics request metadata for polling. Returns immediately without waiting for model generation. Repeated requests are idempotent; manual lyrics return 409 conflict and never create a task. Temporary online songs are always rejected with 409 conflict and never create a task.
 
 **Path parameters**
 
@@ -2565,7 +2566,7 @@ Schema: [`LyricRequestRequest`](#lyricrequestrequest)
 | 401 | Missing or invalid token | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 404 | Song not found | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
-| 409 | Manual lyrics are authoritative and cannot be reported | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 409 | Manual lyrics are authoritative and cannot be reported, or the song is a temporary online track | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 422 | Missing observedVersion | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 500 | Could not create lyric request | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 

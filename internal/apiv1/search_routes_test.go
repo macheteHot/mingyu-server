@@ -447,6 +447,16 @@ func TestSearchOnlineSongCoverCache(t *testing.T) {
 	if detail.ID != songID || !detail.Temporary || detail.CoverArt == "" || detail.LyricRequest != nil {
 		t.Fatalf("online song detail = %+v", detail)
 	}
+	// Direct high-precision requests for a temporary song are rejected.
+	rec = env.request(t, http.MethodPost, "/api/v1/songs/"+songID+"/lyrics/request",
+		map[string]any{"observedVersion": ""}, nil)
+	if rec.Code != http.StatusConflict || env.decodeError(t, rec).Code != CodeConflict {
+		t.Fatalf("temporary lyric request = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = env.request(t, http.MethodGet, "/api/v1/songs/"+songID+"/lyrics/request", nil, nil)
+	if rec.Code != http.StatusConflict || env.decodeError(t, rec).Code != CodeConflict {
+		t.Fatalf("temporary lyric request progress = %d %s", rec.Code, rec.Body.String())
+	}
 
 	// The cover endpoint lazily fetches the plugin thumbnail into the core
 	// cover cache and serves it as JPEG.
