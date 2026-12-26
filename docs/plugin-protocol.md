@@ -195,13 +195,39 @@ plugin unavailable and does not register its capabilities.
 
 ```json
 {
+  "id": "123456789",
   "title": "Song title",
   "artist": "Artist",
   "album": "Album",
+  "album_artist": "Album Artist",
   "year": 2005,
-  "cover_url": "https://..."
+  "track_number": 3,
+  "disc_number": 1,
+  "duration": 226,
+  "genre": "Pop",
+  "label": "Label",
+  "isrc": "US-ABC-24-00001",
+  "upc": "123456789012",
+  "language": "en",
+  "page_url": "https://...",
+  "cover_url": "https://...",
+  "lyrics": "..."
 }
 ```
+
+- `title` and `artist` are required; every other field is optional and a
+  missing field never overwrites existing local information.
+- `id` is the metadata provider's track id for reference only; the core always
+  keeps its local song id.
+- `duration` is in seconds. Search requests include the local track duration as
+  a hint; returned duration is reference-only and never overwrites the local
+  probed duration, codec, bitrate or other file information. Local song and
+  audio file data remain authoritative.
+- `year` is a four-digit year; `track_number` and `disc_number` are positive
+  integers.
+- `genre`, `label`, `isrc`, `upc`, `language`, `album_artist`, `page_url`,
+  `cover_url` and optional plain-text `lyrics` are all optional; unknown fields
+  are ignored by the core.
 
 ## 5. Endpoints
 

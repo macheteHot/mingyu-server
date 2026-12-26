@@ -96,11 +96,23 @@ type ForceResult = {
 type ForceMetadataCandidate = {
   source: string
   sourceLabel: string
+  id?: string
   title: string
   artist: string
   album: string
+  albumArtist?: string
   year: number
+  trackNumber?: number
+  discNumber?: number
+  duration?: number
+  genre?: string
+  label?: string
+  isrc?: string
+  upc?: string
+  language?: string
+  pageUrl?: string
   coverUrl?: string
+  lyrics?: string
 }
 
 type ForcePreview = {
@@ -117,6 +129,12 @@ const emptyForce: ForceForm = { title: '', artist: '', album: '', year: 0 }
 
 function enabledFirst<T extends { enabled: boolean }>(list: T[]): T[] {
   return [...list.filter((item) => item.enabled), ...list.filter((item) => !item.enabled)]
+}
+
+function formatDuration(seconds?: number) {
+  if (!seconds || seconds <= 0) return ''
+  const total = Math.round(seconds)
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
 }
 
 function previewCoverSrc(candidate: ForceMetadataCandidate) {
@@ -147,6 +165,7 @@ function PreviewCard({
   title,
   artist,
   meta,
+  details,
   model,
 }: {
   selected: boolean
@@ -156,6 +175,7 @@ function PreviewCard({
   title: string
   artist: string
   meta: string
+  details?: string
   model?: boolean
 }) {
   return (
@@ -172,6 +192,7 @@ function PreviewCard({
         <strong className="clean-preview-title">{title || '—'}</strong>
         <span className="clean-preview-artist">{artist || '—'}</span>
         <span className="clean-preview-meta">{meta || '—'}</span>
+        {details ? <span className="clean-preview-details">{details}</span> : null}
       </span>
       {selected ? <CheckCircleFilled className="clean-preview-check" /> : null}
     </button>
@@ -1038,15 +1059,35 @@ export default function Clean() {
                     />
                   }
                   sourceTag={
-                    <Tag color="blue" style={{ margin: 0 }}>
-                      {candidate.sourceLabel || candidate.source}
-                    </Tag>
+                    <>
+                      <Tag color="blue" style={{ margin: 0 }}>
+                        {candidate.sourceLabel || candidate.source}
+                      </Tag>
+                      {candidate.lyrics ? (
+                        <Tag style={{ margin: 0 }}>{t('含歌词')}</Tag>
+                      ) : null}
+                    </>
                   }
                   title={candidate.title}
                   artist={candidate.artist}
                   meta={[
                     candidate.album,
                     candidate.year ? String(candidate.year) : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                  details={[
+                    formatDuration(candidate.duration),
+                    candidate.discNumber ? t('碟 {0}', candidate.discNumber) : '',
+                    candidate.trackNumber ? t('曲目 {0}', candidate.trackNumber) : '',
+                    candidate.albumArtist && candidate.albumArtist !== candidate.artist
+                      ? t('专辑艺人: {0}', candidate.albumArtist)
+                      : '',
+                    candidate.genre,
+                    candidate.label,
+                    candidate.language,
+                    candidate.isrc ? `ISRC ${candidate.isrc}` : '',
+                    candidate.upc ? `UPC ${candidate.upc}` : '',
                   ]
                     .filter(Boolean)
                     .join(' · ')}

@@ -101,6 +101,10 @@ export const en: Record<string, string> = {
   '元数据匹配结果': 'Metadata matches',
   '没有匹配的元数据结果，将直接使用模型清洗结果。':
     'No metadata matches; the model result will be used directly.',
+  '含歌词': 'Has lyrics',
+  '碟 {0}': 'Disc {0}',
+  '曲目 {0}': 'Track {0}',
+  '专辑艺人: {0}': 'Album artist: {0}',
   '含封面': 'Has cover',
   '仅使用模型清洗结果（不使用元数据）': 'Use the model cleanup result only (no metadata)',
   '选择一个刮削结果': 'Choose a cleanup result',

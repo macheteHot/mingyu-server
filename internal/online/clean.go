@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/macheteHot/mingyu-server/internal/ai"
 	"github.com/macheteHot/mingyu-server/internal/media"
+	"github.com/macheteHot/mingyu-server/internal/plugin"
 	"github.com/macheteHot/mingyu-server/internal/store"
 )
 
@@ -355,15 +357,19 @@ func (s *Service) applyClean(ctx context.Context, t store.Track, r ai.BatchResul
 
 	var extra []string
 	coverURL, coverSource := "", ""
+	var selectedMD *plugin.MetadataResult
 	if selected != nil {
-		if album == "" && strings.TrimSpace(selected.result.Album) != "" {
-			album = clampRunes(strings.TrimSpace(selected.result.Album), 200)
+		md := selected.result
+		selectedMD = &md
+		if album == "" && strings.TrimSpace(md.Album) != "" {
+			album = clampRunes(strings.TrimSpace(md.Album), 200)
 		}
-		if year == 0 && selected.result.Year > 0 {
-			year = selected.result.Year
+		if year == 0 && md.Year > 0 {
+			year = md.Year
 		}
-		coverURL, coverSource = strings.TrimSpace(selected.result.CoverURL), selected.sourceID
+		coverURL, coverSource = strings.TrimSpace(md.CoverURL), selected.sourceID
 	} else if md, sourceID, ok := s.metadataLookup(ctx, t, artist, title, album); ok {
+		selectedMD = &md
 		if album == "" && strings.TrimSpace(md.Album) != "" {
 			album = clampRunes(strings.TrimSpace(md.Album), 200)
 		}
@@ -371,6 +377,9 @@ func (s *Service) applyClean(ctx context.Context, t store.Track, r ai.BatchResul
 			year = md.Year
 		}
 		coverURL, coverSource = md.CoverURL, sourceID
+	}
+	if selectedMD != nil {
+		extra = cleanExtraTags(*selectedMD)
 	}
 	path := filepath.Join(s.libraryDir, filepath.FromSlash(t.FilePath))
 	if err := writeTags(ctx, path, artist, title, album, year, true, extra...); err != nil {
@@ -394,6 +403,33 @@ func (s *Service) applyClean(ctx context.Context, t store.Track, r ai.BatchResul
 		s.log.Warn("clean: lock after tags", "id", t.ID, "err", err)
 	}
 	return out, nil
+}
+
+// cleanExtraTags turns optional metadata fields into ffmpeg -metadata
+// arguments. Empty fields are omitted so local file tags stay authoritative
+// when the metadata source does not provide them. Duration, external id and
+// page URL are reference-only and never overwrite local song identity.
+func cleanExtraTags(md plugin.MetadataResult) []string {
+	var tags []string
+	add := func(key, value string) {
+		value = clampRunes(strings.TrimSpace(value), 300)
+		if value != "" {
+			tags = append(tags, key+"="+value)
+		}
+	}
+	add("album_artist", md.AlbumArtist)
+	add("genre", md.Genre)
+	add("label", md.Label)
+	if md.TrackNumber > 0 && md.TrackNumber <= 9999 {
+		tags = append(tags, "track="+strconv.Itoa(md.TrackNumber))
+	}
+	if md.DiscNumber > 0 && md.DiscNumber <= 9999 {
+		tags = append(tags, "disc="+strconv.Itoa(md.DiscNumber))
+	}
+	add("isrc", md.ISRC)
+	add("upc", md.UPC)
+	add("language", md.Language)
+	return tags
 }
 
 // reindex refreshes one row from its file tags. AI cleanup often follows a

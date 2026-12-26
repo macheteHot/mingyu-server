@@ -175,13 +175,33 @@ GET /v1/health
 
 ```json
 {
+  "id": "123456789",
   "title": "Song title",
   "artist": "Artist",
   "album": "Album",
+  "album_artist": "Album Artist",
   "year": 2005,
-  "cover_url": "https://..."
+  "track_number": 3,
+  "disc_number": 1,
+  "duration": 226,
+  "genre": "Pop",
+  "label": "Label",
+  "isrc": "US-ABC-24-00001",
+  "upc": "123456789012",
+  "language": "en",
+  "page_url": "https://...",
+  "cover_url": "https://...",
+  "lyrics": "..."
 }
 ```
+
+- `title`、`artist` 为必需字段；其余字段均可省略，缺失字段不会覆盖本地已有信息。
+- `id` 是元数据来源的曲目 ID，仅作参考；核心始终保留本地歌曲 ID。
+- `duration` 单位为秒。查询时核心会带上本地歌曲的时长作为搜索提示；返回的时长仅作参考，
+  不会覆盖本地探测到的时长、编码、码率等文件信息，始终以本地歌曲与音频文件为准。
+- `year` 为四位年份；`track_number`、`disc_number` 为正整数。
+- `genre`、`label`、`isrc`、`upc`、`language`、`album_artist`、`page_url`、`cover_url`、
+  `lyrics`（可选纯文本）均为可选字段；核心会忽略未知字段。
 
 ## 5. 端点
 

@@ -81,11 +81,23 @@ type LyricsResult struct {
 }
 
 type MetadataResult struct {
-	Title    string `json:"title"`
-	Artist   string `json:"artist"`
-	Album    string `json:"album"`
-	Year     int    `json:"year"`
-	CoverURL string `json:"cover_url"`
+	ID          string `json:"id,omitempty"`
+	Title       string `json:"title"`
+	Artist      string `json:"artist"`
+	Album       string `json:"album,omitempty"`
+	AlbumArtist string `json:"album_artist,omitempty"`
+	Year        int    `json:"year,omitempty"`
+	TrackNumber int    `json:"track_number,omitempty"`
+	DiscNumber  int    `json:"disc_number,omitempty"`
+	Duration    int    `json:"duration,omitempty"`
+	Genre       string `json:"genre,omitempty"`
+	Label       string `json:"label,omitempty"`
+	ISRC        string `json:"isrc,omitempty"`
+	UPC         string `json:"upc,omitempty"`
+	Language    string `json:"language,omitempty"`
+	PageURL     string `json:"page_url,omitempty"`
+	CoverURL    string `json:"cover_url,omitempty"`
+	Lyrics      string `json:"lyrics,omitempty"`
 }
 
 type Error struct {

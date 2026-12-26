@@ -1,10 +1,12 @@
 package online
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/macheteHot/mingyu-server/internal/ai"
+	"github.com/macheteHot/mingyu-server/internal/plugin"
 )
 
 func TestApplyCleanHints(t *testing.T) {
@@ -29,7 +31,14 @@ func TestSelectCleanPreviewResult(t *testing.T) {
 		trackID: "so-1",
 		model:   ai.BatchResult{ID: "so-1", Title: "Model Title", Artist: "Model Artist", Album: "Model Album", Year: 1999},
 		candidates: []CleanMetadataCandidate{
-			{Source: "catalog", SourceLabel: "Catalog", Title: "Candidate Title", Artist: "Candidate Artist", Album: "Candidate Album", Year: 2024, CoverURL: "https://example.com/a.jpg"},
+			{
+				Source: "catalog", SourceLabel: "Catalog", ID: "cat-1",
+				Title: "Candidate Title", Artist: "Candidate Artist", Album: "Candidate Album",
+				AlbumArtist: "Album Artist", Year: 2024, TrackNumber: 3, DiscNumber: 2,
+				Duration: 245, Genre: "Pop", Label: "Label", ISRC: "US-ABC-24-00001",
+				UPC: "123456789012", Language: "en", PageURL: "https://example.com/song",
+				CoverURL: "https://example.com/a.jpg", Lyrics: "la la",
+			},
 		},
 	}
 
@@ -51,6 +60,13 @@ func TestSelectCleanPreviewResult(t *testing.T) {
 	}
 	if choice.sourceID != "catalog" || choice.result.CoverURL != "https://example.com/a.jpg" {
 		t.Fatalf("candidate choice = %+v", choice)
+	}
+	if choice.result.ID != "cat-1" || choice.result.TrackNumber != 3 || choice.result.DiscNumber != 2 ||
+		choice.result.Duration != 245 || choice.result.Genre != "Pop" || choice.result.Label != "Label" ||
+		choice.result.ISRC != "US-ABC-24-00001" || choice.result.UPC != "123456789012" ||
+		choice.result.Language != "en" || choice.result.PageURL != "https://example.com/song" ||
+		choice.result.AlbumArtist != "Album Artist" || choice.result.Lyrics != "la la" {
+		t.Fatalf("extended candidate fields lost: %+v", choice.result)
 	}
 
 	if _, _, err := selectCleanPreviewResult(p, 1); err == nil {
@@ -81,5 +97,22 @@ func TestPreviewTokenSingleUseAndExpiry(t *testing.T) {
 	}
 	if _, err := s.takePreview(""); err == nil {
 		t.Fatal("empty preview token should fail")
+	}
+}
+
+func TestCleanExtraTags(t *testing.T) {
+	md := plugin.MetadataResult{
+		AlbumArtist: "Album Artist", Genre: "Pop", Label: "Label", TrackNumber: 3, DiscNumber: 2,
+		ISRC: "ISRC1", UPC: "UPC1", Language: "en",
+		// Reference-only fields must never become file tags.
+		Duration: 245, ID: "remote-id", PageURL: "https://example.com",
+	}
+	got := strings.Join(cleanExtraTags(md), "|")
+	want := "album_artist=Album Artist|genre=Pop|label=Label|track=3|disc=2|isrc=ISRC1|upc=UPC1|language=en"
+	if got != want {
+		t.Fatalf("cleanExtraTags = %q, want %q", got, want)
+	}
+	if extra := cleanExtraTags(plugin.MetadataResult{}); len(extra) != 0 {
+		t.Fatalf("empty metadata produced tags: %v", extra)
 	}
 }

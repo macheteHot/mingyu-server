@@ -139,6 +139,11 @@ album, year and cover artwork.
   synchronously and bypassing the lock.
 - When metadata sources return multiple matches, the admin page selects none by
   default and requires a manual choice before confirmation.
+- `metadata.search` results cover `id`, title/artist/album/album artist, year,
+  track/disc number, duration, genre, label, `isrc`, `upc`, language, page URL,
+  cover and optional lyrics. Search requests carry the local track duration;
+  missing fields never overwrite local tags, and local track id, duration and
+  audio file data remain authoritative.
 
 ### AI model
 

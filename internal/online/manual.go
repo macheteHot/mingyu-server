@@ -98,11 +98,23 @@ type CleanResult struct {
 type CleanMetadataCandidate struct {
 	Source      string `json:"source"`
 	SourceLabel string `json:"sourceLabel"`
+	ID          string `json:"id,omitempty"`
 	Title       string `json:"title"`
 	Artist      string `json:"artist"`
 	Album       string `json:"album"`
+	AlbumArtist string `json:"albumArtist,omitempty"`
 	Year        int    `json:"year"`
+	TrackNumber int    `json:"trackNumber,omitempty"`
+	DiscNumber  int    `json:"discNumber,omitempty"`
+	Duration    int    `json:"duration,omitempty"`
+	Genre       string `json:"genre,omitempty"`
+	Label       string `json:"label,omitempty"`
+	ISRC        string `json:"isrc,omitempty"`
+	UPC         string `json:"upc,omitempty"`
+	Language    string `json:"language,omitempty"`
+	PageURL     string `json:"pageUrl,omitempty"`
 	CoverURL    string `json:"coverUrl,omitempty"`
+	Lyrics      string `json:"lyrics,omitempty"`
 }
 
 // CleanPreview is returned by PreviewClean before any file is modified. The
@@ -313,11 +325,23 @@ func selectCleanPreviewResult(p pendingCleanPreview, selection int) (ai.BatchRes
 	return r, &cleanMetadataChoice{
 		sourceID: c.Source,
 		result: plugin.MetadataResult{
-			Title:    c.Title,
-			Artist:   c.Artist,
-			Album:    c.Album,
-			Year:     c.Year,
-			CoverURL: c.CoverURL,
+			ID:          c.ID,
+			Title:       c.Title,
+			Artist:      c.Artist,
+			Album:       c.Album,
+			AlbumArtist: c.AlbumArtist,
+			Year:        c.Year,
+			TrackNumber: c.TrackNumber,
+			DiscNumber:  c.DiscNumber,
+			Duration:    c.Duration,
+			Genre:       c.Genre,
+			Label:       c.Label,
+			ISRC:        c.ISRC,
+			UPC:         c.UPC,
+			Language:    c.Language,
+			PageURL:     c.PageURL,
+			CoverURL:    c.CoverURL,
+			Lyrics:      c.Lyrics,
 		},
 	}, nil
 }

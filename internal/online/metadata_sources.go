@@ -222,14 +222,37 @@ func (s *Service) metadataCandidates(ctx context.Context, t store.Track, artist,
 			if cy < 0 || cy > 2100 {
 				cy = 0
 			}
+			trackNo, discNo := r.TrackNumber, r.DiscNumber
+			if trackNo < 0 || trackNo > 9999 {
+				trackNo = 0
+			}
+			if discNo < 0 || discNo > 9999 {
+				discNo = 0
+			}
+			dur := r.Duration
+			if dur < 0 || dur > 86400 {
+				dur = 0
+			}
 			out = append(out, CleanMetadataCandidate{
 				Source:      src.ID,
 				SourceLabel: label,
+				ID:          clampRunes(strings.TrimSpace(r.ID), 200),
 				Title:       ct,
 				Artist:      ca,
 				Album:       clampRunes(strings.TrimSpace(r.Album), 200),
+				AlbumArtist: clampRunes(strings.TrimSpace(r.AlbumArtist), 200),
 				Year:        cy,
+				TrackNumber: trackNo,
+				DiscNumber:  discNo,
+				Duration:    dur,
+				Genre:       clampRunes(strings.TrimSpace(r.Genre), 200),
+				Label:       clampRunes(strings.TrimSpace(r.Label), 200),
+				ISRC:        clampRunes(strings.TrimSpace(r.ISRC), 64),
+				UPC:         clampRunes(strings.TrimSpace(r.UPC), 64),
+				Language:    clampRunes(strings.TrimSpace(r.Language), 64),
+				PageURL:     clampRunes(strings.TrimSpace(r.PageURL), 1000),
 				CoverURL:    strings.TrimSpace(r.CoverURL),
+				Lyrics:      clampRunes(strings.TrimSpace(r.Lyrics), 20000),
 			})
 			if len(out) >= 30 {
 				return out
