@@ -60,11 +60,34 @@ jobs:
         with:
           path: assets
           merge-multiple: true
-      - name: Copy license and Compose file
+      - name: Verify tag matches ServerVersion
         run: |
-          cp LICENSE assets/LICENSE
-          cp docker-compose.yml assets/docker-compose.yml
+          set -euo pipefail
+          version=$(sed -n 's/^[[:space:]]*ServerVersion[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' internal/apiv1/server.go)
+          if [ -z "$version" ]; then
+            echo "could not read ServerVersion from internal/apiv1/server.go" >&2
+            exit 1
+          fi
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "release tag $GITHUB_REF_NAME does not match ServerVersion=$version (expected v$version)" >&2
+            exit 1
+          fi
+      - name: Assemble release bundles
+        run: |
+          set -euo pipefail
+          rm -rf pkg out
+          mkdir -p out
+          for arch in amd64 arm64; do
+            dir="pkg/linux-$arch"
+            mkdir -p "$dir/deploy"
+            install -m 0755 "assets/mingyu-server-linux-$arch" "$dir/mingyu-server"
+            install -m 0755 deploy/entrypoint.sh "$dir/deploy/entrypoint.sh"
+            install -m 0644 docker-compose.yml config.example.toml LICENSE "$dir/"
+            tar -czf "out/mingyu-server-linux-$arch.tar.gz" -C "$dir" .
+          done
+          cp assets/mingyu-web.tar.gz out/mingyu-web.tar.gz
+          (cd out && sha256sum *.tar.gz > SHA256SUMS)
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" assets/* --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" out/* --title "$GITHUB_REF_NAME" --generate-notes

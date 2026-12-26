@@ -47,15 +47,28 @@ cp config.example.toml config.dev.toml
 go run . -config config.dev.toml   # API: http://127.0.0.1:4533/api/docs/
 ```
 
-Or run the backend container using the supplied Compose file and a Linux binary:
+Or run the backend container with the GitHub Release runtime bundle and Compose file. Releases do not publish a prebuilt Mingyu Docker image; assets are:
+
+- `mingyu-server-linux-amd64.tar.gz` / `mingyu-server-linux-arm64.tar.gz`: contains `mingyu-server`, `docker-compose.yml`, `deploy/entrypoint.sh`, `config.example.toml`, `LICENSE`
+- `mingyu-web.tar.gz`: frontend static assets (`web/dist/` contents)
+- `SHA256SUMS`: archive checksums
 
 ```bash
+VERSION=v1.0.0
+curl -fsSLO "https://github.com/macheteHot/mingyu-server/releases/download/${VERSION}/mingyu-server-linux-amd64.tar.gz"
+curl -fsSLO "https://github.com/macheteHot/mingyu-server/releases/download/${VERSION}/SHA256SUMS"
+sha256sum -c SHA256SUMS
+mkdir -p mingyu-server && tar -xzf mingyu-server-linux-amd64.tar.gz -C mingyu-server
+cd mingyu-server
 cp config.example.toml config.toml
-make server-linux   # or download the linux binary from a release
-docker compose up -d --force-recreate
+mkdir -p data && sudo chown -R 10001:10001 data
+sudo chown 10001:10001 config.toml && sudo chmod 600 config.toml
+docker compose up -d
 ```
 
-`docker-compose.yml` mounts `./mingyu-server`, `./data:/data` and `./config.toml:/config/config.toml`, publishes the backend on `127.0.0.1:4533`, and installs ffmpeg inside the container at startup. An empty `config.toml` works: `DataFolder=/data`, `Auth.Mode=builtin`, and `session.key` / `token.key` are generated under `/data` on first start. The frontend is not part of the container; serve `web/dist/` separately.
+When building from a source checkout, run `cp config.example.toml config.toml && make server-linux && docker compose up -d --force-recreate`.
+
+`docker-compose.yml` mounts `./mingyu-server`, `./data:/data` and `./config.toml:/config/config.toml`, publishes the backend on `127.0.0.1:4533`, and installs ffmpeg inside the container at startup. An empty `config.toml` works: `DataFolder=/data`, `Auth.Mode=builtin`, and `session.key` / `token.key` are generated under `/data` on first start. The frontend is not part of the container; extract `mingyu-web.tar.gz` and serve `web/dist/` separately. `GET /api/v1/server/info` returns the server `version` plus cached GitHub Releases update metadata in `update`.
 
 ### 2. Build and serve the frontend
 

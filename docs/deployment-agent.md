@@ -8,11 +8,15 @@ Deterministic deployment instructions for an AI agent. Human-oriented guide:
 Deploy the Mingyu Server **backend** as the core binary (directly or through the
 supplied `docker-compose.yml`), and host the static Web SPA separately:
 
-- core binary: `mingyu-server` (`linux/amd64` or `linux/arm64`, from a release
-  asset or built locally with `make server-linux`),
-- frontend assets: `web/dist/` (from `mingyu-web.tar.gz` or `make web`),
-- optional Compose file: runs the Alpine base image, mounts `./mingyu-server`
-  and installs ffmpeg/curl inside the container at startup; no prebuilt Mingyu
+- backend bundle: `mingyu-server-linux-amd64.tar.gz` or
+  `mingyu-server-linux-arm64.tar.gz` from GitHub Releases (contains
+  `mingyu-server`, `docker-compose.yml`, `deploy/entrypoint.sh`,
+  `config.example.toml`, `LICENSE`), or built locally with `make server-linux`,
+- frontend assets: `web/dist/` (from the release `mingyu-web.tar.gz` or `make web`),
+- checksums: `SHA256SUMS` from the release; the release tag (for example `v1.0.0`)
+  must match `ServerVersion`,
+- Compose runs the Alpine base image, mounts `./mingyu-server` and installs
+  ffmpeg/curl inside the container at startup; no prebuilt or pulled Mingyu
   image is published,
 - host publishes `127.0.0.1:4533`; Caddy/nginx serves `web/dist/` and proxies
   `/api/*`, `/healthz`, `/logout` and `/.well-known/*` to it,
@@ -20,9 +24,9 @@ supplied `docker-compose.yml`), and host the static Web SPA separately:
 - an empty `config.toml` is valid (`DataFolder=/data`, `Auth.Mode=builtin`,
   `session.key`/`token.key` auto-generated).
 
-The minimal deployment needs the core binary, static files from `web/dist/`, and
-optionally `docker-compose.yml`, `deploy/entrypoint.sh` and `config.toml`.
-Audio sources, lyrics and metadata are provided by the first-party
+The minimal deployment needs the release backend bundle (or equivalent local
+build) and static files from `web/dist/`, plus `config.toml` in the deployment
+directory. Audio sources, lyrics and metadata are provided by the first-party
 `mingyu-plugin` services (each must serve `/v1/manifest` and `/v1/health`;
 plugin base URL may include a path prefix but has no `/v1` suffix).
 
@@ -48,6 +52,10 @@ plugin base URL may include a path prefix but has no `/v1` suffix).
 9. The LRCLIB offline SQLite dump is a large download. Ask the user for explicit
    confirmation before downloading or installing it; if declined, skip it and
    continue with the configured lyric plugins.
+10. Do not build or publish a Mingyu Docker image; use the GitHub Release
+    per-architecture runtime bundle and Compose file.
+11. The release tag must match `ServerVersion` (`v1.0.0` ↔ `1.0.0`); verify
+    `SHA256SUMS` after downloading release assets.
 
 ## Inputs
 
@@ -69,11 +77,28 @@ docker compose version
 df -h .
 ```
 
-If using Compose, ensure `docker-compose.yml`, `deploy/entrypoint.sh`,
-`config.example.toml` and an executable `./mingyu-server` are present in the
-deployment directory. Download the release binary or build it with
-`make server-linux` (requires Go). Confirm outbound HTTPS and enough disk for
-library, SQLite WAL and backups. Check that host port `4533` is free.
+Determine the host architecture (`uname -m`: x86_64 → amd64, aarch64/arm64 →
+arm64), then download the matching release bundle, `mingyu-web.tar.gz` and
+`SHA256SUMS`, verify and extract the bundle into the deployment directory:
+
+```bash
+VERSION=v1.0.0
+ARCH=amd64   # choose amd64 or arm64 from uname -m
+curl -fsSLO "https://github.com/macheteHot/mingyu-server/releases/download/${VERSION}/mingyu-server-linux-${ARCH}.tar.gz"
+curl -fsSLO "https://github.com/macheteHot/mingyu-server/releases/download/${VERSION}/mingyu-web.tar.gz"
+curl -fsSLO "https://github.com/macheteHot/mingyu-server/releases/download/${VERSION}/SHA256SUMS"
+sha256sum -c SHA256SUMS
+mkdir -p mingyu-server && tar -xzf "mingyu-server-linux-${ARCH}.tar.gz" -C mingyu-server
+cd mingyu-server
+cp config.example.toml config.toml
+```
+
+The bundle contains `./mingyu-server`, `docker-compose.yml`,
+`deploy/entrypoint.sh` and `config.example.toml`. When building from a source
+checkout instead, run `make server-linux` and ensure both
+`mingyu-server` and `deploy/entrypoint.sh` are executable. Confirm outbound
+HTTPS and enough disk for library, SQLite WAL and backups. Check that host port
+`4533` is free.
 
 ### 2. Prepare configuration
 
@@ -182,7 +207,8 @@ music.example.com {
 
 Use HTTPS; match `Auth.RPID`/`Auth.Origins` if Passkey is enabled; preserve
 `flush_interval -1`; never rewrite unauthenticated `/api/*` responses into HTML
-login redirects. When upgrading, update both the backend binary and the static
+login redirects. When upgrading, update the backend runtime bundle files
+(`mingyu-server`, `docker-compose.yml`, `deploy/entrypoint.sh`) and the static
 `web/dist/` directory.
 
 ### 7. Verify
@@ -202,6 +228,8 @@ Acceptance:
   and public HTTPS;
 - public `/` returns the SPA `index.html` (served by the external static host);
 - `/api/v1/server/info` returns JSON (not an HTML redirect);
+- `/api/v1/server/info.version` matches the release tag (`v1.0.0` → `1.0.0`);
+  cached GitHub Releases metadata appears in `update` when available;
 - built-in login works for the configured origin;
 - scan reaches `ffprobe`; `AppDataPath/mingyu.db` is local and owned by `10001`.
 
@@ -210,9 +238,11 @@ Acceptance:
 - Back up before upgrades: `mingyu.db` + `-wal`/`-shm` while stopped (or
   `./mingyu-server -config <config> -backup <dir>`), plus `config.toml`,
   `TokenEncryptionKey`, `SessionSecret`/`session.key`, cookies and covers.
-- Upgrade: replace `./mingyu-server` with the new binary (or rebuild with
-  `make server-linux`) and run `docker compose up -d --force-recreate`; replace/sync `web/dist/`;
-  then re-verify health and login.
+- Upgrade: download the new release bundle, verify `SHA256SUMS`, replace
+  `./mingyu-server`, `docker-compose.yml` and `deploy/entrypoint.sh`, and run
+  `docker compose up -d --force-recreate`; extract the new `mingyu-web.tar.gz`
+  into the static root (or rebuild/sync `web/dist/`), then re-verify health and
+  login.
 - Rollback: stop the container/service and restore the previous binary and
   matching database snapshot/config. `-restore` refuses to overwrite an existing
   database.

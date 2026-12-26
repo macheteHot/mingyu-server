@@ -47,15 +47,28 @@ cp config.example.toml config.dev.toml
 go run . -config config.dev.toml   # 后端 API：http://127.0.0.1:4533/api/docs/
 ```
 
-也可以配合附带的 Compose 文件和 Linux 二进制运行后端容器：
+也可以使用 GitHub Release 提供的后端运行包和 Compose 文件运行后端容器。Release 不发布预构建 Docker 镜像，资产包括：
+
+- `mingyu-server-linux-amd64.tar.gz` / `mingyu-server-linux-arm64.tar.gz`：内含 `mingyu-server`、`docker-compose.yml`、`deploy/entrypoint.sh`、`config.example.toml`、`LICENSE`
+- `mingyu-web.tar.gz`：前端 `web/dist/` 静态资源
+- `SHA256SUMS`：压缩包校验值
 
 ```bash
+VERSION=v1.0.0
+curl -fsSLO "https://github.com/macheteHot/mingyu-server/releases/download/${VERSION}/mingyu-server-linux-amd64.tar.gz"
+curl -fsSLO "https://github.com/macheteHot/mingyu-server/releases/download/${VERSION}/SHA256SUMS"
+sha256sum -c SHA256SUMS
+mkdir -p mingyu-server && tar -xzf mingyu-server-linux-amd64.tar.gz -C mingyu-server
+cd mingyu-server
 cp config.example.toml config.toml
-make server-linux   # 或从 Release 下载 Linux 二进制
-docker compose up -d --force-recreate
+mkdir -p data && sudo chown -R 10001:10001 data
+sudo chown 10001:10001 config.toml && sudo chmod 600 config.toml
+docker compose up -d
 ```
 
-`docker-compose.yml` 会挂载 `./mingyu-server`、`./data:/data` 和 `./config.toml:/config/config.toml`，只发布后端 `127.0.0.1:4533`，并在容器启动时安装 ffmpeg。空的 `config.toml` 即可使用：`DataFolder=/data`、`Auth.Mode=builtin`，首次启动自动生成 `/data` 下的 `session.key` 和 `token.key`。前端不包含在容器内，请单独托管 `web/dist/`。
+本地源码构建时执行 `cp config.example.toml config.toml && make server-linux && docker compose up -d --force-recreate` 即可。
+
+`docker-compose.yml` 会挂载 `./mingyu-server`、`./data:/data` 和 `./config.toml:/config/config.toml`，只发布后端 `127.0.0.1:4533`，并在容器启动时安装 ffmpeg。空的 `config.toml` 即可使用：`DataFolder=/data`、`Auth.Mode=builtin`，首次启动自动生成 `/data` 下的 `session.key` 和 `token.key`。前端不包含在容器内，请单独解压 `mingyu-web.tar.gz` 并托管 `web/dist/`。`GET /api/v1/server/info` 会返回服务端 `version` 以及基于 GitHub Releases 缓存的 `update` 更新信息。
 
 ### 2. 构建并托管前端
 

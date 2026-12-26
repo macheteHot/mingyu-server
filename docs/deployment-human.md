@@ -2,9 +2,11 @@
 
 Mingyu Server uses a **split frontend/backend deployment**:
 
-- **Backend**: one static Go binary (or the supplied `docker-compose.yml`, which
-  runs that binary in an Alpine container and installs ffmpeg at startup). It
-  provides the HTTP API on port `4533`.
+- **Backend**: one static Go binary shipped in the per-architecture release bundle
+  `mingyu-server-linux-<arch>.tar.gz` (containing `mingyu-server`, `docker-compose.yml`,
+  `deploy/entrypoint.sh`, `config.example.toml`, `LICENSE`). No prebuilt Mingyu
+  Docker image is published; the Compose file runs the mounted binary in an
+  Alpine container and installs ffmpeg at startup. It provides the HTTP API on port `4533`.
 - **Frontend**: static files built from `web/` (`npm run build` → `web/dist/`),
   or the separate `mingyu-web.tar.gz` release asset. Serve them with
   Caddy/nginx/your static host, and reverse-proxy `/api/*`, `/healthz`,
@@ -13,8 +15,9 @@ Mingyu Server uses a **split frontend/backend deployment**:
   lyrics and metadata, configured in Admin → System → Plugins. Every plugin must serve
   `/v1/manifest`, `/v1/health` and its capability endpoints.
 
-The core binary and frontend assets are separate artifacts; the Compose file
-only runs the backend.
+The backend runtime bundle and frontend assets are separate artifacts; the
+Compose file only runs the backend. Releases also publish `SHA256SUMS`, and the
+release tag (for example `v1.0.0`) must match `ServerVersion` in the binary.
 
 For an automated checklist see [deployment-agent.md](deployment-agent.md).
 
@@ -35,23 +38,35 @@ For an automated checklist see [deployment-agent.md](deployment-agent.md).
 
 ## Deploy the backend
 
-Download the release artifacts or build them locally:
+Download from GitHub Releases or build locally. Release assets:
 
-- Core binary: `mingyu-server-linux-amd64` / `mingyu-server-linux-arm64` from a
-  GitHub release (rename to `mingyu-server`), or `make server-linux`
-- Frontend assets: `mingyu-web.tar.gz` from a release, or `make web`
-
-For the container path, prepare the deployment directory:
+- `mingyu-server-linux-amd64.tar.gz` / `mingyu-server-linux-arm64.tar.gz`: backend
+  runtime bundle containing `mingyu-server`, `docker-compose.yml`,
+  `deploy/entrypoint.sh`, `config.example.toml` and `LICENSE`
+- `mingyu-web.tar.gz`: frontend static assets (`web/dist/` contents)
+- `SHA256SUMS`: SHA-256 checksums for the archives above
 
 ```bash
-mkdir -p mingyu-server/deploy && cd mingyu-server
-curl -fsSLO https://raw.githubusercontent.com/macheteHot/mingyu-server/master/docker-compose.yml
-curl -fsSL https://raw.githubusercontent.com/macheteHot/mingyu-server/master/deploy/entrypoint.sh -o deploy/entrypoint.sh
-curl -fsSLO https://raw.githubusercontent.com/macheteHot/mingyu-server/master/config.example.toml
+VERSION=v1.0.0
+curl -fsSLO "https://github.com/macheteHot/mingyu-server/releases/download/${VERSION}/mingyu-server-linux-amd64.tar.gz"
+curl -fsSLO "https://github.com/macheteHot/mingyu-server/releases/download/${VERSION}/mingyu-web.tar.gz"
+curl -fsSLO "https://github.com/macheteHot/mingyu-server/releases/download/${VERSION}/SHA256SUMS"
+sha256sum -c SHA256SUMS
+mkdir -p mingyu-server && tar -xzf mingyu-server-linux-amd64.tar.gz -C mingyu-server
+cd mingyu-server
 cp config.example.toml config.toml
-# config.example.toml is fully commented: an empty config.toml uses defaults.
-# Optionally uncomment BaseURL, Auth.RPID/Origins, etc.
-# Place the Linux core binary here as ./mingyu-server and chmod +x it.
+```
+
+`config.example.toml` is fully commented: an empty `config.toml` uses defaults.
+Optionally uncomment `BaseURL`, `Auth.RPID`/`Auth.Origins`, etc. The bundle
+already contains every file needed by Compose; no extra downloads of
+`docker-compose.yml` or the entrypoint script are required.
+
+Equivalent deployment directory when building from a source checkout:
+
+```bash
+cp config.example.toml config.toml
+make server-linux
 chmod +x mingyu-server deploy/entrypoint.sh
 ```
 
@@ -73,12 +88,14 @@ sudo chown -R 10001:10001 data
 sudo chown 10001:10001 config.toml && sudo chmod 600 config.toml
 docker compose up -d
 curl -fsS http://127.0.0.1:4533/healthz   # {"status":"ok"}
+curl -fsS http://127.0.0.1:4533/api/v1/server/info   # inspect version / update
 ```
 
 `docker-compose.yml` uses `alpine:3.22` and installs `ffmpeg`, `curl` and
-`su-exec` on container start, so no prebuilt Mingyu image is required. The
-container mounts `./mingyu-server`, `./data` and `./config.toml`; replace the
-binary file and rerun `docker compose up -d --force-recreate` to upgrade.
+`su-exec` on container start, so no prebuilt or pulled Mingyu image is
+required. The container mounts `./mingyu-server`, `./data` and
+`./config.toml`; on upgrade replace the binary, Compose file and entrypoint
+from the new release bundle and rerun `docker compose up -d --force-recreate`.
 
 For a bare-metal install, run the binary directly:
 
@@ -91,11 +108,14 @@ For a bare-metal install, run the binary directly:
 Extract the frontend release archive or build from source:
 
 ```bash
+# use mingyu-web.tar.gz from the release (contains web/dist/ contents)
+tar -xzf mingyu-web.tar.gz -C /data/wwwroot/music.example.com
+
+# or build from source and copy to your static root
 cd web
 npm install
 npm run build
-# copy web/dist/ to your static root, e.g. /srv/mingyu or /data/wwwroot/music.example.com
-# or: tar -xzf mingyu-web.tar.gz -C /data/wwwroot/music.example.com
+# copy web/dist/ to e.g. /srv/mingyu or /data/wwwroot/music.example.com
 ```
 
 Example host Caddy block serving the SPA and proxying the API:
@@ -193,9 +213,13 @@ is read-only and provided by the deployer.
   `AppDataPath/backups` (`BackupKeep` defaults to 3).
 - Manual snapshots while stopped: `./mingyu-server -config config.toml -backup
   /safe/dir` and `-restore`.
-- Upgrade: back up, replace `./mingyu-server` (or rebuild the binary),
-  `docker compose up -d --force-recreate`, then rebuild/replace and sync `web/dist/` on the
-  static host.
+- Upgrade: back up, download the new release bundle and verify `SHA256SUMS`,
+  replace `./mingyu-server`, `docker-compose.yml` and `deploy/entrypoint.sh`,
+  `docker compose up -d --force-recreate`, then extract the new `mingyu-web.tar.gz`
+  or rebuild/sync `web/dist/` on the static host.
+- Version check: `GET /api/v1/server/info` returns `version` plus cached GitHub
+  Releases metadata in `update` (`latestVersion`, `updateAvailable`, `releaseUrl`,
+  `releaseNotes`, `publishedAt`); `update` is omitted when the check fails.
 
 ## Manual / systemd (optional)
 

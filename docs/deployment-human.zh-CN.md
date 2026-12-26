@@ -2,8 +2,10 @@
 
 Mingyu Server 采用**前后端分离部署**：
 
-- **后端**：单个静态 Go 二进制（也可以使用附带的 `docker-compose.yml`，在 Alpine
-  容器中运行该二进制并在启动时安装 ffmpeg），只提供 HTTP API，端口 `4533`
+- **后端**：单个静态 Go 二进制，Release 中以按架构打包的运行时压缩包
+  `mingyu-server-linux-<arch>.tar.gz` 发布（内含 `mingyu-server`、`docker-compose.yml`、
+  `deploy/entrypoint.sh`、`config.example.toml`、`LICENSE`）。不发布预构建 Docker 镜像；
+  Compose 使用 Alpine 基础镜像挂载该二进制，在容器启动时安装 ffmpeg，只提供 HTTP API，端口 `4533`
 - **前端**：`web/` 构建出的静态文件（`npm run build` → `web/dist/`），或 Release
   中的独立 `mingyu-web.tar.gz`；交给 Caddy/nginx 或其他静态服务器托管，并把
   `/api/*`、`/healthz`、`/logout`、`/.well-known/*` 反代到后端
@@ -11,7 +13,8 @@ Mingyu Server 采用**前后端分离部署**：
   管理后台 → 系统 → 插件 中配置。每个插件必须提供 `/v1/manifest`、`/v1/health`
   及对应能力端点
 
-核心二进制与前端资源分开提供，Compose 文件只用于运行后端。
+后端运行包与前端静态资源分开提供，Compose 文件只用于运行后端。Release 同时提供
+`SHA256SUMS` 校验文件，tag（例如 `v1.0.0`）必须与二进制中的 `ServerVersion` 一致。
 
 自动化部署清单见 [deployment-agent.zh-CN.md](deployment-agent.zh-CN.md)。
 
@@ -28,23 +31,33 @@ Mingyu Server 采用**前后端分离部署**：
 
 ## 部署后端
 
-从 Release 下载或本地构建：
+从 GitHub Release 下载或本地构建。Release 资产：
 
-- 核心二进制：Release 中的 `mingyu-server-linux-amd64` / `mingyu-server-linux-arm64`
-  （重命名为 `mingyu-server`），或执行 `make server-linux`
-- 前端资源：Release 中的 `mingyu-web.tar.gz`，或执行 `make web`
-
-使用容器方式时准备部署目录：
+- `mingyu-server-linux-amd64.tar.gz` / `mingyu-server-linux-arm64.tar.gz`：后端运行包，解压后包含
+  `mingyu-server`、`docker-compose.yml`、`deploy/entrypoint.sh`、`config.example.toml`、`LICENSE`
+- `mingyu-web.tar.gz`：前端 `web/dist/` 静态资源
+- `SHA256SUMS`：以上压缩包的 SHA-256 校验值
 
 ```bash
-mkdir -p mingyu-server/deploy && cd mingyu-server
-curl -fsSLO https://raw.githubusercontent.com/macheteHot/mingyu-server/master/docker-compose.yml
-curl -fsSL https://raw.githubusercontent.com/macheteHot/mingyu-server/master/deploy/entrypoint.sh -o deploy/entrypoint.sh
-curl -fsSLO https://raw.githubusercontent.com/macheteHot/mingyu-server/master/config.example.toml
+VERSION=v1.0.0
+curl -fsSLO "https://github.com/macheteHot/mingyu-server/releases/download/${VERSION}/mingyu-server-linux-amd64.tar.gz"
+curl -fsSLO "https://github.com/macheteHot/mingyu-server/releases/download/${VERSION}/mingyu-web.tar.gz"
+curl -fsSLO "https://github.com/macheteHot/mingyu-server/releases/download/${VERSION}/SHA256SUMS"
+sha256sum -c SHA256SUMS
+mkdir -p mingyu-server && tar -xzf mingyu-server-linux-amd64.tar.gz -C mingyu-server
+cd mingyu-server
 cp config.example.toml config.toml
-# config.example.toml 全部是注释：空的 config.toml 使用默认值即可
-# 需要时可取消注释 BaseURL、Auth.RPID / Auth.Origins 等字段
-# 将 Linux 核心二进制放到当前目录并命名为 ./mingyu-server，然后 chmod +x
+```
+
+`config.example.toml` 全部是注释：空的 `config.toml` 使用默认值即可；需要时可取消注释
+`BaseURL`、`Auth.RPID` / `Auth.Origins` 等字段。运行包已包含 Compose 所需全部文件，无需
+额外下载 `docker-compose.yml` 或入口脚本。
+
+本地源码构建时等价地准备部署目录：
+
+```bash
+cp config.example.toml config.toml
+make server-linux
 chmod +x mingyu-server deploy/entrypoint.sh
 ```
 
@@ -63,11 +76,13 @@ sudo chown -R 10001:10001 data
 sudo chown 10001:10001 config.toml && sudo chmod 600 config.toml
 docker compose up -d
 curl -fsS http://127.0.0.1:4533/healthz   # {"status":"ok"}
+curl -fsS http://127.0.0.1:4533/api/v1/server/info   # 查看 version / update
 ```
 
 `docker-compose.yml` 使用 `alpine:3.22`，容器启动时安装 `ffmpeg`、`curl` 和
-`su-exec`，不需要预先构建 Mingyu 镜像。容器挂载 `./mingyu-server`、`./data` 和
-`./config.toml`；升级时替换二进制后重新执行 `docker compose up -d --force-recreate` 即可。
+`su-exec`，不需要预先构建或拉取 Mingyu 镜像。容器挂载 `./mingyu-server`、`./data` 和
+`./config.toml`；升级时用新 Release 运行包中的文件替换二进制、Compose 与入口脚本后
+重新执行 `docker compose up -d --force-recreate` 即可。
 
 裸机运行时直接执行：
 
@@ -80,11 +95,14 @@ curl -fsS http://127.0.0.1:4533/healthz   # {"status":"ok"}
 解压前端 Release 资源或从源码构建：
 
 ```bash
+# 使用 Release 中的 mingyu-web.tar.gz（内容即 web/dist/ 下的文件）
+tar -xzf mingyu-web.tar.gz -C /data/wwwroot/music.example.com
+
+# 或从源码构建并复制到静态目录
 cd web
 npm install
 npm run build
 # 将 web/dist/ 复制到静态目录，例如 /srv/mingyu 或 /data/wwwroot/music.example.com
-# 或：tar -xzf mingyu-web.tar.gz -C /data/wwwroot/music.example.com
 ```
 
 宿主机 Caddy 示例（同时托管 SPA 并反代 API）：
@@ -172,8 +190,11 @@ DataDir = ""    # 可选的应用数据子目录，保持与曲库分离
 - 备份 `config.toml`、`data/`（`mingyu.db`、`session.key`、`token.key`）与曲库。服务每天
   02:00 在 `AppDataPath/backups` 生成 SQLite 快照（`BackupKeep` 默认 3）
 - 停服时手动快照：`./mingyu-server -config config.toml -backup /safe/dir` 与 `-restore`
-- 升级：先备份，替换 `./mingyu-server`（或重新构建二进制），执行 `docker compose up -d --force-recreate`，
-  再重新构建/替换并同步 `web/dist/` 到静态服务器
+- 升级：先备份，下载新 Release 运行包并校验 `SHA256SUMS`，替换 `./mingyu-server`、
+  `docker-compose.yml` 与 `deploy/entrypoint.sh`，执行 `docker compose up -d --force-recreate`；
+  再解压新 `mingyu-web.tar.gz` 或重新构建并同步 `web/dist/` 到静态服务器
+- 版本检查：`GET /api/v1/server/info` 返回当前 `version` 和基于 GitHub Releases 缓存的
+  `update`（`latestVersion`、`updateAvailable`、`releaseUrl` 等）；检查失败时省略该字段
 
 ## 裸机 / systemd（可选）
 

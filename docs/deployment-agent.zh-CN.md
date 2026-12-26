@@ -8,20 +8,23 @@
 部署 Mingyu Server **后端**核心二进制（或通过附带的 `docker-compose.yml` 运行），并单独
 托管静态 Web SPA：
 
-- 核心二进制：`mingyu-server`（`linux/amd64` 或 `linux/arm64`，来自 Release 或
-  `make server-linux`）
-- 前端资源：`web/dist/`（来自 `mingyu-web.tar.gz` 或 `make web`）
-- 可选 Compose 文件：使用 Alpine 基础镜像，挂载 `./mingyu-server`，启动时在容器内安装
-  ffmpeg/curl；不发布预构建 Mingyu 镜像
+- 后端运行包：`mingyu-server-linux-amd64.tar.gz` 或 `mingyu-server-linux-arm64.tar.gz`
+  （来自 GitHub Release；解压后包含 `mingyu-server`、`docker-compose.yml`、
+  `deploy/entrypoint.sh`、`config.example.toml`、`LICENSE`），或源码执行 `make server-linux`
+- 前端资源：`web/dist/`（来自 Release 的 `mingyu-web.tar.gz` 或 `make web`）
+- 校验文件：Release 中的 `SHA256SUMS`；Release tag（如 `v1.0.0`）必须与
+  `ServerVersion` 一致
+- Compose 使用 Alpine 基础镜像，挂载 `./mingyu-server`，启动时在容器内安装
+  ffmpeg/curl；不发布也不构建预构建 Mingyu 镜像
 - 只把后端发布到 `127.0.0.1:4533`，由 Caddy/nginx 托管 `web/dist/` 并反代
   `/api/*`、`/healthz`、`/logout`、`/.well-known/*`
 - SQLite 放在本地持久化存储
 - `config.toml` 可以为空：`DataFolder=/data`、`Auth.Mode=builtin`，首次启动自动生成
   `session.key` / `token.key`
 
-最小部署需要核心二进制、静态 `web/dist/`，以及可选的 `docker-compose.yml`、
-`deploy/entrypoint.sh` 与 `config.toml`。音源/歌词/元数据由自有 `mingyu-plugin`
-服务提供（强制 `/v1/manifest` 与 `/v1/health`，插件基础地址可带路径前缀，但不包含 `/v1`）。
+最小部署需要 Release 后端运行包（或等价源码构建产物）与静态 `web/dist/`，以及部署目录中的
+`config.toml`。音源/歌词/元数据由自有 `mingyu-plugin` 服务提供（强制 `/v1/manifest` 与
+`/v1/health`，插件基础地址可带路径前缀，但不包含 `/v1`）。
 
 ## 规则
 
@@ -33,17 +36,34 @@
 6. 执行 `-auth-bootstrap`、`-auth-reset`、`-restore` 或替换数据库前先停服
 7. 部署前确认已有音乐目录与相对路径；不要臆造凭据或域名
 8. 安装本地 LRCLIB dump 前必须先询问用户；用户拒绝则跳过
+9. 不构建或发布 Mingyu Docker 镜像；使用 GitHub Release 的架构运行包与 Compose 文件
+10. 发布 tag 必须与 `ServerVersion` 匹配（`v1.0.0` ↔ `1.0.0`），下载后校验 `SHA256SUMS`
 
 ## 部署与验证
 
-使用 Compose 时，部署目录需包含 `docker-compose.yml`、`deploy/entrypoint.sh`、
-`config.toml` 与可执行的 `./mingyu-server`（从 Release 下载或 `make server-linux`）：
+确认架构后（`uname -m`：x86_64 → amd64，aarch64/arm64 → arm64），从 GitHub Release
+下载对应运行包、`mingyu-web.tar.gz` 与 `SHA256SUMS`，校验后解压运行包到部署目录：
+
+```bash
+VERSION=v1.0.0
+ARCH=amd64   # 按 uname -m 选择 amd64 或 arm64
+curl -fsSLO "https://github.com/macheteHot/mingyu-server/releases/download/${VERSION}/mingyu-server-linux-${ARCH}.tar.gz"
+curl -fsSLO "https://github.com/macheteHot/mingyu-server/releases/download/${VERSION}/mingyu-web.tar.gz"
+curl -fsSLO "https://github.com/macheteHot/mingyu-server/releases/download/${VERSION}/SHA256SUMS"
+sha256sum -c SHA256SUMS
+mkdir -p mingyu-server && tar -xzf "mingyu-server-linux-${ARCH}.tar.gz" -C mingyu-server
+cd mingyu-server
+cp config.example.toml config.toml
+```
+
+运行包已包含 `./mingyu-server`、`docker-compose.yml`、`deploy/entrypoint.sh` 与
+`config.example.toml`；源码构建时执行 `make server-linux` 并确认
+`chmod +x mingyu-server deploy/entrypoint.sh`。然后准备权限并启动：
 
 ```bash
 mkdir -p data
 sudo chown -R 10001:10001 data
 sudo chown 10001:10001 config.toml && sudo chmod 600 config.toml
-chmod +x mingyu-server deploy/entrypoint.sh
 docker compose up -d
 curl -fsS http://127.0.0.1:4533/healthz   # {"status":"ok"}
 ```
@@ -86,16 +106,19 @@ docker compose start mingyu-server
 
 - 容器/服务运行且 healthy；本机与公网 `https://<domain>/healthz` 返回 `{"status":"ok"}`
 - 公网 `/` 返回 SPA `index.html`，`/api/v1/server/info` 返回 JSON 而非 HTML 跳转
+- `/api/v1/server/info` 的 `version` 与 Release tag 对应（`v1.0.0` → `1.0.0`），
+  存在 `update` 字段时 `latestVersion`/`updateAvailable` 来自 GitHub Releases 缓存
 - 启用 Passkey 时 `Auth.RPID`/`Auth.Origins` 与公网域名匹配
 - 扫描可调用 `ffprobe`；`AppDataPath/mingyu.db` 位于本地且属主为 `10001`
-- 升级时同时更新后端二进制与静态 `web/dist/`
+- 升级时同时更新后端运行包文件与静态 `web/dist/`
 
 ## 备份、升级与回滚
 
 - 升级前备份 `mingyu.db`（停服时含 `-wal`/`-shm`）、`config.toml`、`session.key`、
   `token.key` 与封面/歌词 sidecar
-- 升级：替换 `./mingyu-server`（或重新 `make server-linux`）后执行 `docker compose up -d --force-recreate`，
-  再重新生成/解压并同步 `web/dist/`
+- 升级：下载新 Release 运行包并校验 `SHA256SUMS`，替换 `./mingyu-server`、
+  `docker-compose.yml`、`deploy/entrypoint.sh` 后执行 `docker compose up -d --force-recreate`，
+  再解压新 `mingyu-web.tar.gz` 到静态目录（或重新构建并同步 `web/dist/`）
 - 回滚：停服，恢复匹配的二进制与数据库快照/配置；`-restore` 不会覆盖已有数据库
 
 ## 常见故障
