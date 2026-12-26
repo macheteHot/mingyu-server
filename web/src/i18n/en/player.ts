@@ -121,6 +121,9 @@ export const en: Record<string, string> = {
   '收藏或加入播放列表后，将自动请求歌词':
     'Save to favorites or a playlist to request lyrics automatically',
   '纯音乐，请欣赏': 'Instrumental music — enjoy',
+  '取消纯音乐标记': 'Remove instrumental mark',
+  '当前无法请求高精度歌词': 'High-precision lyrics cannot be requested for this song',
+  '请求高精度歌词失败': 'Failed to request high-precision lyrics',
   '请求高精度歌词': 'Request high-precision lyrics',
   '读取音频': 'Reading audio',
   '退出全屏': 'Exit fullscreen',

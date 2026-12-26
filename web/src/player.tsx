@@ -38,6 +38,7 @@ import {
   StopOutlined,
   SwapOutlined,
   SyncOutlined,
+  ThunderboltOutlined,
 } from '@ant-design/icons'
 import { usePlayback } from './usePlayback'
 import { useHover } from './useHover'
@@ -45,7 +46,7 @@ import type { PlayerSong } from './queue'
 import PlayerLyricsPanel from './PlayerLyrics'
 import { api } from './api'
 import { useT } from './i18n'
-import { coverUrl, toPlayerSongs, type V1Page, type V1Song } from './v1'
+import { coverUrl, toPlayerSongs, type V1LyricRequestResponse, type V1LyricsResponse, type V1Page, type V1Song } from './v1'
 
 export type { PlayerSong } from './queue'
 export { localSong } from './queue'
@@ -53,7 +54,12 @@ type Playback = ReturnType<typeof usePlayback>
 type PlayerControls = { audioRef: Playback['audioProps']['ref'] } & Pick<
   Playback,
   'play' | 'playList' | 'enqueue' | 'current' | 'playing' | 'seek' | 'pause'
->
+> & {
+  instrumental: boolean
+  savingInstrumental: boolean
+  voteInstrumentalSong: (song: PlayerSong, next: boolean) => Promise<boolean | null>
+  requestHighPrecisionSong: (song: PlayerSong) => Promise<void>
+}
 const PlayerContext = createContext<PlayerControls | null>(null)
 const ClockContext = createContext({ time: 0, duration: 0 })
 export const useClock = () => useContext(ClockContext)
@@ -73,14 +79,26 @@ export async function libraryQueue(params: Record<string, string> = {}) {
 }
 export function QueueActions({ song, remove }: { song: PlayerSong; remove?: () => void }) {
   const t = useT()
-  const { enqueue } = usePlayer()
+  const { enqueue, current, instrumental, savingInstrumental, voteInstrumentalSong, requestHighPrecisionSong } = usePlayer()
   const music = useMusic(),
     { message } = App.useApp()
+  const [votedInstrumental, setVotedInstrumental] = useState<boolean | null>(null)
   const origin = song.originUrl || ''
+  const markedInstrumental =
+    votedInstrumental ?? (current?.id === song.id ? instrumental : Boolean(song.instrumental))
   async function run(key: string) {
     if (key === 'remove') remove?.()
     if (key === 'next' || key === 'end') enqueue([song], key === 'next')
     if (key === 'like') music.star(song)
+    if (key === 'instrumental-vote') {
+      const value = await voteInstrumentalSong(song, !markedInstrumental)
+      if (value !== null) setVotedInstrumental(value)
+      return
+    }
+    if (key === 'precision-lyrics') {
+      await requestHighPrecisionSong(song)
+      return
+    }
     if (key === 'list') music.add([song])
     if (key === 'artist' || key === 'album') {
       const id = key === 'artist' ? song.artistId : song.albumId
@@ -118,6 +136,19 @@ export function QueueActions({ song, remove }: { song: PlayerSong; remove?: () =
               key: 'like',
               label: music.liked(song.id) ? t('取消喜欢') : t('添加到我喜欢'),
             },
+            ...(song.local
+              ? [
+                  {
+                    key: 'instrumental-vote',
+                    label: markedInstrumental ? t('取消纯音乐标记') : t('标记为纯音乐'),
+                    icon: <InstrumentalNoteIcon marked={markedInstrumental} />,
+                    disabled: savingInstrumental,
+                  },
+                ]
+              : []),
+            ...(song.local && !markedInstrumental
+              ? [{ key: 'precision-lyrics', label: t('请求高精度歌词'), icon: <ThunderboltOutlined /> }]
+              : []),
             { key: 'next', label: t('下一首播放'), icon: <StepForwardOutlined /> },
             { key: 'end', label: t('加入队列'), icon: <PlusOutlined /> },
             { key: 'list', label: t('添加到歌单') },
@@ -409,10 +440,6 @@ export function PlayerProvider({
     (HTMLAudioElement & { webkitShowPlaybackTargetPicker?: () => void }) | null
   const canHover = useHover()
   const { current, playing, play, playList, enqueue, pause, seek, time, duration, queue } = p
-  const controls = useMemo(
-    () => ({ current, playing, play, playList, enqueue, pause, seek, audioRef: p.audioProps.ref }),
-    [current, playing, play, playList, enqueue, pause, seek],
-  )
   const [panel, show] = useState<'lyrics' | 'queue' | null>(null)
   const [expanded, expand] = useState(false),
     [view, setView] = useState<'lyrics' | 'queue' | 'art'>('lyrics'),
@@ -429,25 +456,69 @@ export function PlayerProvider({
   useEffect(() => {
     currentIdRef.current = current?.id
   }, [current?.id])
-  const voteInstrumental = async (next: boolean) => {
-    if (!current?.local || savingInstrumental) return
-    const songId = current.id
+  const voteInstrumentalSong = async (song: PlayerSong, next: boolean): Promise<boolean | null> => {
+    if (!song.local || savingInstrumental) return null
+    const songId = song.id
     setSavingInstrumental(true)
     try {
       await api(`/api/v1/songs/${encodeURIComponent(songId)}/lyrics/instrumental`, {
         method: 'PUT',
         body: JSON.stringify({ instrumental: next }),
       })
-      if (currentIdRef.current !== songId) return
-      setInstrumental(next)
-      setLyricsReload((n) => n + 1)
+      if (currentIdRef.current === songId) {
+        setInstrumental(next)
+        setLyricsReload((n) => n + 1)
+      }
       message.success(next ? t('已标记为纯音乐') : t('已取消纯音乐'))
+      return next
     } catch (err) {
       message.error(err instanceof Error ? err.message : t('纯音乐投票失败'))
+      return null
     } finally {
       setSavingInstrumental(false)
     }
   }
+  const requestHighPrecisionSong = async (song: PlayerSong) => {
+    if (!song.local) return
+    const songId = song.id
+    try {
+      const id = encodeURIComponent(songId)
+      const data = await api<V1LyricsResponse>(`/api/v1/songs/${id}/lyrics`)
+      if (data.instrumental) {
+        message.info(t('纯音乐，请欣赏'))
+        return
+      }
+      if (data.authoritative || data.origin === 'manual' || data.request?.canRequest === false) {
+        message.info(data.request?.message || t('当前无法请求高精度歌词'))
+        return
+      }
+      const res = await api<V1LyricRequestResponse>(`/api/v1/songs/${id}/lyrics/request`, {
+        method: 'POST',
+        body: JSON.stringify({ observedVersion: data.version ?? '' }),
+      })
+      message.success(res.message?.trim() || t('已请求'))
+      if (currentIdRef.current === songId) setLyricsReload((n) => n + 1)
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : t('请求高精度歌词失败'))
+    }
+  }
+  const controls = useMemo(
+    () => ({
+      current,
+      playing,
+      play,
+      playList,
+      enqueue,
+      pause,
+      seek,
+      audioRef: p.audioProps.ref,
+      instrumental,
+      savingInstrumental,
+      voteInstrumentalSong,
+      requestHighPrecisionSong,
+    }),
+    [current, playing, play, playList, enqueue, pause, seek, instrumental, savingInstrumental],
+  )
   useEffect(() => {
     if (!current?.local) {
       setInstrumental(false)
@@ -909,19 +980,15 @@ export function PlayerProvider({
                     <Credits song={current} />
                   </div>
                 </div>
-                {current.local ? (
-                  <Tooltip title={instrumental ? t('取消纯音乐') : t('标记为纯音乐')}>
-                    <button
-                      type="button"
-                      className={instrumental ? 'instrumental-mark active' : 'instrumental-mark'}
-                      aria-label={instrumental ? t('取消纯音乐') : t('标记为纯音乐')}
-                      aria-pressed={instrumental}
-                      disabled={savingInstrumental}
-                      onClick={() => void voteInstrumental(!instrumental)}
-                    >
-                      <InstrumentalNoteIcon marked={instrumental} />
-                    </button>
-                  </Tooltip>
+                {instrumental ? (
+                  <span
+                    className="instrumental-mark active"
+                    role="img"
+                    aria-label={t('纯音乐')}
+                    title={t('纯音乐')}
+                  >
+                    <InstrumentalNoteIcon marked />
+                  </span>
                 ) : null}
                 <Like song={current} />
                 <QueueActions song={current} />

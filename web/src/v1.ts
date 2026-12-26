@@ -349,6 +349,7 @@ export function toPlayerSong(s: V1Song): PlayerSong {
     cover: s.coverArt || undefined,
     source: s.source || 'local',
     local: !s.source || s.source === 'local',
+    instrumental: Boolean(s.instrumental),
     played: s.lastPlayedAt || undefined,
     count: s.playCount || undefined,
   }

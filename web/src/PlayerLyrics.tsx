@@ -8,7 +8,6 @@ import {
   InfoCircleFilled,
   AudioOutlined,
   ReloadOutlined,
-  ThunderboltOutlined,
   TranslationOutlined,
 } from '@ant-design/icons'
 import { ApiError, api } from './api'
@@ -18,7 +17,6 @@ import type {
   LyricRequestInfo,
   LyricRequestProgress,
   V1LyricRequestProgressResponse,
-  V1LyricRequestResponse,
   V1LyricsResponse,
 } from './v1'
 type Cue = { start: number; end: number; text: string }
@@ -192,28 +190,7 @@ function needsTranslationRefresh(data: V1LyricsResponse): boolean {
   return !(data.layers ?? []).some((layer) => layer.kind === 'translation')
 }
 
-function requestProgressLabel(state: string, progress?: LyricRequestProgress): string {
-  const requestStageLabel: Record<string, string> = {
-    starting: t('启动中'),
-    probing: t('读取音频'),
-    preparing_audio: t('准备音频'),
-    separating: t('人声分离'),
-    encoding: t('音频转码'),
-    model: t('模型识别'),
-  }
-  switch (state) {
-    case 'waiting_approval':
-      return t('等待管理员审批')
-    case 'waiting_model':
-      return t('等待模型启用')
-    case 'queued':
-      return t('排队中')
-    case 'processing':
-      return progress?.stage ? (requestStageLabel[progress.stage] ?? progress.stage) : t('处理中')
-    default:
-      return ''
-  }
-}
+
 
 function translationRequestLabel(state: string): string {
   switch (state) {
@@ -285,7 +262,6 @@ export default function PlayerLyricsPanel({
     request?: LyricRequestInfo
     progress?: LyricRequestProgress
   } | null>(null)
-  const [requesting, setRequesting] = useState(false)
   const [translationWatch, setTranslationWatch] = useState<{ songId: string; key: number } | null>(
     null,
   )
@@ -319,7 +295,6 @@ export default function PlayerLyricsPanel({
     setLyrics(null)
     setMeta(null)
     setLyricsError('')
-    setRequesting(false)
     setOffsetMs(0)
     setSavedOffsetMs(0)
     if (!current.local) {
@@ -354,7 +329,6 @@ export default function PlayerLyricsPanel({
   const isInstrumental = Boolean(meta?.instrumental) || Boolean(instrumentalProp)
   const hidesLyricModes = isTemporarySong || isInstrumental
   const requestState = meta?.request?.state ?? 'none'
-  const progressLabel = requestProgressLabel(requestState, meta?.progress)
   const pollActive = pollingStates.has(requestState)
 
   // Poll the lightweight request-progress endpoint while a high-precision
@@ -472,51 +446,6 @@ export default function PlayerLyricsPanel({
       if (timer) window.clearTimeout(timer)
     }
   }, [translationWatch, current?.id])
-
-  const requestHighPrecision = async () => {
-    if (!current || requesting) return
-    const songId = current.id
-    setRequesting(true)
-    try {
-      const res = await api<V1LyricRequestResponse>(
-        `/api/v1/songs/${encodeURIComponent(songId)}/lyrics/request`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ observedVersion: meta?.version ?? '' }),
-        },
-      )
-      if (currentIdRef.current === songId) {
-        setMeta((prev) => ({
-          origin: prev?.origin,
-          instrumental: prev?.instrumental ?? false,
-          authoritative: prev?.authoritative ?? false,
-          version: res.version ?? prev?.version ?? '',
-          translationOrigin: prev?.translationOrigin,
-          request: {
-            state: res.state,
-            canRequest: res.canRequest,
-            requestedByMe: true,
-            message: res.message,
-            taskId: res.taskId,
-            issueId: res.issueId,
-          },
-        }))
-      }
-      message.success(t('已请求'))
-      try {
-        const data = await api<V1LyricsResponse>(
-          `/api/v1/songs/${encodeURIComponent(songId)}/lyrics`,
-        )
-        if (currentIdRef.current === songId) applyLyrics(data)
-      } catch {
-        // The request result is already shown; a later refresh can recover.
-      }
-    } catch {
-      message.error(t('请求失败'))
-    } finally {
-      if (currentIdRef.current === songId) setRequesting(false)
-    }
-  }
 
   const active = useMemo(() => {
     if (!lyrics?.synced) return -1
@@ -717,36 +646,6 @@ export default function PlayerLyricsPanel({
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             {translationRequestLabel(translationRequestState)}
           </Typography.Text>
-        </div>
-      ) : null}
-      {!hidesLyricModes &&
-      meta?.request &&
-      !(meta.authoritative || meta.origin === 'manual') &&
-      (meta.request.canRequest || requestState !== 'none') ? (
-        <div className="lyrics-request">
-          <Typography.Text
-            type="secondary"
-            style={{ fontSize: 12 }}
-            title={meta.progress?.stageDetail || meta.request.message || undefined}
-          >
-            {requestState !== 'none'
-              ? progressLabel
-                ? t('已请求 · {0}', progressLabel)
-                : t('已请求')
-              : ''}
-          </Typography.Text>
-          {meta.request.canRequest ? (
-            <Button
-              size="small"
-              type="primary"
-              ghost
-              icon={<ThunderboltOutlined />}
-              loading={requesting}
-              onClick={() => void requestHighPrecision()}
-            >
-              {t('请求高精度歌词')}
-            </Button>
-          ) : null}
         </div>
       ) : null}
       {!hidesLyricModes && lyrics?.synced ? (

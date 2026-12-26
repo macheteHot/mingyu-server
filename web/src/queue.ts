@@ -12,6 +12,7 @@ export type PlayerSong = {
   duration: number
   source: string
   local: boolean
+  instrumental?: boolean
   cover?: string
 }
 export type Repeat = 'off' | 'all' | 'one'
@@ -33,6 +34,7 @@ export function localSong({
   album,
   duration,
   cover,
+  instrumental,
 }: Omit<PlayerSong, 'local' | 'source'>): PlayerSong {
   return {
     id,
@@ -46,6 +48,7 @@ export function localSong({
     originUrl,
     local: true,
     source: 'local',
+    instrumental,
   }
 }
 
