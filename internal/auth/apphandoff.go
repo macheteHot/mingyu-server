@@ -14,7 +14,7 @@ import (
 const (
 	// AppHandoffDefaultName is used when the Web request does not supply a
 	// token name for the created App credential.
-	AppHandoffDefaultName = "Mingyu iOS"
+	AppHandoffDefaultName = "empty"
 	// AppHandoffCodeTTL is how long a one-time Web-to-App login code stays
 	// valid after creation.
 	AppHandoffCodeTTL = 120 * time.Second
@@ -48,8 +48,9 @@ func (s *Service) IssueAppHandoffCode(ctx context.Context, userID, name string) 
 }
 
 // ExchangeAppHandoffCode consumes a one-time handoff code and issues a new
-// long-lived API token for the bound user.
-func (s *Service) ExchangeAppHandoffCode(ctx context.Context, code string) (*AppHandoffCredential, error) {
+// long-lived API token for the bound user. An optional nameOverride replaces
+// the name stored when the code was created.
+func (s *Service) ExchangeAppHandoffCode(ctx context.Context, code, nameOverride string) (*AppHandoffCredential, error) {
 	code = strings.TrimSpace(code)
 	if code == "" {
 		return nil, ErrInvalidAppHandoffCode
@@ -68,7 +69,10 @@ func (s *Service) ExchangeAppHandoffCode(ctx context.Context, code string) (*App
 	if err != nil {
 		return nil, err
 	}
-	name := strings.TrimSpace(row.Name)
+	name := strings.TrimSpace(nameOverride)
+	if name == "" {
+		name = strings.TrimSpace(row.Name)
+	}
 	if name == "" {
 		name = AppHandoffDefaultName
 	}

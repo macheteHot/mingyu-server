@@ -318,7 +318,7 @@ Server discovery, version and capabilities.
 
 **Summary:** Server and auth discovery
 
-Public server capabilities, API version and configured auth/login URLs.
+Public server capabilities, API version, configured auth/login URLs and cached GitHub Releases update metadata (omitted when the release check has not succeeded).
 
 **Parameters:** none.
 
@@ -340,7 +340,7 @@ Authentication, token exchange and revocation.
 
 **Summary:** Create a one-time App login handoff code
 
-Creates a high-entropy one-time code bound to the authenticated user for Web-to-App login. The code is valid for 120 seconds and can be exchanged once. Optional name is trimmed, defaults to "Mingyu iOS" and is capped at 120 characters. serverUrl is the configured canonical BaseURL (or the request origin when BaseURL is empty) without a trailing slash. Responses are private and not cached.
+Creates a high-entropy one-time code bound to the authenticated user for Web-to-App login. The code is valid for 120 seconds and can be exchanged once. Optional name is trimmed, defaults to "empty" and is capped at 120 characters. serverUrl is the configured canonical BaseURL (or the request origin when BaseURL is empty) without a trailing slash. Responses are private and not cached.
 
 **Parameters:** none.
 
@@ -371,7 +371,7 @@ Schema: [`AppHandoffRequest`](#apphandoffrequest)
 
 **Summary:** Exchange an App login handoff code for a client token
 
-Public endpoint called by the native App after receiving mingyu://login?server=...&code=.... Atomically consumes a valid one-time code and creates a new long-lived API token for the bound user. Invalid, expired and already-used codes return 401 without revealing which state failed. Rate limited by client IP.
+Public endpoint called by the native App after receiving mingyu://login?server=...&code=.... Atomically consumes a valid one-time code and creates a new long-lived API token for the bound user. Optional name overrides the token name stored when the code was created and is capped at 120 characters. Invalid, expired and already-used codes return 401 without revealing which state failed. Rate limited by client IP.
 
 **Parameters:** none.
 
@@ -382,6 +382,7 @@ Schema: [`AppHandoffExchangeRequest`](#apphandoffexchangerequest)
 | Field | Type | Required | Nullable |
 |---|---|---|---|
 | `code` | `string` | yes | no |
+| `name` | `string` | no | no |
 
 **Responses**
 
@@ -390,7 +391,7 @@ Schema: [`AppHandoffExchangeRequest`](#apphandoffexchangerequest)
 | 200 | Client token issued | [`AppHandoffExchangeResponse`](#apphandoffexchangeresponse) (`application/json`) | — |
 | 400 | Malformed JSON body | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 401 | Invalid, expired or already-used code | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
-| 422 | code is required | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 422 | code is required or name exceeds 120 characters | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 429 | Too many attempts | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 500 | Could not exchange handoff code | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 
@@ -2952,6 +2953,7 @@ Empty collections encode as `[]`.
 | Field | Type | Required | Nullable |
 |---|---|---|---|
 | `code` | `string` | yes | no |
+| `name` | `string` | no | no |
 
 ### AppHandoffExchangeResponse
 
@@ -3871,6 +3873,7 @@ Empty collections encode as `[]`.
 | `auth` | `AuthInfo` | yes | no |
 | `capabilities` | `Capabilities` | yes | no |
 | `name` | `string` | yes | no |
+| `update` | `UpdateInfo` | no | yes |
 | `version` | `string` | yes | no |
 
 ### SessionInfo
@@ -4010,6 +4013,16 @@ Empty collections encode as `[]`.
 | `name` | `string` | yes | no |
 | `prefix` | `string` | yes | no |
 | `source` | `string` | yes | no |
+
+### UpdateInfo
+
+| Field | Type | Required | Nullable |
+|---|---|---|---|
+| `latestVersion` | `string` | yes | no |
+| `publishedAt` | `string` | no | no |
+| `releaseNotes` | `string` | no | no |
+| `releaseUrl` | `string` | no | no |
+| `updateAvailable` | `boolean` | yes | no |
 
 ### UpdatePlaylistRequest
 

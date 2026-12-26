@@ -20,7 +20,7 @@ import (
 
 const (
 	ServerName    = "Mingyu Server"
-	ServerVersion = "0.1.1"
+	ServerVersion = "1.0.0"
 	APIVersion    = "v1"
 )
 
@@ -42,6 +42,7 @@ type Server struct {
 	mediaSecret []byte
 	stats       statsCache
 	home        homeSnapshotCache
+	update      updateChecker
 
 	handoffLimiter appHandoffLimiter
 }
@@ -81,6 +82,7 @@ func NewServer(st *store.Store, a *auth.Service, log *slog.Logger, sc *scanner.S
 		avatarsDir:  libraryfs.AvatarsDir(filepath.Dir(coversDir)),
 		events:      events,
 		mediaSecret: secret,
+		update:      newUpdateChecker(DefaultUpdateFeedURL),
 	}
 	return s
 }
@@ -160,6 +162,7 @@ func (s *Server) handleServerInfo(w http.ResponseWriter, r *http.Request) {
 			DemoMode:            demo,
 			LoginURL:            loginURL,
 		},
+		Update: s.serverUpdate(r.Context()),
 	}
 	writeJSON(w, http.StatusOK, info)
 }

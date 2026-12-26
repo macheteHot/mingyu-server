@@ -180,7 +180,6 @@ function AppHandoffCard() {
     try {
       const res = await api<AppHandoff>('/api/v1/auth/app-handoff', {
         method: 'POST',
-        body: JSON.stringify({ name: 'Mingyu iOS' }),
       })
       setHandoff(res)
       setNow(Date.now())
@@ -276,13 +275,29 @@ function AppHandoffCard() {
                 {loading ? t('生成中…') : t('二维码已过期\n请刷新')}
               </Typography.Text>
             ) : (
-              <QRCode
-                value={link}
-                size={140}
-                bordered={false}
-                color="#000000"
-                bgColor="#ffffff"
-              />
+              <div style={{ position: 'relative', width: 160, height: 160 }}>
+                <QRCode
+                  value={link}
+                  size={160}
+                  errorLevel="H"
+                  bordered={false}
+                  color="#000000"
+                  bgColor="#ffffff"
+                />
+                <img
+                  src="/qr-logo.svg"
+                  alt=""
+                  style={{
+                    position: 'absolute',
+                    top: '50%',
+                    left: '50%',
+                    width: 40,
+                    height: 40,
+                    transform: 'translate(-50%, -50%)',
+                    pointerEvents: 'none',
+                  }}
+                />
+              </div>
             )}
           </div>
           <Flex vertical gap={8} style={{ flex: 1, minWidth: 240 }}>

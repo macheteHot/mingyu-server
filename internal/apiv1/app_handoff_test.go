@@ -112,9 +112,10 @@ func TestAppHandoffCreateExchangeAndReuse(t *testing.T) {
 		t.Fatalf("expiresAt TTL = %s", ttl)
 	}
 
-	// Exchange works without cookies/tokens and returns a usable token.
+	// Exchange works without cookies/tokens and returns a usable token. An
+	// optional name overrides the name bound to the handoff code.
 	rec = env.requestNoAuth(t, http.MethodPost, "/api/v1/auth/app-handoff/exchange",
-		AppHandoffExchangeRequest{Code: created.Code}, nil)
+		AppHandoffExchangeRequest{Code: created.Code, Name: "  My iPad  "}, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("exchange = %d %s", rec.Code, rec.Body.String())
 	}
@@ -139,7 +140,8 @@ func TestAppHandoffCreateExchangeAndReuse(t *testing.T) {
 	}
 	tokens := env.requestNoAuth(t, http.MethodGet, "/api/v1/me/tokens", nil,
 		http.Header{"Authorization": {"Bearer " + exchanged.Token}})
-	if tokens.Code != http.StatusOK || !strings.Contains(tokens.Body.String(), "My iPhone") ||
+	if tokens.Code != http.StatusOK || !strings.Contains(tokens.Body.String(), "My iPad") ||
+		strings.Contains(tokens.Body.String(), "My iPhone") ||
 		!strings.Contains(tokens.Body.String(), exchanged.TokenID) ||
 		!strings.Contains(tokens.Body.String(), `"source":"app_handoff"`) {
 		t.Fatalf("tokens = %d %s", tokens.Code, tokens.Body.String())
@@ -199,6 +201,12 @@ func TestAppHandoffCreateExchangeAndReuse(t *testing.T) {
 		"not-json", http.Header{"Content-Type": {"application/json"}}); rec.Code != http.StatusBadRequest ||
 		env.decodeError(t, rec).Code != CodeBadRequest {
 		t.Fatalf("malformed exchange = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := env.requestNoAuth(t, http.MethodPost, "/api/v1/auth/app-handoff/exchange",
+		AppHandoffExchangeRequest{Code: "any-code", Name: strings.Repeat("x", maxTokenNameLen+1)},
+		nil); rec.Code != http.StatusUnprocessableEntity ||
+		env.decodeError(t, rec).Code != CodeValidationFailed {
+		t.Fatalf("long exchange name = %d %s", rec.Code, rec.Body.String())
 	}
 	if rec := env.requestNoAuth(t, http.MethodPost, "/api/v1/auth/app-handoff",
 		AppHandoffRequest{Name: strings.Repeat("x", maxTokenNameLen+1)}, cookieHeaders); rec.Code != http.StatusUnprocessableEntity ||

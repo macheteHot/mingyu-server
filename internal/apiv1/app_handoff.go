@@ -2,6 +2,7 @@ package apiv1
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"strconv"
@@ -29,6 +30,7 @@ type AppHandoffResponse struct {
 
 type AppHandoffExchangeRequest struct {
 	Code string `json:"code"`
+	Name string `json:"name,omitempty"`
 }
 
 type AppHandoffExchangeResponse struct {
@@ -44,7 +46,7 @@ func appHandoffRoutes() []RouteSpec {
 			Method:      http.MethodPost,
 			Pattern:     "/api/v1/auth/app-handoff",
 			Summary:     "Create a one-time App login handoff code",
-			Description: "Creates a high-entropy one-time code bound to the authenticated user for Web-to-App login. The code is valid for 120 seconds and can be exchanged once. Optional name is trimmed, defaults to \"Mingyu iOS\" and is capped at 120 characters. serverUrl is the configured canonical BaseURL (or the request origin when BaseURL is empty) without a trailing slash. Responses are private and not cached.",
+			Description: "Creates a high-entropy one-time code bound to the authenticated user for Web-to-App login. The code is valid for 120 seconds and can be exchanged once. Optional name is trimmed, defaults to \"empty\" and is capped at 120 characters. serverUrl is the configured canonical BaseURL (or the request origin when BaseURL is empty) without a trailing slash. Responses are private and not cached.",
 			Tag:         TagAuth,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleCreateAppHandoff,
@@ -62,7 +64,7 @@ func appHandoffRoutes() []RouteSpec {
 			Method:      http.MethodPost,
 			Pattern:     "/api/v1/auth/app-handoff/exchange",
 			Summary:     "Exchange an App login handoff code for a client token",
-			Description: "Public endpoint called by the native App after receiving mingyu://login?server=...&code=.... Atomically consumes a valid one-time code and creates a new long-lived API token for the bound user. Invalid, expired and already-used codes return 401 without revealing which state failed. Rate limited by client IP.",
+			Description: "Public endpoint called by the native App after receiving mingyu://login?server=...&code=.... Atomically consumes a valid one-time code and creates a new long-lived API token for the bound user. Optional name overrides the token name stored when the code was created and is capped at 120 characters. Invalid, expired and already-used codes return 401 without revealing which state failed. Rate limited by client IP.",
 			Tag:         TagAuth,
 			Auth:        AuthPublic,
 			Handler:     (*Server).handleExchangeAppHandoff,
@@ -71,7 +73,7 @@ func appHandoffRoutes() []RouteSpec {
 				{Status: http.StatusOK, Type: AppHandoffExchangeResponse{}, Description: "Client token issued"},
 				{Status: http.StatusBadRequest, Type: ErrorResponse{}, Description: "Malformed JSON body"},
 				{Status: http.StatusUnauthorized, Type: ErrorResponse{}, Description: "Invalid, expired or already-used code"},
-				{Status: http.StatusUnprocessableEntity, Type: ErrorResponse{}, Description: "code is required"},
+				{Status: http.StatusUnprocessableEntity, Type: ErrorResponse{}, Description: "code is required or name exceeds 120 characters"},
 				{Status: http.StatusTooManyRequests, Type: ErrorResponse{}, Description: "Too many attempts"},
 				{Status: http.StatusInternalServerError, Type: ErrorResponse{}, Description: "Could not exchange handoff code"},
 			},
@@ -212,11 +214,17 @@ func (s *Server) handleExchangeAppHandoff(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusUnprocessableEntity, CodeValidationFailed, "code is required", nil)
 		return
 	}
+	nameOverride := strings.TrimSpace(req.Name)
+	if utf8.RuneCountInString(nameOverride) > maxTokenNameLen {
+		writeError(w, http.StatusUnprocessableEntity, CodeValidationFailed,
+			fmt.Sprintf("name must be at most %d characters", maxTokenNameLen), nil)
+		return
+	}
 	if s.auth == nil || s.store == nil {
 		writeError(w, http.StatusInternalServerError, CodeInternalError, "Auth service unavailable", nil)
 		return
 	}
-	cred, err := s.auth.ExchangeAppHandoffCode(r.Context(), code)
+	cred, err := s.auth.ExchangeAppHandoffCode(r.Context(), code, nameOverride)
 	if err != nil {
 		if errors.Is(err, auth.ErrInvalidAppHandoffCode) {
 			writeError(w, http.StatusUnauthorized, CodeInvalidToken, "Invalid or expired app handoff code", nil)

@@ -34,6 +34,7 @@ type ServerInfo struct {
 	API          APIInfo      `json:"api"`
 	Capabilities Capabilities `json:"capabilities"`
 	Auth         AuthInfo     `json:"auth"`
+	Update       *UpdateInfo  `json:"update,omitempty"`
 }
 
 type APIInfo struct {

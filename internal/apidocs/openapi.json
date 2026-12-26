@@ -117,6 +117,9 @@
         "properties": {
           "code": {
             "type": "string"
+          },
+          "name": {
+            "type": "string"
           }
         },
         "required": [
@@ -2758,6 +2761,16 @@
           "name": {
             "type": "string"
           },
+          "update": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UpdateInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "version": {
             "type": "string"
           }
@@ -3218,6 +3231,30 @@
           "source",
           "createdAt",
           "lastUsedAt"
+        ],
+        "type": "object"
+      },
+      "UpdateInfo": {
+        "properties": {
+          "latestVersion": {
+            "type": "string"
+          },
+          "publishedAt": {
+            "type": "string"
+          },
+          "releaseNotes": {
+            "type": "string"
+          },
+          "releaseUrl": {
+            "type": "string"
+          },
+          "updateAvailable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "latestVersion",
+          "updateAvailable"
         ],
         "type": "object"
       },
@@ -3852,7 +3889,7 @@
     },
     "/api/v1/auth/app-handoff": {
       "post": {
-        "description": "Creates a high-entropy one-time code bound to the authenticated user for Web-to-App login. The code is valid for 120 seconds and can be exchanged once. Optional name is trimmed, defaults to \"Mingyu iOS\" and is capped at 120 characters. serverUrl is the configured canonical BaseURL (or the request origin when BaseURL is empty) without a trailing slash. Responses are private and not cached.",
+        "description": "Creates a high-entropy one-time code bound to the authenticated user for Web-to-App login. The code is valid for 120 seconds and can be exchanged once. Optional name is trimmed, defaults to \"empty\" and is capped at 120 characters. serverUrl is the configured canonical BaseURL (or the request origin when BaseURL is empty) without a trailing slash. Responses are private and not cached.",
         "operationId": "postCreateAppHandoff",
         "requestBody": {
           "content": {
@@ -3945,7 +3982,7 @@
     },
     "/api/v1/auth/app-handoff/exchange": {
       "post": {
-        "description": "Public endpoint called by the native App after receiving mingyu://login?server=...&code=.... Atomically consumes a valid one-time code and creates a new long-lived API token for the bound user. Invalid, expired and already-used codes return 401 without revealing which state failed. Rate limited by client IP.",
+        "description": "Public endpoint called by the native App after receiving mingyu://login?server=...&code=.... Atomically consumes a valid one-time code and creates a new long-lived API token for the bound user. Optional name overrides the token name stored when the code was created and is capped at 120 characters. Invalid, expired and already-used codes return 401 without revealing which state failed. Rate limited by client IP.",
         "operationId": "postExchangeAppHandoff",
         "requestBody": {
           "content": {
@@ -3996,7 +4033,7 @@
                 }
               }
             },
-            "description": "code is required"
+            "description": "code is required or name exceeds 120 characters"
           },
           "429": {
             "content": {
@@ -9491,7 +9528,7 @@
     },
     "/api/v1/server/info": {
       "get": {
-        "description": "Public server capabilities, API version and configured auth/login URLs.",
+        "description": "Public server capabilities, API version, configured auth/login URLs and cached GitHub Releases update metadata (omitted when the release check has not succeeded).",
         "operationId": "getServerInfo",
         "responses": {
           "200": {

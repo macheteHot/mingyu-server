@@ -76,7 +76,7 @@ func coreRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/server/info",
 			Summary:     "Server and auth discovery",
-			Description: "Public server capabilities, API version and configured auth/login URLs.",
+			Description: "Public server capabilities, API version, configured auth/login URLs and cached GitHub Releases update metadata (omitted when the release check has not succeeded).",
 			Tag:         TagServer,
 			Auth:        AuthPublic,
 			Handler:     (*Server).handleServerInfo,

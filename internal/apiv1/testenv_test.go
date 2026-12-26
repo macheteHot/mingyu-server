@@ -169,6 +169,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	}
 	events := NewMemoryEventStore()
 	srv := NewServer(st, authSvc, log, sc, on, lyr, tr, libraryRoot, coversDir, events, cfg)
+	srv.update.feedURL = ""
 	return &testEnv{
 		srv:         srv,
 		store:       st,

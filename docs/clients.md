@@ -68,12 +68,12 @@ verify with `make docs-check`) — do not hand-edit them. Key points:
 - **Web → App login handoff**: the logged-in Web home page shows a scheme QR
   and an open button (`mingyu://login?server=<percent-encoded origin>&code=<code>`).
   The page creates the code with `POST /api/v1/auth/app-handoff` (same-origin
-  session auth; optional `{name}`, defaults to `Mingyu iOS`; returns `code`,
+  session auth; optional `{name}`, defaults to `empty`; returns `code`,
   `serverUrl` and `expiresAt`; TTL 120 seconds). The native App scans/opens the
   scheme URL and calls the public `POST /api/v1/auth/app-handoff/exchange`
-  with `{code}` (IP rate-limited) to atomically consume the one-time code and
-  receive a new long-lived client token (`token`, `tokenId`, `username`,
-  `expiresAt: null`). Invalid, expired and reused codes all return `401`;
+  with `{code}` plus optional `{name}` to override the token name (IP
+  rate-limited) to atomically consume the one-time code and receive a new
+  long-lived client token (`token`, `tokenId`, `username`, `expiresAt: null`). Invalid, expired and reused codes all return `401`;
   long-lived tokens are never placed in URLs. `GET /api/v1/server/info`
   advertises `auth.appHandoff = true`.
 - **Media**: `GET /api/v1/songs/{id}/playback?quality=...` returns the actual
