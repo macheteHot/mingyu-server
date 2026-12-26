@@ -404,6 +404,9 @@ function QueuePanel({ p, close }: { p: Playback; close?: () => void }) {
 function InstrumentalNoteIcon({ marked }: { marked: boolean }) {
   return (
     <svg
+      className="instrumental-note-icon"
+      width="1em"
+      height="1em"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -448,6 +451,8 @@ export function PlayerProvider({
       font: 0,
       bilingual: true,
       karaoke: true,
+      duet: true,
+      noBlur: false,
     })
   const [instrumental, setInstrumental] = useState(false)
   const [savingInstrumental, setSavingInstrumental] = useState(false)
@@ -876,7 +881,7 @@ export function PlayerProvider({
       {expanded && current && (
         <section
           ref={sheetRef}
-          className={view === 'art' ? 'immersive no-lyrics' : 'immersive'}
+          className={(view === 'art' ? 'immersive no-lyrics' : 'immersive') + (lyricOptions.noBlur ? ' no-blur' : '')}
           aria-label={t('正在播放')}
         >
           {current.cover && (
@@ -981,14 +986,18 @@ export function PlayerProvider({
                   </div>
                 </div>
                 {instrumental ? (
-                  <span
-                    className="instrumental-mark active"
-                    role="img"
-                    aria-label={t('纯音乐')}
-                    title={t('纯音乐')}
-                  >
-                    <InstrumentalNoteIcon marked />
-                  </span>
+                  <Tooltip title={t('取消纯音乐标记')}>
+                    <button
+                      type="button"
+                      className="instrumental-mark active"
+                      aria-label={t('取消纯音乐标记')}
+                      aria-pressed="true"
+                      disabled={savingInstrumental}
+                      onClick={() => void voteInstrumentalSong(current, false)}
+                    >
+                      <InstrumentalNoteIcon marked />
+                    </button>
+                  </Tooltip>
                 ) : null}
                 <Like song={current} />
                 <QueueActions song={current} />

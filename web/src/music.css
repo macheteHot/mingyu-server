@@ -275,10 +275,12 @@
   color: #ffffff80;
   font-size: 21px;
   cursor: pointer;
-  transition: color 0.15s ease, opacity 0.15s ease;
+  transition: color 0.15s ease, background 0.15s ease, transform 0.15s ease, opacity 0.15s ease;
 }
 .stage-meta .instrumental-mark:hover:not(:disabled) {
-  color: #fffb;
+  color: #fff;
+  background: #ffffff1a;
+  transform: scale(1.08);
 }
 .stage-meta .instrumental-mark.active {
   color: #ef6685;
@@ -662,6 +664,16 @@
   border: 1px solid #ffffff29;
   border-radius: 26px;
   corner-shape: var(--surface-corner, round);
+}
+.ant-dropdown-menu-item-icon .instrumental-note-icon,
+.ant-dropdown-menu-item .instrumental-note-icon {
+  width: 14px !important;
+  height: 14px !important;
+  font-size: 14px;
+}
+.immersive.no-blur .immersive-bg {
+  filter: none;
+  opacity: 0.55;
 }
 .lyric-settings {
   width: min(228px, 72vw);

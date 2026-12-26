@@ -9,6 +9,8 @@ import {
   AudioOutlined,
   ReloadOutlined,
   TranslationOutlined,
+  TeamOutlined,
+  EyeOutlined,
 } from '@ant-design/icons'
 import { ApiError, api } from './api'
 import { t, useT } from './i18n'
@@ -180,7 +182,7 @@ export function SungLine({
   )
 }
 
-type LyricOptions = { font: number; bilingual: boolean; karaoke: boolean }
+type LyricOptions = { font: number; bilingual: boolean; karaoke: boolean; duet: boolean; noBlur: boolean }
 
 const pollingStates = new Set(['waiting_approval', 'queued', 'waiting_model', 'processing'])
 
@@ -538,7 +540,7 @@ export default function PlayerLyricsPanel({
     (menu && panelRef.current
       ? Math.round(parseFloat(getComputedStyle(panelRef.current).fontSize))
       : 26)
-  const toggle = (key: 'bilingual' | 'karaoke', label: string, icon: React.ReactNode) => {
+  const toggle = (key: 'bilingual' | 'karaoke' | 'duet' | 'noBlur', label: string, icon: React.ReactNode) => {
     if (!options || !onOptions) return null
     const checked = options[key]
     return (
@@ -602,8 +604,10 @@ export default function PlayerLyricsPanel({
                     </button>
                     {toggle('bilingual', t('显示翻译'), <TranslationOutlined />)}
                     {toggle('karaoke', t('逐字高亮'), <AudioOutlined />)}
+                    {toggle('duet', t('对唱视图'), <TeamOutlined />)}
                   </>
                 ) : null}
+                {toggle('noBlur', t('无模糊背景'), <EyeOutlined />)}
                 <small>{t('来源：{0}', lyrics?.source || t('未知'))}</small>
               </div>
             }
@@ -731,7 +735,7 @@ export default function PlayerLyricsPanel({
                   line.time >= 0 ? 'seekable' : '',
                   index === active ? 'active' : '',
                 ].join(' ')}
-                style={line.align ? { textAlign: line.align } : undefined}
+                style={options?.duet !== false && line.align ? { textAlign: line.align } : undefined}
                 onClick={() => line.time >= 0 && seek(Math.max(0, line.time + offsetMs / 1000))}
               >
                 {line.texts.map((text, part) => (
@@ -747,7 +751,7 @@ export default function PlayerLyricsPanel({
                     )}
                   </div>
                 ))}
-                {line.singerName ? <div className="lyric-singer-name">{line.singerName}</div> : null}
+                {options?.duet !== false && line.singerName ? <div className="lyric-singer-name">{line.singerName}</div> : null}
                 {countdown > 0 && index === active && (
                   <span className="lyric-gap">{t('间奏 · {0}s', countdown)}</span>
                 )}
