@@ -282,9 +282,11 @@ The core calls this endpoint only when the plugin manifest declares
 `source.stored` and a newly downloaded track from that source is successfully
 stored in the library. The plugin may release temporary files, caches or state
 associated with `id`. Delivery is best-effort: non-2xx responses, timeouts or
-network errors are logged and never roll back or fail the stored track.
-Notifications are not sent for tracks that were already in the library before
-the download.
+network errors are logged and never roll back or fail the stored track. Failed
+notifications stay pending in memory and are retried once on the next request
+to the same plugin; after a successful delivery the core does not notify again.
+Pending retries are not persisted across core restarts. Notifications are not
+sent for tracks that were already in the library before the download.
 
 ### 5.8 lyrics.search
 

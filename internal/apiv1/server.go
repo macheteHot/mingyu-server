@@ -164,6 +164,18 @@ func (s *Server) handleServerInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, info)
 }
 
+func (s *Server) validVirtualSongID(ctx context.Context, id string) bool {
+	if s.online == nil || !s.online.Enabled() {
+		return false
+	}
+	if strings.HasPrefix(id, store.FMPreviewPrefix) {
+		_, err := s.store.FMPreview(ctx, id)
+		return err == nil
+	}
+	prefix, _, ok := s.online.ParseRef(id)
+	return ok && prefix != online.HintPrefix
+}
+
 // resolveTrack resolves a local track id, or a virtual online id (prefix:id)
 // to its downloaded library row when the origin is already indexed.
 func (s *Server) resolveTrack(ctx context.Context, id string) (*store.Track, bool) {

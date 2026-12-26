@@ -48,8 +48,10 @@ Users and admins have separate sidebars; admins enter the admin area with
   metadata editing and locking.
 - Direct local streaming or shared ffmpeg transcode cache, HTTP Range/ETag and
   signed media URLs.
-- Tracks from sources are downloaded and persisted into the library on playback or
-  explicit save when the download policy and disk floor allow it.
+- Ordinary playback of source tracks streams temporarily without persisting them.
+  Tracks are downloaded and persisted into the library when a user favorites or
+  adds them to a playlist (or when an administrator downloads explicitly), and
+  metadata cleanup runs only after the track is stored in the library.
 - Playlists, favorites, recent plays, queue state and now-playing reports are
   stored in SQLite.
 - `/api/v1/stats` exposes read-only library counts and live now-playing cards

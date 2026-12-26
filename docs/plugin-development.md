@@ -148,7 +148,9 @@ Content-Type: application/json
 ```
 
 The core calls this best-effort after a new download is indexed into the
-library. Non-2xx responses or timeouts do not roll back the stored track.
+library. Non-2xx responses or timeouts do not roll back the stored track; a
+failed notification is retried once on the next request to the same plugin until
+it succeeds.
 
 ## 5. URL routing (`url_patterns`)
 

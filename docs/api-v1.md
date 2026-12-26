@@ -1823,7 +1823,7 @@ Lists only the caller's own playlists (newest changed first). Other users' playl
 
 **Summary:** Create playlist
 
-Creates a private playlist owned by the caller. songIds may include virtual online ids that resolve to local library tracks; unknown ids fail with 422. Returns 201 with Location and ETag headers and the full PlaylistDetail.
+Creates a private playlist owned by the caller. songIds may include virtual source ids; storing the playlist triggers their download into the library. Unknown ids fail with 422. Returns 201 with Location and ETag headers and the full PlaylistDetail.
 
 **Parameters:** none.
 
@@ -2003,7 +2003,7 @@ Removes the uploaded cover of an owned playlist (a missing file is ignored) and 
 
 **Summary:** Add entries to playlist
 
-Adds songIds at position top (default) or bottom of an owned playlist. Virtual ids are resolved to canonical local ids when possible; unknown ids return 422. Accepts If-Match; returns updated full PlaylistDetail and new ETag.
+Adds songIds at position top (default) or bottom of an owned playlist. Local ids are stored directly; virtual source ids are stored and trigger their download into the library. Unknown ids return 422. Accepts If-Match; returns updated full PlaylistDetail and new ETag.
 
 **Path parameters**
 
@@ -2242,7 +2242,7 @@ Lists the caller's starred items of one type (songs, albums or artists) with off
 
 **Summary:** Star a song, album or artist
 
-Idempotently marks an item as starred. For songs, virtual source references (prefix:id and FM preview ids) are accepted when sources are enabled; starring an FM preview or source track also requests its download. Unknown ids return 404; invalid types return 422.
+Idempotently marks an item as starred. For songs, virtual source references (prefix:id and FM preview ids) are accepted when sources are enabled; starring a virtual source track also requests its download into the library. Unknown ids return 404; invalid types return 422.
 
 **Path parameters**
 

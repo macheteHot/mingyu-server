@@ -161,17 +161,20 @@ type Service struct {
 	pluginMu       sync.RWMutex
 	pluginRuntimes map[string]*pluginRuntime
 
-	searchMu     sync.Mutex
-	searchCache  map[string]searchEntry
-	resolveMu    sync.Mutex
-	resolveCache map[string]resolveEntry
-	trackMu      sync.Mutex
-	trackCache   map[string]trackEntry
-	shareMu      sync.Mutex
-	shareCache   map[string]shareCacheEntry
-	dlMu         sync.Mutex
-	jobs         map[string]*downloadJob
-	dlSem        chan struct{}
+	searchMu      sync.Mutex
+	searchCache   map[string]searchEntry
+	resolveMu     sync.Mutex
+	resolveCache  map[string]resolveEntry
+	trackMu       sync.Mutex
+	trackCache    map[string]trackEntry
+	shareMu       sync.Mutex
+	shareCache    map[string]shareCacheEntry
+	dlMu          sync.Mutex
+	jobs          map[string]*downloadJob
+	dlSem         chan struct{}
+	storedMu      sync.Mutex
+	storedPending map[string]bool
+	storedDone    map[string]bool
 
 	cooldownMu sync.Mutex
 	cooldown   map[string]time.Time
@@ -225,6 +228,8 @@ func New(cfg config.External, dataDir, libraryDir string, st *store.Store, aiSvc
 		trackCache:     map[string]trackEntry{},
 		shareCache:     map[string]shareCacheEntry{},
 		jobs:           map[string]*downloadJob{},
+		storedPending:  map[string]bool{},
+		storedDone:     map[string]bool{},
 		cooldown:       map[string]time.Time{},
 		throttle:       newSearchThrottle(),
 		rankPending:    map[string]bool{},

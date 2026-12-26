@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/macheteHot/mingyu-server/internal/online"
 	"github.com/macheteHot/mingyu-server/internal/store"
 )
 
@@ -35,7 +36,7 @@ func (s *Server) validSongs(ctx context.Context, ids []string) bool {
 			}
 		}
 		prefix, _, ok := s.online.ParseRef(id)
-		if !ok || (prefix != "yt" && prefix != "bili") || !strings.HasPrefix(id, prefix+":") {
+		if !ok || prefix == online.HintPrefix || !strings.HasPrefix(id, prefix+":") {
 			return false
 		}
 	}

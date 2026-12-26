@@ -66,8 +66,7 @@
 # [External]
 # Master switch for plugin sources/lyrics/metadata.
 # Enabled = true
-# Persist source tracks to the library on first play / search selection.
-# AutoDownload = true
+# Favorited or playlist-added source tracks are downloaded to the library.
 # Library folder relative to DataFolder.
 # DownloadDir = "Online"
 # App data subdirectory relative to DataFolder (empty = DataFolder itself).

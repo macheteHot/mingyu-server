@@ -5229,7 +5229,7 @@
         ]
       },
       "put": {
-        "description": "Idempotently marks an item as starred. For songs, virtual source references (prefix:id and FM preview ids) are accepted when sources are enabled; starring an FM preview or source track also requests its download. Unknown ids return 404; invalid types return 422.",
+        "description": "Idempotently marks an item as starred. For songs, virtual source references (prefix:id and FM preview ids) are accepted when sources are enabled; starring a virtual source track also requests its download into the library. Unknown ids return 404; invalid types return 422.",
         "operationId": "putFavoriteStar",
         "parameters": [
           {
@@ -7932,7 +7932,7 @@
         ]
       },
       "post": {
-        "description": "Creates a private playlist owned by the caller. songIds may include virtual online ids that resolve to local library tracks; unknown ids fail with 422. Returns 201 with Location and ETag headers and the full PlaylistDetail.",
+        "description": "Creates a private playlist owned by the caller. songIds may include virtual source ids; storing the playlist triggers their download into the library. Unknown ids fail with 422. Returns 201 with Location and ETag headers and the full PlaylistDetail.",
         "operationId": "postCreatePlaylist",
         "requestBody": {
           "content": {
@@ -8529,7 +8529,7 @@
     },
     "/api/v1/playlists/{id}/entries": {
       "post": {
-        "description": "Adds songIds at position top (default) or bottom of an owned playlist. Virtual ids are resolved to canonical local ids when possible; unknown ids return 422. Accepts If-Match; returns updated full PlaylistDetail and new ETag.",
+        "description": "Adds songIds at position top (default) or bottom of an owned playlist. Local ids are stored directly; virtual source ids are stored and trigger their download into the library. Unknown ids return 422. Accepts If-Match; returns updated full PlaylistDetail and new ETag.",
         "operationId": "postAddPlaylistEntries",
         "parameters": [
           {

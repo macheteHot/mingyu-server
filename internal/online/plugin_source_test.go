@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,7 +24,7 @@ func fakePluginServer(t *testing.T) *httptest.Server {
 	return fakePluginServerWithStored(t, nil)
 }
 
-func fakePluginServerWithStored(t *testing.T, onStored func(string)) *httptest.Server {
+func fakePluginServerWithStored(t *testing.T, onStored func(string) bool) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/manifest", func(w http.ResponseWriter, r *http.Request) {
@@ -103,8 +104,9 @@ func fakePluginServerWithStored(t *testing.T, onStored func(string)) *httptest.S
 			http.Error(w, "bad body", http.StatusBadRequest)
 			return
 		}
-		if onStored != nil {
-			onStored(body.ID)
+		if onStored != nil && !onStored(body.ID) {
+			http.Error(w, "stored handler failed", http.StatusInternalServerError)
+			return
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -141,7 +143,7 @@ func newPluginTestServiceAt(t *testing.T, baseURL string) *Service {
 	if err := plugin.SaveConfigs(context.Background(), st, cfg); err != nil {
 		t.Fatal(err)
 	}
-	svc := New(config.External{Enabled: true, AutoDownload: true}, dir, t.TempDir(), st, nil, nil, nil, testLogger())
+	svc := New(config.External{Enabled: true}, dir, t.TempDir(), st, nil, nil, nil, testLogger())
 	return svc
 }
 
@@ -295,7 +297,10 @@ func TestPluginBaseURLPathPrefix(t *testing.T) {
 
 func TestPluginSourceStoredNotification(t *testing.T) {
 	stored := make(chan string, 1)
-	srv := fakePluginServerWithStored(t, func(id string) { stored <- id })
+	srv := fakePluginServerWithStored(t, func(id string) bool {
+		stored <- id
+		return true
+	})
 	defer srv.Close()
 	svc := newPluginTestService(t, srv)
 	src := svc.sourceByPrefix("fk")
@@ -310,5 +315,51 @@ func TestPluginSourceStoredNotification(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("plugin did not receive source.stored notification")
+	}
+}
+
+func TestPluginSourceStoredRetryOnNextCall(t *testing.T) {
+	stored := make(chan string, 4)
+	var attempts atomic.Int32
+	srv := fakePluginServerWithStored(t, func(id string) bool {
+		stored <- id
+		return attempts.Add(1) > 1
+	})
+	defer srv.Close()
+	svc := newPluginTestService(t, srv)
+	src := svc.sourceByPrefix("fk")
+	if src == nil {
+		t.Fatal("plugin source not registered")
+	}
+	// First notification fails and remains pending.
+	svc.notifySourceStored(src, "song1")
+	select {
+	case id := <-stored:
+		if id != "song1" {
+			t.Fatalf("stored id = %q", id)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("missing first stored notification")
+	}
+	// The next plugin request retries the pending notification and succeeds.
+	if _, err := src.Meta(context.Background(), "song1"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case id := <-stored:
+		if id != "song1" {
+			t.Fatalf("retry stored id = %q", id)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("missing retried stored notification")
+	}
+	// Once successful, later plugin calls do not notify again.
+	if _, err := src.Meta(context.Background(), "song1"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case id := <-stored:
+		t.Fatalf("unexpected extra stored notification for %q", id)
+	case <-time.After(150 * time.Millisecond):
 	}
 }

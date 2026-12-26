@@ -72,19 +72,15 @@ func (s *Service) DownloadTasks() []map[string]string {
 	return out
 }
 
-// EnsureDownload starts a download once and returns the job so a play request
-// can follow the file while it is being written. The file lands in the library
-// under "<Artist>/<Title> [<id>].<ext>"; the scanner recovers the source and id
-// from the name.
+// EnsureDownload starts a download once and returns the job. The file lands in
+// the library under "<Artist>/<Title> [<id>].<ext>"; the scanner recovers the
+// source and id from the name.
 func (s *Service) EnsureDownload(prefix, id string) *downloadJob {
-	if !s.cfg.AutoDownload {
-		return nil
-	}
 	return s.startDownload(prefix, id)
 }
 
-// Explicit favourites and playlist additions share the queue and disk floor even when
-// automatic downloads on playback are disabled.
+// Explicit favourites, playlist additions and admin downloads share the queue
+// and disk floor.
 func (s *Service) startDownload(prefix, id string) *downloadJob {
 	key := prefix + ":" + id
 	s.dlMu.Lock()
@@ -131,7 +127,7 @@ func (s *Service) Download(ctx context.Context, ref string) (*store.Track, error
 	}
 	job := s.EnsureDownload(prefix, id)
 	if job == nil {
-		return nil, errors.New("自动下载已关闭或磁盘空间不足")
+		return nil, errors.New("无法开始下载，请检查音源及磁盘空间")
 	}
 	select {
 	case <-job.done:
@@ -342,17 +338,64 @@ func (s *Service) download(prefix, id string, job *downloadJob) (string, error) 
 }
 
 // notifySourceStored tells the plugin that the track is now persisted in the
-// library. Delivery is best-effort: failure never rolls back the download.
+// library. Delivery is best-effort: failures are retried once on the next
+// request to the same plugin, and success suppresses future notifications.
 func (s *Service) notifySourceStored(src Source, id string) {
 	n, ok := src.(StoredNotifier)
 	if !ok {
 		return
 	}
+	source := src.Def().Name
+	if s.isStoredDone(source, id) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := n.NotifyStored(ctx, id); err != nil {
-		s.log.Warn("notify source stored failed", "source", src.Def().Name, "id", id, "err", textutil.FirstLine(err.Error()))
+		s.markStoredPending(source, id)
+		s.log.Warn("notify source stored failed", "source", source, "id", id, "err", textutil.FirstLine(err.Error()))
+		return
 	}
+	s.markStoredDone(source, id)
+}
+
+func (s *Service) pendingStoredIDs(source string) []string {
+	s.storedMu.Lock()
+	defer s.storedMu.Unlock()
+	prefix := source + "\x00"
+	var out []string
+	for key := range s.storedPending {
+		if strings.HasPrefix(key, prefix) {
+			out = append(out, strings.TrimPrefix(key, prefix))
+		}
+	}
+	return out
+}
+
+func (s *Service) isStoredDone(source, id string) bool {
+	s.storedMu.Lock()
+	defer s.storedMu.Unlock()
+	return s.storedDone[source+"\x00"+id]
+}
+
+func (s *Service) markStoredPending(source, id string) {
+	s.storedMu.Lock()
+	defer s.storedMu.Unlock()
+	if s.storedPending == nil {
+		s.storedPending = map[string]bool{}
+	}
+	s.storedPending[source+"\x00"+id] = true
+}
+
+func (s *Service) markStoredDone(source, id string) {
+	s.storedMu.Lock()
+	defer s.storedMu.Unlock()
+	key := source + "\x00" + id
+	delete(s.storedPending, key)
+	if s.storedDone == nil {
+		s.storedDone = map[string]bool{}
+	}
+	s.storedDone[key] = true
 }
 
 // applyLyrics stores lyrics the source ships with the track and otherwise

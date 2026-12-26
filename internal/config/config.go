@@ -88,9 +88,8 @@ type API struct {
 }
 
 type External struct {
-	Enabled      bool   `toml:"Enabled"`
-	AutoDownload bool   `toml:"AutoDownload"`
-	DownloadDir  string `toml:"DownloadDir"`
+	Enabled     bool   `toml:"Enabled"`
+	DownloadDir string `toml:"DownloadDir"`
 	// DataDir is where the database, covers and caches live, relative to
 	// DataFolder. Empty keeps the legacy layout (directly under DataFolder).
 	DataDir       string `toml:"DataDir"`
@@ -133,7 +132,6 @@ func defaults() Config {
 		},
 		External: External{
 			Enabled:       true,
-			AutoDownload:  true,
 			DownloadDir:   "Online",
 			MaxConcurrent: 5,
 			MinFreeSpace:  "2GB",

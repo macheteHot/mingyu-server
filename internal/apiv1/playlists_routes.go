@@ -41,7 +41,7 @@ func playlistRoutes() []RouteSpec {
 			Method:      http.MethodPost,
 			Pattern:     "/api/v1/playlists",
 			Summary:     "Create playlist",
-			Description: "Creates a private playlist owned by the caller. songIds may include virtual online ids that resolve to local library tracks; unknown ids fail with 422. Returns 201 with Location and ETag headers and the full PlaylistDetail.",
+			Description: "Creates a private playlist owned by the caller. songIds may include virtual source ids; storing the playlist triggers their download into the library. Unknown ids fail with 422. Returns 201 with Location and ETag headers and the full PlaylistDetail.",
 			Tag:         TagPlaylists,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleCreatePlaylist,
@@ -114,7 +114,7 @@ func playlistRoutes() []RouteSpec {
 			Method:      http.MethodPost,
 			Pattern:     "/api/v1/playlists/{id}/entries",
 			Summary:     "Add entries to playlist",
-			Description: "Adds songIds at position top (default) or bottom of an owned playlist. Virtual ids are resolved to canonical local ids when possible; unknown ids return 422. Accepts If-Match; returns updated full PlaylistDetail and new ETag.",
+			Description: "Adds songIds at position top (default) or bottom of an owned playlist. Local ids are stored directly; virtual source ids are stored and trigger their download into the library. Unknown ids return 422. Accepts If-Match; returns updated full PlaylistDetail and new ETag.",
 			Tag:         TagPlaylists,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleAddPlaylistEntries,
@@ -253,9 +253,9 @@ func (s *Server) mapStorePlaylist(p store.Playlist, userID string) PlaylistSumma
 	}
 }
 
-// resolvePlaylistSongIDs resolves each raw id to a canonical local track id,
-// preserving input order (and duplicates). The second result is the offending
-// raw id when resolution fails.
+// resolvePlaylistSongIDs resolves each raw id to a canonical local track id or
+// keeps a valid virtual source reference so it can be downloaded after the
+// playlist mutation. The second result is the offending raw id on failure.
 func (s *Server) resolvePlaylistSongIDs(ctx context.Context, rawIDs []string) ([]string, string, bool) {
 	resolved := make([]string, 0, len(rawIDs))
 	for _, raw := range rawIDs {
@@ -263,11 +263,15 @@ func (s *Server) resolvePlaylistSongIDs(ctx context.Context, rawIDs []string) ([
 		if trimmed == "" {
 			return nil, raw, false
 		}
-		t, ok := s.resolveTrack(ctx, trimmed)
-		if !ok {
-			return nil, trimmed, false
+		if t, ok := s.resolveTrack(ctx, trimmed); ok {
+			resolved = append(resolved, t.ID)
+			continue
 		}
-		resolved = append(resolved, t.ID)
+		if s.validVirtualSongID(ctx, trimmed) {
+			resolved = append(resolved, trimmed)
+			continue
+		}
+		return nil, trimmed, false
 	}
 	return resolved, "", true
 }
@@ -553,6 +557,9 @@ func (s *Server) handleCreatePlaylist(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, CodeInternalError, "Could not create playlist", nil)
 		return
 	}
+	if s.online != nil {
+		s.online.SavePlaylistTracks(context.WithoutCancel(ctx), songIDs)
+	}
 	detail, err := s.buildPlaylistDetail(ctx, user.ID, *p, 0, 0)
 	if err != nil {
 		if s.log != nil {
@@ -660,6 +667,9 @@ func (s *Server) handleAddPlaylistEntries(w http.ResponseWriter, r *http.Request
 	if err := s.store.AddPlaylistEntries(ctx, user.ID, id, songIDs, req.Position, expectedRev); err != nil {
 		s.writePlaylistStoreError(w, r, user.ID, id, err, "position must be top or bottom")
 		return
+	}
+	if s.online != nil {
+		s.online.SavePlaylistTracks(context.WithoutCancel(ctx), songIDs)
 	}
 	s.reloadAndWritePlaylistDetail(w, r, user.ID, id)
 }

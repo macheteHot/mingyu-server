@@ -164,8 +164,8 @@ export const en: Record<string, string> = {
   '歌曲可能尚未下载或本地文件已删除。等入库后刷新歌单，或在曲库里检查歌曲。':
     'The song may not be downloaded yet or its local file was deleted. Wait for it to be imported and refresh the playlist, or check the song in the library.',
   '找不到歌词': "Can't find lyrics",
-  '自动下载的歌曲通常要等元数据整理后再匹配。也可以稍后在歌词页手动匹配或上传。':
-    'Automatically downloaded songs usually need metadata cleanup to finish before lyrics are matched. You can also match or upload lyrics manually later on the lyrics page.',
+  '收藏或加入歌单的歌曲通常要等元数据整理后再匹配。也可以稍后在歌词页手动匹配或上传。':
+    'Songs added to favorites or playlists usually need metadata cleanup to finish before lyrics are matched. You can also match or upload lyrics manually later on the lyrics page.',
   '刷新后队列不见了': 'Queue disappears after refresh',
   '队列保存在当前浏览器并按用户名区分。清除网站数据、使用无痕模式或更换设备可能导致无法恢复。':
     'The queue is stored in this browser and kept separate by username. Clearing site data, using private browsing or switching devices may make it impossible to recover.',

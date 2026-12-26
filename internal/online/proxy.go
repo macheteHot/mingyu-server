@@ -4,53 +4,17 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/macheteHot/mingyu-server/internal/media"
 )
 
 const userAgent = "MingyuServer/1.0"
 
-// Serve plays a source track. With auto-download on, the library copy is
-// queued in the background, but the first play streams directly from the source
-// so the listener does not wait for the download to finish (or for an m4a's
-// trailing moov atom to land). Once the download is complete, later plays
-// serve the local file.
+// Serve streams a source track temporarily without persisting it. Persistence
+// into the library happens only after an explicit favorite or playlist add.
 func (s *Service) Serve(w http.ResponseWriter, r *http.Request, prefix, id string) error {
-	if s.cfg.AutoDownload {
-		if job := s.EnsureDownload(prefix, id); job != nil {
-			select {
-			case <-job.done:
-				if _, err := job.result(); err == nil {
-					return s.serveFinished(w, r, job)
-				}
-			default:
-				s.log.Debug("streaming source track directly while download continues",
-					"source", prefix, "id", id)
-			}
-		}
-	}
 	return s.serveProxy(w, r, prefix, id)
-}
-
-// serveFinished serves the already-downloaded file with full Range support.
-func (s *Service) serveFinished(w http.ResponseWriter, r *http.Request, job *downloadJob) error {
-	path, err := job.result()
-	if err != nil {
-		return err
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-
-	_ = media.ServeFile(w, r, f, filepath.Base(path), media.ContentType(path))
-	return nil
 }
 
 // serveProxy proxies the resolved audio. Some upstreams throttle a plain GET

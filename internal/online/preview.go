@@ -146,9 +146,9 @@ func (s *Service) SavePlaylistTracks(ctx context.Context, ids []string) {
 		if !ok {
 			continue
 		}
-		def, known := sourcecfg.ByPrefix(prefix)
+		_, known := sourcecfg.ByPrefix(prefix)
 		src := s.sourceByPrefix(prefix)
-		if !known || def.LinkOnly || src == nil || !src.Validate(remote) {
+		if !known || src == nil || !src.Validate(remote) {
 			continue
 		}
 		if _, err := s.store.TrackByOrigin(ctx, src.Def().Name, remote); err == store.ErrNotFound {
@@ -160,9 +160,19 @@ func (s *Service) SavePlaylistTracks(ctx context.Context, ids []string) {
 }
 
 func (s *Service) StarTrack(ctx context.Context, uid, id string, starred bool) error {
-	if starred && strings.HasPrefix(id, store.FMPreviewPrefix) {
-		if err := s.saveFMPreview(ctx, id); err != nil {
-			return err
+	if starred {
+		if strings.HasPrefix(id, store.FMPreviewPrefix) {
+			if err := s.saveFMPreview(ctx, id); err != nil {
+				return err
+			}
+		} else if prefix, remote, ok := s.ParseRef(id); ok && prefix != HintPrefix && s.Enabled() {
+			if src := s.sourceByPrefix(prefix); src != nil {
+				if t, err := s.store.TrackByOrigin(ctx, src.Def().Name, remote); err != nil || t.FilePath == "" {
+					if s.startDownload(prefix, remote) == nil {
+						return errors.New("无法开始下载，请检查音源及磁盘空间")
+					}
+				}
+			}
 		}
 	}
 	return s.store.SetStar(ctx, uid, "track", id, starred)

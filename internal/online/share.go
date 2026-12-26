@@ -99,7 +99,6 @@ func (s *Service) ResolveShare(ctx context.Context, req ShareRequest) (ShareResu
 	}
 	key := link + "|" + strconv.Itoa(limit)
 	if cached, ok := s.shareCacheGet(key); ok {
-		s.startShareDownloads(ctx, cached.Songs)
 		return cached, nil
 	}
 
@@ -113,34 +112,7 @@ func (s *Service) ResolveShare(ctx context.Context, req ShareRequest) (ShareResu
 		return ShareResult{}, err
 	}
 	s.shareCachePut(key, result)
-	// Sharing a link should persist its songs immediately, without waiting for
-	// the client to start playback. This reuses the same auto-download pipeline
-	// as streaming a virtual id; EnsureDownload handles disk floors and limits.
-	s.startShareDownloads(ctx, result.Songs)
 	return result, nil
-}
-
-// startShareDownloads queues the same background download + index pipeline a
-// stream request uses. It is best-effort and never blocks resolution.
-func (s *Service) startShareDownloads(ctx context.Context, songs []Track) {
-	if s == nil || !s.cfg.AutoDownload {
-		return
-	}
-	for _, t := range songs {
-		if t.Source == "local" || t.Prefix == "" || t.ID == "" || t.Prefix == HintPrefix {
-			continue
-		}
-		src := s.sourceByPrefix(t.Prefix)
-		if src == nil {
-			continue
-		}
-		if s.store != nil {
-			if lt, err := s.store.TrackByOrigin(ctx, src.Def().Name, t.ID); err == nil && lt.FilePath != "" {
-				continue
-			}
-		}
-		s.EnsureDownload(t.Prefix, t.ID)
-	}
 }
 
 func (s *Service) resolveShareLink(ctx context.Context, link string, limit int) (ShareResult, error) {

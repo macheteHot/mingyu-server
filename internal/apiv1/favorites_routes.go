@@ -56,7 +56,7 @@ func favoriteRoutes() []RouteSpec {
 			Method:      http.MethodPut,
 			Pattern:     "/api/v1/favorites/{type}/{id}",
 			Summary:     "Star a song, album or artist",
-			Description: "Idempotently marks an item as starred. For songs, virtual source references (prefix:id and FM preview ids) are accepted when sources are enabled; starring an FM preview or source track also requests its download. Unknown ids return 404; invalid types return 422.",
+			Description: "Idempotently marks an item as starred. For songs, virtual source references (prefix:id and FM preview ids) are accepted when sources are enabled; starring a virtual source track also requests its download into the library. Unknown ids return 404; invalid types return 422.",
 			Tag:         TagFavorites,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleFavoriteStar,
