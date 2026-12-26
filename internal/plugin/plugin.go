@@ -27,7 +27,6 @@ const (
 	CapSourceStream    = "source.stream"
 	CapSourceLyrics    = "source.lyrics"
 	CapSourceThumbnail = "source.thumbnail"
-	CapSourceStored    = "source.stored"
 	CapLyricsSearch    = "lyrics.search"
 	CapLyricsGenerate  = "lyrics.generate"
 	CapMetadataSearch  = "metadata.search"
@@ -365,13 +364,6 @@ func (c *Client) Thumbnail(ctx context.Context, id string) (*http.Response, erro
 		return nil, decodeError(resp)
 	}
 	return resp, nil
-}
-
-// NotifyStored reports that the track was persisted into the core library.
-// Plugins that declare source.stored can release temporary resources or
-// update their own state. The call is best-effort from the core's side.
-func (c *Client) NotifyStored(ctx context.Context, id string) error {
-	return c.postJSON(ctx, "/v1/source/stored", map[string]string{"id": id}, nil)
 }
 
 func (c *Client) LyricsSearch(ctx context.Context, title, artist, album string, duration, limit int) ([]LyricsResult, error) {

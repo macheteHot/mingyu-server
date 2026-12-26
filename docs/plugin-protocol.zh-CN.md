@@ -20,7 +20,6 @@ AI 不属于插件协议：它是核心内置能力，由部署者配置 OpenAI 
 | `source.stream` | `GET /v1/source/stream` | 可选 | 音频字节流兜底，必须支持 Range |
 | `source.lyrics` | `GET /v1/source/lyrics` | 可选 | 音源自带歌词 |
 | `source.thumbnail` | `GET /v1/source/thumbnail` | 可选 | 封面图片字节 |
-| `source.stored` | `POST /v1/source/stored` | 可选 | 通知下载的歌曲已存入曲库 |
 
 未声明 `source.search` 的插件是仅链接音源：核心只会在粘贴 URL 或显式 `前缀:id` 引用时
 调用它。
@@ -91,7 +90,6 @@ GET /v1/manifest
     "source.resolve",
     "source.stream",
     "source.lyrics",
-    "source.stored",
     "lyrics.search"
   ],
   "settings_url": "/ui"
@@ -247,25 +245,7 @@ GET /v1/source/thumbnail?id=track-123
 
 返回图片字节（`image/jpeg`、`image/png` 或 `image/webp`）。
 
-### 5.7 source.stored
-
-可选通知。核心在下载的歌曲写入曲库并完成索引后调用：
-
-```http
-POST /v1/source/stored
-Content-Type: application/json
-Authorization: Bearer <token>
-
-{"id":"track-123"}
-```
-
-只有当插件 manifest 声明 `source.stored`，且该音源的一首新下载歌曲成功存入曲库时，
-核心才会调用此端点。插件可以据此释放与 `id` 关联的临时文件、缓存或状态。该调用是
-尽力通知：非 2xx、超时或网络错误只记录日志，不会回滚或导致入库失败。失败的待通知
-状态只在核心内存中保留，下次请求同一插件时会重试一次；成功后不再重复通知。核心
-重启后未成功的待通知状态不会保留。下载前曲库中已存在的歌曲不会重复通知。
-
-### 5.8 lyrics.search
+### 5.7 lyrics.search
 
 ```http
 GET /v1/lyrics/search?title=Song&artist=Artist&album=Album&duration=226&limit=6
@@ -275,7 +255,7 @@ GET /v1/lyrics/search?title=Song&artist=Artist&album=Album&duration=226&limit=6
 {"results": [LyricsResult, ...]}
 ```
 
-### 5.9 lyrics.generate
+### 5.8 lyrics.generate
 
 ```http
 POST /v1/lyrics/generate
@@ -293,7 +273,7 @@ reference=<optional reference lyrics>
 
 v1 中为同步调用，使用较长超时；后续可在不破坏兼容性的前提下增加异步任务路径。
 
-### 5.10 metadata.search
+### 5.9 metadata.search
 
 ```http
 GET /v1/metadata/search?title=Song&artist=Artist&album=Album&duration=226&limit=5
@@ -311,4 +291,3 @@ GET /v1/metadata/search?title=Song&artist=Artist&album=Album&duration=226&limit=
 - 多后端回退由核心负责；插件之间互不感知。
 - 播放优先使用 `source.resolve` 返回的 URL；仅当解析出的 URL 无法直接播放时才使用
   `source.stream`。
-- 下载的歌曲成功存入曲库后，若插件声明了 `source.stored`，核心会发送可选入库通知。

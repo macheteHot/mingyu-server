@@ -326,7 +326,6 @@ func (s *Service) download(prefix, id string, job *downloadJob) (string, error) 
 				if err := s.store.SetTrackNoteIfEmpty(ctx, indexed.ID, clampRunes(note, 2000)); err != nil {
 					s.log.Warn("save track note", "id", id, "err", err)
 				}
-				s.notifySourceStored(src, id)
 				s.applyLyrics(src, id, indexed)
 			}
 		}
@@ -335,67 +334,6 @@ func (s *Service) download(prefix, id string, job *downloadJob) (string, error) 
 	s.log.Info("downloaded", "source", src.Def().Name, "id", id, "file", dest,
 		"artist", artist, "title", title, "elapsed", time.Since(started).Round(time.Millisecond))
 	return dest, nil
-}
-
-// notifySourceStored tells the plugin that the track is now persisted in the
-// library. Delivery is best-effort: failures are retried once on the next
-// request to the same plugin, and success suppresses future notifications.
-func (s *Service) notifySourceStored(src Source, id string) {
-	n, ok := src.(StoredNotifier)
-	if !ok {
-		return
-	}
-	source := src.Def().Name
-	if s.isStoredDone(source, id) {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := n.NotifyStored(ctx, id); err != nil {
-		s.markStoredPending(source, id)
-		s.log.Warn("notify source stored failed", "source", source, "id", id, "err", textutil.FirstLine(err.Error()))
-		return
-	}
-	s.markStoredDone(source, id)
-}
-
-func (s *Service) pendingStoredIDs(source string) []string {
-	s.storedMu.Lock()
-	defer s.storedMu.Unlock()
-	prefix := source + "\x00"
-	var out []string
-	for key := range s.storedPending {
-		if strings.HasPrefix(key, prefix) {
-			out = append(out, strings.TrimPrefix(key, prefix))
-		}
-	}
-	return out
-}
-
-func (s *Service) isStoredDone(source, id string) bool {
-	s.storedMu.Lock()
-	defer s.storedMu.Unlock()
-	return s.storedDone[source+"\x00"+id]
-}
-
-func (s *Service) markStoredPending(source, id string) {
-	s.storedMu.Lock()
-	defer s.storedMu.Unlock()
-	if s.storedPending == nil {
-		s.storedPending = map[string]bool{}
-	}
-	s.storedPending[source+"\x00"+id] = true
-}
-
-func (s *Service) markStoredDone(source, id string) {
-	s.storedMu.Lock()
-	defer s.storedMu.Unlock()
-	key := source + "\x00" + id
-	delete(s.storedPending, key)
-	if s.storedDone == nil {
-		s.storedDone = map[string]bool{}
-	}
-	s.storedDone[key] = true
 }
 
 // applyLyrics stores lyrics the source ships with the track and otherwise

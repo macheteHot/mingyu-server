@@ -18,7 +18,6 @@ import (
 	"github.com/macheteHot/mingyu-server/internal/plugin"
 	"github.com/macheteHot/mingyu-server/internal/sourcecfg"
 	"github.com/macheteHot/mingyu-server/internal/store"
-	"github.com/macheteHot/mingyu-server/internal/textutil"
 )
 
 type pluginRuntime struct {
@@ -54,31 +53,8 @@ type pluginSource struct {
 	metas  map[string]plugin.Track
 }
 
-func (p *pluginSource) rawClient(ctx context.Context) *plugin.Client {
-	return plugin.NewClient(p.cfg, p.svc.proxyForSource(ctx, p.def.Name))
-}
-
-// client retries any pending source.stored notifications once before making a
-// new request to the plugin. Notifications that already succeeded are never
-// retried again.
 func (p *pluginSource) client(ctx context.Context) *plugin.Client {
-	p.retryPendingStored(ctx)
-	return p.rawClient(ctx)
-}
-
-func (p *pluginSource) retryPendingStored(ctx context.Context) {
-	if p.svc == nil || !p.manifest.Has(plugin.CapSourceStored) {
-		return
-	}
-	for _, id := range p.svc.pendingStoredIDs(p.def.Name) {
-		if err := p.notifyStored(ctx, id); err != nil {
-			if p.svc.log != nil {
-				p.svc.log.Debug("retry source.stored failed", "source", p.def.Name, "id", id, "err", textutil.FirstLine(err.Error()))
-			}
-			continue
-		}
-		p.svc.markStoredDone(p.def.Name, id)
-	}
+	return plugin.NewClient(p.cfg, p.svc.proxyForSource(ctx, p.def.Name))
 }
 
 func (p *pluginSource) remember(t plugin.Track) {
@@ -415,18 +391,6 @@ func (p *pluginSource) Artwork(ctx context.Context, id string) (string, error) {
 }
 
 // Lyrics implements LyricProvider for plugins that ship lyrics with the track.
-func (p *pluginSource) notifyStored(ctx context.Context, id string) error {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	return p.rawClient(ctx).NotifyStored(ctx, id)
-}
-
-func (p *pluginSource) NotifyStored(ctx context.Context, id string) error {
-	if !p.manifest.Has(plugin.CapSourceStored) {
-		return nil
-	}
-	return p.notifyStored(ctx, id)
-}
 
 func (p *pluginSource) Lyrics(ctx context.Context, id string) (string, error) {
 	if !p.manifest.Has(plugin.CapSourceLyrics) {

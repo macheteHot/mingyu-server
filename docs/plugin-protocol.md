@@ -24,7 +24,6 @@ routes by capability, never by plugin name.
 | `source.stream` | `GET /v1/source/stream` | optional | audio bytes fallback, must support Range |
 | `source.lyrics` | `GET /v1/source/lyrics` | optional | lyrics shipped with the source |
 | `source.thumbnail` | `GET /v1/source/thumbnail` | optional | cover image bytes |
-| `source.stored` | `POST /v1/source/stored` | optional | notify that a downloaded track is now stored in the library |
 
 A plugin without `source.search` is a link-only source: the core only calls it
 for pasted URLs or explicit `prefix:id` references.
@@ -100,7 +99,6 @@ GET /v1/manifest
     "source.resolve",
     "source.stream",
     "source.lyrics",
-    "source.stored",
     "lyrics.search"
   ],
   "settings_url": "/ui"
@@ -265,30 +263,7 @@ GET /v1/source/thumbnail?id=track-123
 
 Returns image bytes (`image/jpeg`, `image/png` or `image/webp`).
 
-### 5.7 source.stored
-
-Optional notification sent by the core after a downloaded track has been written
-to the library and indexed:
-
-```http
-POST /v1/source/stored
-Content-Type: application/json
-Authorization: Bearer <token>
-
-{"id":"track-123"}
-```
-
-The core calls this endpoint only when the plugin manifest declares
-`source.stored` and a newly downloaded track from that source is successfully
-stored in the library. The plugin may release temporary files, caches or state
-associated with `id`. Delivery is best-effort: non-2xx responses, timeouts or
-network errors are logged and never roll back or fail the stored track. Failed
-notifications stay pending in memory and are retried once on the next request
-to the same plugin; after a successful delivery the core does not notify again.
-Pending retries are not persisted across core restarts. Notifications are not
-sent for tracks that were already in the library before the download.
-
-### 5.8 lyrics.search
+### 5.7 lyrics.search
 
 ```http
 GET /v1/lyrics/search?title=Song&artist=Artist&album=Album&duration=226&limit=6
@@ -298,7 +273,7 @@ GET /v1/lyrics/search?title=Song&artist=Artist&album=Album&duration=226&limit=6
 {"results": [LyricsResult, ...]}
 ```
 
-### 5.9 lyrics.generate
+### 5.8 lyrics.generate
 
 ```http
 POST /v1/lyrics/generate
@@ -317,7 +292,7 @@ reference=<optional reference lyrics>
 Synchronous in v1 with a long timeout; an async job path can be added later
 without breaking compatibility.
 
-### 5.10 metadata.search
+### 5.9 metadata.search
 
 ```http
 GET /v1/metadata/search?title=Song&artist=Artist&album=Album&duration=226&limit=5
@@ -338,4 +313,3 @@ GET /v1/metadata/search?title=Song&artist=Artist&album=Album&duration=226&limit=
 - Playback prefers the URL returned by `source.resolve`; `source.stream` is used
   only when the resolved URL is not directly playable.
 - After a downloaded track is stored in the library, the core sends an optional
-  `source.stored` notification when the plugin declares that capability.

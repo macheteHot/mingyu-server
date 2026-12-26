@@ -38,7 +38,7 @@ Plugins only handle source I/O and map source data into the protocol shapes. Plu
   "label": "My Source",
   "prefix": "ms",
   "aliases": ["mysrc"],
-  "capabilities": ["source.search", "source.meta", "source.resolve", "source.stream", "source.thumbnail", "source.stored"],
+  "capabilities": ["source.search", "source.meta", "source.resolve", "source.stream", "source.thumbnail"],
   "url_patterns": ["example.com", "*.example.net"],
   "settings_url": "/ui"
 }
@@ -63,7 +63,6 @@ Rules:
 | `source.resolve` | `GET /v1/source/resolve?id=` | for playable sources | returns `{url, headers?, expires_at?}` |
 | `source.stream` | `GET /v1/source/stream?id=` | optional fallback | audio bytes, must support `Range` |
 | `source.thumbnail` | `GET /v1/source/thumbnail?id=` | optional | image bytes |
-| `source.stored` | `POST /v1/source/stored` | optional | core notifies after a downloaded track is stored in the library; JSON body `{"id":"..."}` |
 | `source.lyrics` | `GET /v1/source/lyrics?id=` | optional | `{content, format, synced}` |
 | `lyrics.search` | `GET /v1/lyrics/search?title=&artist=&album=&duration=&limit=` | lyrics plugin | returns `{"results":[LyricsResult]}` |
 | `lyrics.generate` | `POST /v1/lyrics/generate` | optional | multipart `audio`, `title`, `artist`, `reference?`; returns `{content, format, synced}` |
@@ -134,53 +133,6 @@ uses it only when the resolved URL cannot be played directly.
 ### source.thumbnail
 
 Return image bytes (`image/jpeg`, `image/png` or `image/webp`).
-
-### source.stored
-
-If the plugin needs to release temporary resources after the core has stored a
-downloaded track, declare `source.stored` and implement:
-
-```http
-POST /v1/source/stored
-Content-Type: application/json
-
-{"id":"track-123"}
-```
-
-The core calls this best-effort after a new download is indexed into the
-library. Non-2xx responses or timeouts do not roll back the stored track; a
-failed notification is retried once on the next request to the same plugin until
-it succeeds.
-
-## 5. URL routing (`url_patterns`)
-
-If a plugin accepts pasted URLs, declare `url_patterns` in the manifest:
-
-- **Host pattern**: `example.com` matches `example.com` and any subdomain
-  (`www.example.com`, `m.example.com`). `*.example.net` matches subdomains of
-  `example.net`.
-- **Generic pattern**: `*` matches any `http(s)` URL. It is a lower-priority
-  fallback and loses to any specific host pattern.
-- Multiple matching plugins are ordered by specificity first, then by the
-  configured source order (default source first, then source definition order).
-- When a URL matches, the core calls `GET /v1/source/meta?id=<url-encoded URL>`
-  with the raw URL as `id`. Return a normalized `Track`:
-  - `id` may be the canonical internal ID (preferred) or the original URL.
-  - All later `resolve` / `stream` / `thumbnail` / download calls use the
-    returned `id`.
-  - If the plugin needs to follow redirects or parse a short link, do that
-    inside the plugin during `meta`.
-- Declaring `url_patterns` implies `source.meta` must be implemented.
-- Plugins without `url_patterns` never receive URL routing.
-
-Core behavior:
-
-- Pasted URLs in the search box are routed through the same matching rules,
-  before falling back to link-only plugins.
-- Direct audio file links (`.mp3`, `.m4a`, `.flac`, ...) are still handled as
-  direct audio before generic URL fallback.
-
-## 6. Authentication, errors, limits
 
 ### Authentication
 

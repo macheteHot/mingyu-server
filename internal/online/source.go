@@ -82,12 +82,6 @@ type Headerer interface {
 	RequestHeaders() map[string]string
 }
 
-// StoredNotifier is implemented by backends that want to be told after a track
-// has been downloaded and indexed into the library.
-type StoredNotifier interface {
-	NotifyStored(ctx context.Context, id string) error
-}
-
 // LyricProvider returns lyrics that the source itself ships with a track. A
 // A source backend without this capability simply does not implement
 // this interface; a source without it is skipped, not treated as an error.
@@ -117,25 +111,6 @@ func (c *Chain) Def() sourcecfg.Definition        { return c.identity.Def() }
 func (c *Chain) Validate(id string) bool          { return c.identity.Validate(id) }
 func (c *Chain) ParseURL(s string) (string, bool) { return c.identity.ParseURL(s) }
 func (c *Chain) PageURL(id string) string         { return c.identity.PageURL(id) }
-
-func (c *Chain) NotifyStored(ctx context.Context, id string) error {
-	var errs []error
-	for _, b := range c.backends {
-		n, ok := b.(StoredNotifier)
-		if !ok {
-			continue
-		}
-		if err := n.NotifyStored(ctx, id); err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", b.Def().Name, err))
-			continue
-		}
-		return nil
-	}
-	if len(errs) > 0 {
-		return errors.Join(errs...)
-	}
-	return nil
-}
 
 func (c *Chain) Search(ctx context.Context, query string, limit int) ([]Track, error) {
 	return c.search(ctx, query, limit, false)

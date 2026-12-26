@@ -34,7 +34,7 @@
   "label": "My Source",
   "prefix": "ms",
   "aliases": ["mysrc"],
-  "capabilities": ["source.search", "source.meta", "source.resolve", "source.stream", "source.thumbnail", "source.stored"],
+  "capabilities": ["source.search", "source.meta", "source.resolve", "source.stream", "source.thumbnail"],
   "url_patterns": ["example.com", "*.example.net"],
   "settings_url": "/ui"
 }
@@ -57,7 +57,6 @@
 | `source.resolve` | `GET /v1/source/resolve?id=` | 可播放源必需 | 返回 `{url, headers?, expires_at?}` |
 | `source.stream` | `GET /v1/source/stream?id=` | 可选兜底 | 音频字节流，必须支持 `Range` |
 | `source.thumbnail` | `GET /v1/source/thumbnail?id=` | 可选 | 图片字节 |
-| `source.stored` | `POST /v1/source/stored` | 可选 | 歌曲存入曲库后核心通知；JSON body `{"id":"..."}` |
 | `source.lyrics` | `GET /v1/source/lyrics?id=` | 可选 | `{content, format, synced}` |
 | `lyrics.search` | `GET /v1/lyrics/search?title=&artist=&album=&duration=&limit=` | 歌词插件必需 | 返回 `{"results":[LyricsResult]}` |
 | `lyrics.generate` | `POST /v1/lyrics/generate` | 可选 | multipart：`audio`、`title`、`artist`、`reference?`，返回 `{content, format, synced}` |
@@ -120,40 +119,6 @@ resolve 返回：
 ### source.thumbnail
 
 返回图片字节（`image/jpeg`、`image/png` 或 `image/webp`）。
-
-### source.stored
-
-如果插件需要在核心把下载歌曲存入曲库后释放临时资源，可以声明 `source.stored` 并实现：
-
-```http
-POST /v1/source/stored
-Content-Type: application/json
-
-{"id":"track-123"}
-```
-
-核心只在新下载歌曲完成入库索引后尽力调用；非 2xx 或超时不会回滚已入库歌曲，失败后下次请求同一插件时会重试一次，直到成功。
-
-## 5. URL 路由（`url_patterns`）
-
-如果插件支持用户粘贴的链接，在 manifest 中声明 `url_patterns`：
-
-- **主机模式**：`example.com` 匹配 `example.com` 及其所有子域名（`www.example.com`、`m.example.com`）；`*.example.net` 匹配其子域名
-- **通用模式**：`*` 匹配任意 `http(s)` URL，优先级低于所有具体主机模式
-- 多个插件匹配时，先按具体程度排序，再按音源配置顺序（默认源优先，其余按定义顺序）
-- 命中后核心调用 `GET /v1/source/meta?id=<url 编码后的原始 URL>`，返回规范化的 `Track`：
-  - 返回的 `id` 可以是规范化后的真实 id（推荐）或原 URL
-  - 后续 `resolve` / `stream` / `thumbnail` / 下载都使用返回的 `id`
-  - 需要跟随短链重定向或从 URL 提取 ID 的，在插件的 `meta` 内部完成
-- 声明 `url_patterns` 的插件必须实现 `source.meta`
-- 没有 `url_patterns` 的插件不会收到 URL 路由
-
-核心行为：
-
-- 搜索框粘贴的 URL 会按上述规则优先分发给最具体的插件，找不到时再回退 link-only 插件
-- 直链音频（`.mp3`、`.m4a`、`.flac` 等）仍然优先按直链音频处理，不走通用 URL 兜底
-
-## 6. 鉴权、错误与限制
 
 ### 鉴权
 
