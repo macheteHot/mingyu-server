@@ -5,7 +5,6 @@ import { SmartPlaylists } from './SmartPlaylists'
 import {
   Alert,
   Input,
-  Modal,
   App,
   Button,
   Card,
@@ -22,6 +21,7 @@ import {
 } from 'antd'
 import {
   DeleteOutlined,
+  EditOutlined,
   PauseCircleOutlined,
   PlayCircleOutlined,
   ReloadOutlined,
@@ -61,8 +61,9 @@ export default function Playlists() {
   const t = useT()
   const music = useMusic(),
     [requested, selectPlaylist] = useQueryParam('id', '')
-  const [query, filter] = useState(''),
-    [edit, setEdit] = useState<{ name: string } | null>(null)
+  const [nameDraft, setNameDraft] = useState<string | null>(null)
+  const [renaming, setRenaming] = useState(false)
+  const cancelEditRef = useRef(false)
   const generation = useRef(0)
   const { message } = App.useApp()
   const [items, setItems] = useState<PlaylistSummaryView[]>([])
@@ -73,8 +74,8 @@ export default function Playlists() {
   const [bust, setBust] = useState(0)
   const { current, playing, play } = usePlayer()
   const [picked, setPicked] = useState<number[]>([])
-  useEffect(() => setPicked([]), [detail?.id, detail?.changedAt, query])
-  useEffect(() => filter(''), [detail?.id])
+  useEffect(() => setPicked([]), [detail?.id, detail?.changedAt])
+  useEffect(() => setNameDraft(null), [detail?.id])
 
   const coverURL = (p: { id: string; coverVersion: number }) => playlistCoverSrc(p, bust)
 
@@ -186,15 +187,21 @@ export default function Playlists() {
     }
   }
 
-  const patch = async (change: { name?: string }) => {
-    if (!detail) return
+  const saveName = async () => {
+    if (nameDraft === null || renaming || !detail) return
+    const name = nameDraft.trim()
+    if (!name || name === detail.name) {
+      setNameDraft(null)
+      return
+    }
     const playlistID = detail.id
+    setRenaming(true)
     setBusy(true)
     setError('')
     try {
-      const updated = await updatePlaylist(playlistID, detail.revision, change)
+      const updated = await updatePlaylist(playlistID, detail.revision, { name })
       setDetail((d) => (d?.id === playlistID ? updated : d))
-      setEdit(null)
+      setNameDraft(null)
       try {
         setItems(await listPlaylists())
       } catch (listErr) {
@@ -204,16 +211,12 @@ export default function Playlists() {
     } catch (err) {
       setError(playlistError(err, t('更新歌单失败')))
     } finally {
+      setRenaming(false)
       setBusy(false)
     }
   }
 
-  const entries =
-    detail?.entries
-      .map((entry, position) => ({ ...entry, position }))
-      .filter((e) =>
-        [e.title, e.artist, e.album].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
-      ) ?? []
+  const entries = detail?.entries.map((entry, position) => ({ ...entry, position })) ?? []
   // Preserve original positions for removal, including repeated songs.
   const remove = async (keys: number[]) => {
     if (!detail) return
@@ -259,30 +262,6 @@ export default function Playlists() {
     <>
       {error ? <Alert type="error" showIcon message={error} style={{ marginBottom: 12 }} /> : null}
 
-      <Modal
-        title={t('编辑歌单')}
-        open={!!edit}
-        onCancel={() => setEdit(null)}
-        onOk={() => edit && patch(edit)}
-        confirmLoading={busy}
-        okButtonProps={{ disabled: !edit?.name.trim() || busy }}
-        okText={t('保存')}
-        cancelText={t('取消')}
-      >
-        {edit && (
-          <Flex vertical gap={12}>
-            <Input
-              placeholder={t('歌单名称')}
-              maxLength={100}
-              value={edit.name}
-              onChange={(e) => setEdit({ ...edit, name: e.target.value })}
-            />
-            <Typography.Text type="secondary">
-              {t('简介与公开设置已移除，当前仅支持修改名称。')}
-            </Typography.Text>
-          </Flex>
-        )}
-      </Modal>
       <Flex className="playlists-split" gap={16} align="stretch">
         <Card
           title={t('歌单')}
@@ -425,9 +404,55 @@ export default function Playlists() {
 
                   <div style={{ flex: 1, minWidth: 260 }}>
                     <Flex align="flex-start" justify="space-between" gap={12}>
-                      <Typography.Title level={4} style={{ margin: 0 }}>
-                        {detail.name}
-                      </Typography.Title>
+                      <Flex align="center" gap={6} style={{ minWidth: 0, flex: 1 }}>
+                        {nameDraft !== null ? (
+                          <Input
+                            autoFocus
+                            size="large"
+                            maxLength={100}
+                            disabled={renaming}
+                            value={nameDraft}
+                            onFocus={(e) => e.currentTarget.select()}
+                            onChange={(e) => setNameDraft(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Escape') {
+                                cancelEditRef.current = true
+                                setNameDraft(null)
+                              } else if (e.key === 'Enter') {
+                                e.preventDefault()
+                                cancelEditRef.current = false
+                                void saveName()
+                              }
+                            }}
+                            onBlur={() => {
+                              if (cancelEditRef.current) {
+                                cancelEditRef.current = false
+                                return
+                              }
+                              void saveName()
+                            }}
+                            style={{ maxWidth: 280 }}
+                          />
+                        ) : (
+                          <>
+                            <Typography.Title level={4} style={{ margin: 0, minWidth: 0 }}>
+                              {detail.name}
+                            </Typography.Title>
+                            <Button
+                              type="text"
+                              size="small"
+                              icon={<EditOutlined />}
+                              title={t('重命名')}
+                              aria-label={t('重命名')}
+                              disabled={busy}
+                              onClick={() => {
+                                cancelEditRef.current = false
+                                setNameDraft(detail.name)
+                              }}
+                            />
+                          </>
+                        )}
+                      </Flex>
                       <Popconfirm
                         title={t('删除这个歌单?')}
                         description={t('歌单和封面将被移除，曲库中的歌曲不受影响。')}
@@ -472,21 +497,8 @@ export default function Playlists() {
                         message={t('{0} 首不在曲库里:删除或还没下载的歌曲不会出现在客户端歌单中。', missing)}
                       />
                     ) : null}
-                    <Flex wrap gap={8} style={{ marginBottom: 10 }}>
-                      <Input
-                        allowClear
-                        style={{ maxWidth: 230 }}
-                        placeholder={t('在歌单中搜索')}
-                        value={query}
-                        onChange={(e) => filter(e.target.value)}
-                      />
-                      <Button
-                        disabled={busy}
-                        onClick={() => setEdit({ name: detail.name })}
-                      >
-                        {t('编辑歌单')}
-                      </Button>
-                      {!!picked.length && (
+                    {!!picked.length && (
+                      <Flex wrap gap={8} style={{ marginBottom: 10 }}>
                         <Popconfirm
                           title={t('从歌单移除 {0} 首？', picked.length)}
                           onConfirm={() => remove(picked)}
@@ -495,17 +507,11 @@ export default function Playlists() {
                             {t('移除所选')}
                           </Button>
                         </Popconfirm>
-                      )}
-                    </Flex>
+                      </Flex>
+                    )}
                     <BatchPlay
                       songs={selection}
-                      label={
-                        picked.length
-                          ? t('播放所选 · {0}', picked.length)
-                          : query
-                            ? t('播放结果')
-                            : t('播放歌单')
-                      }
+                      label={picked.length ? t('播放所选 · {0}', picked.length) : t('播放歌单')}
                     />
                   </div>
                 </Flex>
@@ -526,7 +532,7 @@ export default function Playlists() {
                   size="small"
                   virtual={entries.length > 200}
                   scroll={entries.length > 200 ? { x: 900, y: 520 } : { x: 'max-content' }}
-                  locale={{ emptyText: query ? t('没有匹配的歌曲') : t('这个歌单还是空的。') }}
+                  locale={{ emptyText: t('这个歌单还是空的。') }}
                   rowClassName={(entry) => (current?.id === entry.id ? 'now-playing-row' : '')}
                   columns={[
                     {
