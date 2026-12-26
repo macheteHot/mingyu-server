@@ -57,6 +57,7 @@ type PlayerControls = { audioRef: Playback['audioProps']['ref'] } & Pick<
 > & {
   instrumental: boolean
   savingInstrumental: boolean
+  instrumentalOverrides: Record<string, boolean>
   voteInstrumentalSong: (song: PlayerSong, next: boolean) => Promise<boolean | null>
   requestHighPrecisionSong: (song: PlayerSong) => Promise<void>
 }
@@ -79,20 +80,26 @@ export async function libraryQueue(params: Record<string, string> = {}) {
 }
 export function QueueActions({ song, remove }: { song: PlayerSong; remove?: () => void }) {
   const t = useT()
-  const { enqueue, current, instrumental, savingInstrumental, voteInstrumentalSong, requestHighPrecisionSong } = usePlayer()
+  const {
+    enqueue,
+    current,
+    instrumental,
+    instrumentalOverrides,
+    savingInstrumental,
+    voteInstrumentalSong,
+    requestHighPrecisionSong,
+  } = usePlayer()
   const music = useMusic(),
     { message } = App.useApp()
-  const [votedInstrumental, setVotedInstrumental] = useState<boolean | null>(null)
   const origin = song.originUrl || ''
   const markedInstrumental =
-    votedInstrumental ?? (current?.id === song.id ? instrumental : Boolean(song.instrumental))
+    current?.id === song.id ? instrumental : (instrumentalOverrides[song.id] ?? Boolean(song.instrumental))
   async function run(key: string) {
     if (key === 'remove') remove?.()
     if (key === 'next' || key === 'end') enqueue([song], key === 'next')
     if (key === 'like') music.star(song)
     if (key === 'instrumental-vote') {
-      const value = await voteInstrumentalSong(song, !markedInstrumental)
-      if (value !== null) setVotedInstrumental(value)
+      await voteInstrumentalSong(song, !markedInstrumental)
       return
     }
     if (key === 'precision-lyrics') {
@@ -455,6 +462,7 @@ export function PlayerProvider({
       noBlur: false,
     })
   const [instrumental, setInstrumental] = useState(false)
+  const [instrumentalOverrides, setInstrumentalOverrides] = useState<Record<string, boolean>>({})
   const [savingInstrumental, setSavingInstrumental] = useState(false)
   const [lyricsReload, setLyricsReload] = useState(0)
   const currentIdRef = useRef(current?.id)
@@ -470,6 +478,7 @@ export function PlayerProvider({
         method: 'PUT',
         body: JSON.stringify({ instrumental: next }),
       })
+      setInstrumentalOverrides((prev) => ({ ...prev, [songId]: next }))
       if (currentIdRef.current === songId) {
         setInstrumental(next)
         setLyricsReload((n) => n + 1)
@@ -519,10 +528,22 @@ export function PlayerProvider({
       audioRef: p.audioProps.ref,
       instrumental,
       savingInstrumental,
+      instrumentalOverrides,
       voteInstrumentalSong,
       requestHighPrecisionSong,
     }),
-    [current, playing, play, playList, enqueue, pause, seek, instrumental, savingInstrumental],
+    [
+      current,
+      playing,
+      play,
+      playList,
+      enqueue,
+      pause,
+      seek,
+      instrumental,
+      savingInstrumental,
+      instrumentalOverrides,
+    ],
   )
   useEffect(() => {
     if (!current?.local) {
