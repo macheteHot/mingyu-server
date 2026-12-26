@@ -262,6 +262,19 @@
   height: 34px;
   font-size: 21px;
 }
+.stage-meta .instrumental-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  font-size: 21px;
+}
+.stage-meta .instrumental-mark svg {
+  width: 1em;
+  height: 1em;
+}
 .stage-meta .ellipsis {
   display: block;
 }
@@ -769,9 +782,11 @@
     margin: 0;
     gap: 3px;
   }
-  .stage-meta .ant-btn {
+  .stage-meta .ant-btn,
+  .stage-meta .instrumental-mark {
     font-size: 18px;
     width: 28px;
+    height: 28px;
   }
   .stage-controls {
     grid-area: 3/1/4/3;

@@ -401,6 +401,24 @@ export function PlayerProvider({
       bilingual: true,
       karaoke: true,
     })
+  const [instrumental, setInstrumental] = useState(false)
+  useEffect(() => {
+    if (!current?.local) {
+      setInstrumental(false)
+      return
+    }
+    let cancelled = false
+    api<{ instrumental?: boolean }>(`/api/v1/songs/${encodeURIComponent(current.id)}`)
+      .then((song) => {
+        if (!cancelled) setInstrumental(Boolean(song.instrumental))
+      })
+      .catch(() => {
+        if (!cancelled) setInstrumental(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [current?.id, current?.local])
   const coverColors = useRef(new Map<string, string>())
   const [edgeColor, setEdgeColor] = useState('#1c2b34')
   const cover = current?.cover
@@ -845,6 +863,20 @@ export function PlayerProvider({
                     <Credits song={current} />
                   </div>
                 </div>
+                {instrumental ? (
+                  <span
+                    className="instrumental-mark"
+                    role="img"
+                    aria-label={t('纯音乐')}
+                    title={t('纯音乐')}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M9 18V5l12-2v13" />
+                      <circle cx="6" cy="18" r="3" />
+                      <circle cx="18" cy="16" r="3" />
+                    </svg>
+                  </span>
+                ) : null}
                 <Like song={current} />
                 <QueueActions song={current} />
               </div>
@@ -930,6 +962,7 @@ export function PlayerProvider({
                   seek={seek}
                   options={lyricOptions}
                   onOptions={setLyricOptions}
+                  onInstrumentalChange={setInstrumental}
                   onClose={() => expand(false)}
                 />
               </div>

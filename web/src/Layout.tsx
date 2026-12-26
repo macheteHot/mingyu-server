@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import {
   ApiOutlined,
   ArrowLeftOutlined,
-  HeartOutlined,
+  StarOutlined,
   HistoryOutlined,
   HomeOutlined,
   DashboardOutlined,
@@ -94,7 +94,7 @@ export default function Layout({ me, section, onSelect, children }: Props) {
     {
       title: t('我的音乐'),
       items: [
-        { id: 'favorites', label: t('我喜欢的音乐'), icon: <HeartOutlined /> },
+        { id: 'favorites', label: t('我喜欢的音乐'), icon: <StarOutlined /> },
         { id: 'history', label: t('最近播放'), icon: <HistoryOutlined /> },
         { id: 'library', label: t('曲库'), icon: <FolderOpenOutlined /> },
         { id: 'playlists', label: t('我的歌单'), icon: <UnorderedListOutlined /> },

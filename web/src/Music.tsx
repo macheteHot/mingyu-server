@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from 'react'
 import { App, Button, Flex, Input, Modal, Select, Typography, Descriptions, Alert } from 'antd'
-import { HeartOutlined, HeartFilled } from '@ant-design/icons'
+import { StarOutlined, StarFilled } from '@ant-design/icons'
 import type { PlayerSong } from './queue'
 import type { Playlist, Me } from './types'
 import { api } from './api'
@@ -120,7 +120,7 @@ export function Like({ song }: { song: PlayerSong }) {
       size="small"
       type="text"
       aria-label={on ? t('取消喜欢') : t('添加到我喜欢')}
-      icon={on ? <HeartFilled style={{ color: '#ef6685' }} /> : <HeartOutlined />}
+      icon={on ? <StarFilled style={{ color: '#ef6685' }} /> : <StarOutlined />}
       onClick={(e) => {
         e.stopPropagation()
         m.star(song)

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { HeartFilled, HeartOutlined, PlayCircleOutlined, ReloadOutlined } from '@ant-design/icons'
+import { StarFilled, StarOutlined, PlayCircleOutlined, ReloadOutlined } from '@ant-design/icons'
 import {
   Alert,
   Button,
@@ -248,9 +248,9 @@ export default function FM() {
                   aria-label={music.liked(row.id) ? t('取消喜爱') : t('喜爱')}
                   icon={
                     music.liked(row.id) ? (
-                      <HeartFilled style={{ color: '#e0526f' }} />
+                      <StarFilled style={{ color: '#e0526f' }} />
                     ) : (
-                      <HeartOutlined />
+                      <StarOutlined />
                     )
                   }
                   onClick={() => void update({ id: row.id, star: !music.liked(row.id) })}

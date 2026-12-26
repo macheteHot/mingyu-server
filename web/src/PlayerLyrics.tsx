@@ -242,6 +242,7 @@ export default function PlayerLyricsPanel({
   onClose,
   options,
   onOptions,
+  onInstrumentalChange,
 }: {
   current: PlayerSong
   audio?: HTMLAudioElement | null
@@ -250,6 +251,7 @@ export default function PlayerLyricsPanel({
   onClose: () => void
   options?: LyricOptions
   onOptions?: (value: LyricOptions) => void
+  onInstrumentalChange?: (value: boolean) => void
 }) {
   const t = useT()
   const { message } = App.useApp()
@@ -294,7 +296,9 @@ export default function PlayerLyricsPanel({
     const converted = convertLyrics(data)
     setLyrics(converted)
     setSavedOffsetMs(converted.offsetMs)
-    setInstrumental(Boolean(data.instrumental))
+    const isInstrumental = Boolean(data.instrumental)
+    setInstrumental(isInstrumental)
+    onInstrumentalChange?.(isInstrumental)
     setMeta({
       origin: data.origin,
       instrumental: Boolean(data.instrumental),
@@ -319,6 +323,7 @@ export default function PlayerLyricsPanel({
     setOffsetMs(0)
     setSavedOffsetMs(0)
     setInstrumental(false)
+    onInstrumentalChange?.(false)
     api<V1LyricsResponse>(`/api/v1/songs/${encodeURIComponent(current.id)}/lyrics`)
       .then((data) => {
         if (cancelled) return
