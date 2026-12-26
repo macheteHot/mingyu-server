@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Alert, App, Button, Card, Flex, Input, Space, Tag, Typography } from 'antd'
+import { Alert, App, Button, Card, Flex, Input, Space, Switch, Tag, Typography } from 'antd'
 import { ApiError, api } from './api'
 import { useT } from './i18n'
 
@@ -29,6 +29,7 @@ export default function Plugins() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [checking, setChecking] = useState('')
+  const [toggling, setToggling] = useState('')
 
   const load = useCallback(async () => {
     try {
@@ -87,6 +88,26 @@ export default function Plugins() {
     }
   }
 
+  const togglePlugin = async (plugin: PluginInfo, enabled: boolean) => {
+    setToggling(plugin.id)
+    setError('')
+    try {
+      const res = await api<{ plugins: PluginInfo[] }>(
+        `/api/admin/plugins/${encodeURIComponent(plugin.id)}/enabled`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ enabled }),
+        },
+      )
+      setPlugins(res.plugins || [])
+      message.success(enabled ? t('插件已启用') : t('插件已关闭'))
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t('切换插件状态失败'))
+    } finally {
+      setToggling('')
+    }
+  }
+
   const checkPlugin = async (id: string) => {
     setChecking(id)
     setError('')
@@ -115,22 +136,31 @@ export default function Plugins() {
         {plugins.map((p) => (
           <Card key={p.id} size="small">
             <Flex justify="space-between" align="center" gap={12} wrap="wrap">
-              <Space wrap>
-                <Typography.Text strong>{p.label || p.id}</Typography.Text>
-                <Typography.Text code>{p.prefix}:</Typography.Text>
-                <Tag color={p.healthy ? 'green' : 'red'}>
-                  {p.healthy ? t('正常') : t('不可用')}
-                </Tag>
-                {p.enabled ? null : <Tag>{t('已停用')}</Tag>}
-                {p.capabilities.map((c) => (
-                  <Tag key={c}>{c}</Tag>
-                ))}
-                {p.urlPatterns?.map((u) => (
-                  <Tag key={`url:${u}`} color="purple">
-                    URL: {u}
+              <Flex align="center" gap={10} wrap="wrap" style={{ minWidth: 0, flex: 1 }}>
+                <Switch
+                  checked={p.enabled}
+                  loading={toggling === p.id}
+                  disabled={busy}
+                  aria-label={p.enabled ? t('关闭插件') : t('启用插件')}
+                  onChange={(checked) => void togglePlugin(p, checked)}
+                />
+                <Space wrap>
+                  <Typography.Text strong>{p.label || p.id}</Typography.Text>
+                  <Typography.Text code>{p.prefix}:</Typography.Text>
+                  <Tag color={p.healthy ? 'green' : 'red'}>
+                    {p.healthy ? t('正常') : t('不可用')}
                   </Tag>
-                ))}
-              </Space>
+                  {p.enabled ? null : <Tag>{t('已停用')}</Tag>}
+                  {p.capabilities.map((c) => (
+                    <Tag key={c}>{c}</Tag>
+                  ))}
+                  {p.urlPatterns?.map((u) => (
+                    <Tag key={`url:${u}`} color="purple">
+                      URL: {u}
+                    </Tag>
+                  ))}
+                </Space>
+              </Flex>
               <Space wrap>
                 {p.settingsUrl ? (
                   <Button href={`/plugins/${encodeURIComponent(p.id)}/`} target="_blank" rel="noreferrer">

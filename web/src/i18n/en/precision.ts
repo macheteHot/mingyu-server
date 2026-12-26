@@ -17,6 +17,12 @@ export const en: Record<string, string> = {
   '正常': 'Healthy',
   '不可用': 'Unavailable',
   '已停用': 'Disabled',
+  '插件已启用': 'Plugin enabled',
+  '插件已关闭': 'Plugin disabled',
+  '切换插件状态失败': 'Failed to toggle plugin',
+  '关闭插件': 'Disable plugin',
+  '启用插件': 'Enable plugin',
+
   '打开设置': 'Open settings',
   '健康检查': 'Health check',
   '编辑': 'Edit',

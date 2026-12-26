@@ -62,17 +62,38 @@ func (s *Server) handlePlugin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if id, action, hasAction := strings.Cut(rest, "/"); hasAction {
-		if action != "check" || r.Method != http.MethodPost {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+			return
+		}
+		switch action {
+		case "check":
+			err := s.online.CheckPlugin(r.Context(), id)
+			resp := map[string]any{"ok": err == nil, "plugins": s.online.PluginInfos()}
+			if err != nil {
+				resp["error"] = err.Error()
+			}
+			writeJSON(w, http.StatusOK, resp)
+			return
+		case "enabled":
+			var body struct {
+				Enabled *bool `json:"enabled"`
+			}
+			if err := jsonDecode(w, r, 4096, &body); err != nil || body.Enabled == nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "enabled is required"})
+				return
+			}
+			if err := s.online.SetPluginEnabled(r.Context(), id, *body.Enabled); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			s.reloadLyricPlugins(r)
+			writeJSON(w, http.StatusOK, map[string]any{"plugins": s.online.PluginInfos()})
+			return
+		default:
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such endpoint"})
 			return
 		}
-		err := s.online.CheckPlugin(r.Context(), id)
-		resp := map[string]any{"ok": err == nil, "plugins": s.online.PluginInfos()}
-		if err != nil {
-			resp["error"] = err.Error()
-		}
-		writeJSON(w, http.StatusOK, resp)
-		return
 	}
 	id := rest
 	if r.Method != http.MethodDelete {

@@ -573,6 +573,35 @@ func (s *Service) PluginInfos() []PluginInfo {
 	return out
 }
 
+// SetPluginEnabled flips one stored plugin's enabled flag without requiring the
+// plugin to be reachable. Disabled plugins stay configured and can be re-enabled
+// later from the admin page.
+func (s *Service) SetPluginEnabled(ctx context.Context, id string, enabled bool) error {
+	if s.store == nil {
+		return errors.New("no store")
+	}
+	configs, err := plugin.LoadConfigs(ctx, s.store)
+	if err != nil {
+		return err
+	}
+	found := false
+	for i := range configs {
+		if configs[i].ID == id {
+			configs[i].Enabled = enabled
+			found = true
+			break
+		}
+	}
+	if !found {
+		return errors.New("plugin not found")
+	}
+	if err := plugin.SaveConfigs(ctx, s.store, configs); err != nil {
+		return err
+	}
+	s.ReloadPlugins(ctx)
+	return nil
+}
+
 // PluginTarget returns the config and manifest for the settings UI proxy.
 func (s *Service) PluginTarget(id string) (plugin.Config, plugin.Manifest, bool) {
 	s.pluginMu.RLock()
