@@ -391,6 +391,15 @@ func (p *pluginSource) Artwork(ctx context.Context, id string) (string, error) {
 }
 
 // Lyrics implements LyricProvider for plugins that ship lyrics with the track.
+func (p *pluginSource) NotifyStored(ctx context.Context, id string) error {
+	if !p.manifest.Has(plugin.CapSourceStored) {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return p.client(ctx).NotifyStored(ctx, id)
+}
+
 func (p *pluginSource) Lyrics(ctx context.Context, id string) (string, error) {
 	if !p.manifest.Has(plugin.CapSourceLyrics) {
 		return "", fmt.Errorf("plugin: unsupported: %s has no source.lyrics", p.def.Name)

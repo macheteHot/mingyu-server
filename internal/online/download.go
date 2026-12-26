@@ -330,6 +330,7 @@ func (s *Service) download(prefix, id string, job *downloadJob) (string, error) 
 				if err := s.store.SetTrackNoteIfEmpty(ctx, indexed.ID, clampRunes(note, 2000)); err != nil {
 					s.log.Warn("save track note", "id", id, "err", err)
 				}
+				s.notifySourceStored(src, id)
 				s.applyLyrics(src, id, indexed)
 			}
 		}
@@ -338,6 +339,20 @@ func (s *Service) download(prefix, id string, job *downloadJob) (string, error) 
 	s.log.Info("downloaded", "source", src.Def().Name, "id", id, "file", dest,
 		"artist", artist, "title", title, "elapsed", time.Since(started).Round(time.Millisecond))
 	return dest, nil
+}
+
+// notifySourceStored tells the plugin that the track is now persisted in the
+// library. Delivery is best-effort: failure never rolls back the download.
+func (s *Service) notifySourceStored(src Source, id string) {
+	n, ok := src.(StoredNotifier)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := n.NotifyStored(ctx, id); err != nil {
+		s.log.Warn("notify source stored failed", "source", src.Def().Name, "id", id, "err", textutil.FirstLine(err.Error()))
+	}
 }
 
 // applyLyrics stores lyrics the source ships with the track and otherwise

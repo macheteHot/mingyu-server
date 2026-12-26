@@ -34,7 +34,7 @@
   "label": "My Source",
   "prefix": "ms",
   "aliases": ["mysrc"],
-  "capabilities": ["source.search", "source.meta", "source.resolve", "source.stream", "source.thumbnail"],
+  "capabilities": ["source.search", "source.meta", "source.resolve", "source.stream", "source.thumbnail", "source.stored"],
   "url_patterns": ["example.com", "*.example.net"],
   "settings_url": "/ui"
 }
@@ -57,6 +57,7 @@
 | `source.resolve` | `GET /v1/source/resolve?id=` | 可播放源必需 | 返回 `{url, headers?, expires_at?}` |
 | `source.stream` | `GET /v1/source/stream?id=` | 可选兜底 | 音频字节流，必须支持 `Range` |
 | `source.thumbnail` | `GET /v1/source/thumbnail?id=` | 可选 | 图片字节 |
+| `source.stored` | `POST /v1/source/stored` | 可选 | 歌曲存入曲库后核心通知；JSON body `{"id":"..."}` |
 | `source.lyrics` | `GET /v1/source/lyrics?id=` | 可选 | `{content, format, synced}` |
 | `lyrics.search` | `GET /v1/lyrics/search?title=&artist=&album=&duration=&limit=` | 歌词插件必需 | 返回 `{"results":[LyricsResult]}` |
 | `lyrics.generate` | `POST /v1/lyrics/generate` | 可选 | multipart：`audio`、`title`、`artist`、`reference?`，返回 `{content, format, synced}` |
@@ -119,6 +120,19 @@ resolve 返回：
 ### source.thumbnail
 
 返回图片字节（`image/jpeg`、`image/png` 或 `image/webp`）。
+
+### source.stored
+
+如果插件需要在核心把下载歌曲存入曲库后释放临时资源，可以声明 `source.stored` 并实现：
+
+```http
+POST /v1/source/stored
+Content-Type: application/json
+
+{"id":"track-123"}
+```
+
+核心只在新下载歌曲完成入库索引后尽力调用；非 2xx 或超时不会回滚已入库歌曲。
 
 ## 5. URL 路由（`url_patterns`）
 

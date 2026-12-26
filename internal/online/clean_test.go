@@ -14,7 +14,7 @@ func TestNoteField(t *testing.T) {
 		"原始艺人": "金曲再現GoldenSong",
 		"原始简介": "首唱: 夏丹、江宏｜翻唱: 金曲再現",
 		"来源":   "https://www.example.com/watch?v=lhZLArjWd4c",
-		"不存在": "",
+		"不存在":  "",
 	}
 	for label, want := range cases {
 		if got := noteField(note, label); got != want {

@@ -20,6 +20,11 @@ import (
 
 func fakePluginServer(t *testing.T) *httptest.Server {
 	t.Helper()
+	return fakePluginServerWithStored(t, nil)
+}
+
+func fakePluginServerWithStored(t *testing.T, onStored func(string)) *httptest.Server {
+	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/manifest", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer secret" {
@@ -35,6 +40,7 @@ func fakePluginServer(t *testing.T) *httptest.Server {
 			Capabilities: []string{
 				plugin.CapSourceSearch, plugin.CapSourceMeta, plugin.CapSourceResolve,
 				plugin.CapSourceStream, plugin.CapSourceLyrics, plugin.CapSourceThumbnail,
+				plugin.CapSourceStored,
 			},
 			URLPatterns: []string{"example.test", "*.alt.example.test"},
 			SettingsURL: "/ui",
@@ -84,6 +90,23 @@ func fakePluginServer(t *testing.T) *httptest.Server {
 	mux.HandleFunc("/v1/source/thumbnail", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/png")
 		_, _ = io.WriteString(w, "PNGDATA")
+	})
+	mux.HandleFunc("/v1/source/stored", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer secret" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		var body struct {
+			ID string `json:"id"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.ID == "" {
+			http.Error(w, "bad body", http.StatusBadRequest)
+			return
+		}
+		if onStored != nil {
+			onStored(body.ID)
+		}
+		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("/ui/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer secret" {
@@ -267,5 +290,25 @@ func TestPluginBaseURLPathPrefix(t *testing.T) {
 	}
 	if _, err := svc.UpsertPlugin(ctx, "", baseURL+"?x=1", "secret", true); err == nil {
 		t.Fatal("base URL with query was accepted")
+	}
+}
+
+func TestPluginSourceStoredNotification(t *testing.T) {
+	stored := make(chan string, 1)
+	srv := fakePluginServerWithStored(t, func(id string) { stored <- id })
+	defer srv.Close()
+	svc := newPluginTestService(t, srv)
+	src := svc.sourceByPrefix("fk")
+	if src == nil {
+		t.Fatal("plugin source not registered")
+	}
+	svc.notifySourceStored(src, "song1")
+	select {
+	case id := <-stored:
+		if id != "song1" {
+			t.Fatalf("stored notification id = %q, want song1", id)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("plugin did not receive source.stored notification")
 	}
 }
