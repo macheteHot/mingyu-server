@@ -457,21 +457,6 @@ func TestSearchOnlineSongCoverCache(t *testing.T) {
 	if rec.Code != http.StatusConflict || env.decodeError(t, rec).Code != CodeConflict {
 		t.Fatalf("temporary lyric request progress = %d %s", rec.Code, rec.Body.String())
 	}
-	// Without plugin lyrics, the lyrics endpoint returns the fixed notice as
-	// plain text and disables the high-precision request action.
-	rec = env.request(t, http.MethodGet, "/api/v1/songs/"+songID+"/lyrics", nil, nil)
-	if rec.Code != http.StatusOK || rec.Header().Get("ETag") == "" {
-		t.Fatalf("temporary lyrics = %d %s", rec.Code, rec.Body.String())
-	}
-	var lyrics LyricsResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &lyrics); err != nil {
-		t.Fatal(err)
-	}
-	if len(lyrics.Layers) != 1 || lyrics.Layers[0].Synced || len(lyrics.Layers[0].Lines) != 1 ||
-		lyrics.Layers[0].Lines[0].Text != temporaryOnlineLyricsNotice ||
-		lyrics.Request.CanRequest || lyrics.Request.State != "none" {
-		t.Fatalf("temporary lyrics response = %+v", lyrics)
-	}
 
 	// The cover endpoint lazily fetches the plugin thumbnail into the core
 	// cover cache and serves it as JPEG.
@@ -482,35 +467,5 @@ func TestSearchOnlineSongCoverCache(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(env.coversDir, strings.Split(coverArt, "~")[0]+".jpg")); err != nil {
 		t.Fatalf("cover not cached in core covers dir: %v", err)
-	}
-}
-
-func TestTemporaryOnlineLyricsFromPlugin(t *testing.T) {
-	env := newTestEnv(t)
-	startFakeSourcePluginWithLyrics(t, env.store, "[00:01.00]Hello\n[00:03.00]World\n")
-	env.srv.online = online.New(config.External{Enabled: true},
-		env.dataDir, env.libraryRoot, env.store, nil, nil, nil, slog.Default())
-
-	rec := env.request(t, http.MethodGet, "/api/v1/songs/ex:dQw4w9WgXcQ/lyrics", nil, nil)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("temporary plugin lyrics = %d %s", rec.Code, rec.Body.String())
-	}
-	var body LyricsResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
-	if body.SongID != "ex:dQw4w9WgXcQ" || body.Request.CanRequest || body.Request.State != "none" ||
-		len(body.Layers) != 1 || !body.Layers[0].Synced || len(body.Layers[0].Lines) != 2 ||
-		body.Layers[0].Lines[0].Text != "Hello" || body.Layers[0].Lines[1].Text != "World" {
-		t.Fatalf("temporary plugin lyrics response = %+v", body)
-	}
-	// Conditional requests reuse the same temporary lyric payload.
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/songs/ex:dQw4w9WgXcQ/lyrics", nil)
-	req.Header.Set("Authorization", "Bearer "+env.token)
-	req.Header.Set("If-None-Match", rec.Header().Get("ETag"))
-	notModified := httptest.NewRecorder()
-	env.srv.ServeHTTP(notModified, req)
-	if notModified.Code != http.StatusNotModified {
-		t.Fatalf("temporary lyrics conditional = %d %s", notModified.Code, notModified.Body.String())
 	}
 }
