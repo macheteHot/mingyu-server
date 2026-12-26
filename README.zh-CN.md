@@ -1,0 +1,123 @@
+# Mingyu Server · 鸣玉服务端
+
+[English](README.md) · [简体中文](README.zh-CN.md)
+
+Mingyu Server（鸣玉服务端）是一个自托管音乐服务端：以本地曲库为核心，通过插件接入自有音源、歌词和元数据，为 Mingyu 客户端和内置 Web 应用提供播放、搜索、歌单、歌词、下载与多用户能力。
+
+**Mingyu 客户端与反馈：** <https://github.com/macheteHot/mingyu-client>
+
+## 特性
+
+- **本地曲库**：增量扫描、自动整理、封面与歌词 sidecar、元数据编辑与锁定
+- **播放**：本地直出或 ffmpeg 共享转码缓存、HTTP Range/ETag、签名媒体 URL、队列与播放历史
+- **自有音源插件**：通过独立服务接入自有音源、歌词和元数据，在管理后台配置
+- **下载落盘**：选中的音源曲目会下载并入库，与本地文件统一索引
+- **歌词**：插件歌词来源 + 可选的用户自备本地数据库，支持匹配、双语翻译、逐字时间轴与高精度生成
+- **AI 辅助**：兼容 OpenAI 接口的元数据清洗、搜索排序、私人 FM 推荐与歌词翻译（在管理后台配置）
+- **账号与 API**：Passkey、TOTP、恢复码、邀请注册、客户端令牌与 `/api/v1` JSON API
+- **内置 Web 应用**：React 19 + TypeScript + Vite + Ant Design，支持中文 / English
+- **存储**：SQLite（`AppDataPath/mingyu.db`），WAL 模式，无 CGO
+
+## 架构
+
+```
+                 HTTPS
+  浏览器  ──►  Caddy/nginx（托管 web/dist/ 静态前端）
+                   │
+                   │ /api/*、/healthz、/logout、/.well-known/*
+                   ▼
+            mingyu-server（Go HTTP API，默认端口 4533）
+                   │
+                   │ HTTP 插件协议
+                   ▼
+            mingyu-plugin 服务（音源 / 歌词 / 元数据）
+```
+
+- **后端**：单个静态编译的 Go 二进制；附带的 Compose 文件会在 Alpine 容器中运行该二进制并在启动时安装 ffmpeg，只提供 JSON API
+- **前端**：`web/` 构建出的静态文件，由 Caddy/nginx 托管并反代 API
+- **插件**：实现 [插件协议](docs/plugin-protocol.zh-CN.md) 的独立服务，用于接入自有音源、歌词与元数据
+
+## 快速开始
+
+### 1. 构建并运行后端
+
+```bash
+cp config.example.toml config.dev.toml
+# config.dev.toml 可以保持为空；本地运行建议设置 DataFolder = "./data"
+go run . -config config.dev.toml   # 后端 API：http://127.0.0.1:4533/api/docs/
+```
+
+也可以配合附带的 Compose 文件和 Linux 二进制运行后端容器：
+
+```bash
+cp config.example.toml config.toml
+make server-linux   # 或从 Release 下载 Linux 二进制
+docker compose up -d
+```
+
+`docker-compose.yml` 会挂载 `./mingyu-server`、`./data:/data` 和 `./config.toml:/config/config.toml`，只发布后端 `127.0.0.1:4533`，并在容器启动时安装 ffmpeg。空的 `config.toml` 即可使用：`DataFolder=/data`、`Auth.Mode=builtin`，首次启动自动生成 `/data` 下的 `session.key` 和 `token.key`。前端不包含在容器内，请单独托管 `web/dist/`。
+
+### 2. 构建并托管前端
+
+```bash
+cd web
+npm install
+npm run build
+# 将 web/dist/ 交给静态服务器托管
+```
+
+本地开发：
+
+```bash
+cd web
+npm run dev   # Web：http://127.0.0.1:5173/
+```
+
+反向代理需托管 `web/dist/`，并把 `/api/*`、`/healthz`、`/logout`、`/.well-known/*` 反代到 `127.0.0.1:4533`。完整 Caddy 示例见[人工部署指南](docs/deployment-human.md)。
+
+### 3. 安装音源插件
+
+音源、歌词和元数据由自有插件服务接入。部署插件服务后，在 **管理后台 → 系统 → 插件** 中填写：
+
+- 插件地址（`http://主机:端口`，也可以带路径前缀，如 `https://example.com/mingyu`；不要包含 `/v1`）
+- Token（可选）
+
+所有插件必须提供 `GET /v1/manifest` 和 `GET /v1/health`（强制）。协议细节见 [docs/plugin-protocol.md](docs/plugin-protocol.zh-CN.md)，插件开发指导见下方文档。
+
+## 配置说明
+
+`config.example.toml` 是完整注释掉的字段说明文件。空的 `config.toml` 即为合法配置，使用默认值；需要定制时再取消注释：
+
+- 监听地址/端口、`DataFolder`（容器默认 `/data`）
+- Passkey 登录可选的 `Auth.RPID` / `Auth.Origins`
+- 曲库布局（`External.DownloadDir`、`External.DataDir`）、下载并发与磁盘下限
+- API 开关、媒体 URL 与首页缓存 TTL
+
+密钥字段均为可选：留空 `SessionSecret` / `TokenEncryptionKey` 时，会首次自动生成到 `AppDataPath/session.key` 和 `AppDataPath/token.key`。
+
+## 可选：本地 LRCLIB dump 数据库
+
+歌词由歌词插件提供。管理员也可以自行从 <https://lrclib.net/db-dumps> 下载公开的 LRCLIB SQLite dump，解压后放到 `AppDataPath/lrclib.sqlite3`。服务端只以只读方式读取这个用户自行提供的本地文件，不内置、不镜像、不自动下载数据；存在时本地匹配优先于歌词插件，不存在时正常使用插件。使用 dump 前请遵守 LRCLIB 条款及当地版权规定。
+
+## 文档
+
+| 文档 | 内容 |
+|---|---|
+| [docs/plugin-protocol.zh-CN.md](docs/plugin-protocol.zh-CN.md) | 插件协议 v1（接口契约） |
+| [docs/plugin-development.zh-CN.md](docs/plugin-development.zh-CN.md) | 插件开发指南 |
+| [docs/deployment-human.zh-CN.md](docs/deployment-human.zh-CN.md) | 人工部署指南 |
+| [docs/deployment-agent.zh-CN.md](docs/deployment-agent.zh-CN.md) | Agent 部署手册 |
+| [docs/features.zh-CN.md](docs/features.zh-CN.md) | 功能与用户可见行为 |
+| [docs/clients.zh-CN.md](docs/clients.zh-CN.md) | 客户端与媒体 API 说明 |
+| [docs/api-v1.md](docs/api-v1.md) | `/api/v1` API 契约（生成，英文） |
+| [docs/openapi.yaml](docs/openapi.yaml) | OpenAPI 3.1 规范 |
+
+## 内容与音源说明
+
+核心只提供曲库管理、播放、账号与插件接入能力。音源、媒体内容、歌词和元数据由部署者
+单独部署的插件提供。部署者与用户应自行确认所配置的插件、音源、下载的媒体、歌词及
+元数据符合适用法律、版权许可及所使用服务的条款。
+
+## 许可证
+
+本项目基于 [MIT License](LICENSE) 开源。第三方组件保留各自许可证。

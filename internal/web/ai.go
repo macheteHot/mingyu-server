@@ -1,0 +1,244 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"github.com/macheteHot/mingyu-server/internal/online"
+	"net/http"
+	"strings"
+	"time"
+)
+
+type aiSettingsBody struct {
+	Enabled  bool   `json:"enabled"`
+	BaseURL  string `json:"baseUrl"`
+	Model    string `json:"model"`
+	APIKey   string `json:"apiKey"`
+	ClearKey bool   `json:"clearKey"`
+}
+
+// handleAI reads and writes the model settings. The API key is write-only.
+func (s *Server) handleAI(w http.ResponseWriter, r *http.Request) {
+	if s.requireAdmin(w, r) == nil {
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		pub, err := s.ai.PublicSettings(r.Context())
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot read settings"})
+			return
+		}
+		writeJSON(w, http.StatusOK, pub)
+
+	case http.MethodPost:
+		var body aiSettingsBody
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+			return
+		}
+		if err := s.ai.Save(r.Context(), body.Enabled, body.BaseURL, body.Model, body.APIKey, body.ClearKey); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot save settings"})
+			return
+		}
+		pub, _ := s.ai.PublicSettings(r.Context())
+		writeJSON(w, http.StatusOK, pub)
+
+	default:
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+	}
+}
+
+func (s *Server) handleAIModels(w http.ResponseWriter, r *http.Request) {
+	if s.requireAdmin(w, r) == nil {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeJSON(w, 405, map[string]string{"error": "POST required"})
+		return
+	}
+	var body aiSettingsBody
+	if err := jsonDecode(w, r, 16<<10, &body); err != nil || strings.TrimSpace(body.BaseURL) == "" {
+		writeJSON(w, 400, map[string]string{"error": "请填写接口地址"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	defer cancel()
+	cfg := s.ai.ResolveSettings(ctx, body.BaseURL, "", body.APIKey)
+	if body.ClearKey {
+		cfg.APIKey = ""
+	}
+	ids, err := s.ai.ListModels(ctx, cfg)
+	if err != nil {
+		writeJSON(w, 502, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"models": ids})
+}
+
+// handleAITest sends one real request with the values currently in the form, so
+// it works before the settings are saved.
+func (s *Server) handleAITest(w http.ResponseWriter, r *http.Request) {
+	if s.requireAdmin(w, r) == nil {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+		return
+	}
+
+	var body aiSettingsBody
+	if err := jsonDecode(w, r, 16<<10, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+
+	cfg := s.ai.ResolveSettings(ctx, body.BaseURL, body.Model, body.APIKey)
+	if body.ClearKey {
+		cfg.APIKey = ""
+	}
+	res, err := s.ai.TestWith(ctx, cfg)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": res})
+}
+
+// handleClean reports and starts the metadata cleanup job.
+func (s *Server) handleClean(w http.ResponseWriter, r *http.Request) {
+	if s.requireAdmin(w, r) == nil {
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, s.online.CleanStatus(r.Context()))
+	case http.MethodPost:
+		if s.organizer.status().Running {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "整理进行中,稍后再刮削"})
+			return
+		}
+		started := s.online.StartCleanAll()
+		status := s.online.CleanStatus(r.Context())
+		status.Running = started || status.Running
+		writeJSON(w, http.StatusOK, status)
+	default:
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+	}
+}
+
+// handleCleanSources lists and saves the ordered metadata.search plugins used
+// by metadata lookup. When the list is empty it simply skips metadata fetch.
+func (s *Server) handleCleanSources(w http.ResponseWriter, r *http.Request) {
+	if s.requireAdmin(w, r) == nil {
+		return
+	}
+	if s.online == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "online service unavailable"})
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, map[string]any{"sources": s.online.MetadataSources(r.Context())})
+	case http.MethodPost:
+		var body struct {
+			Sources []online.MetadataSource `json:"sources"`
+		}
+		if err := jsonDecode(w, r, 16<<10, &body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+			return
+		}
+		if err := s.online.SaveMetadataSources(r.Context(), body.Sources); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"sources": s.online.MetadataSources(r.Context())})
+	default:
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+	}
+}
+
+// handleCleanTracks lists downloaded tracks with their cleanup state for the
+// manual cleanup page.
+func (s *Server) handleCleanTracks(w http.ResponseWriter, r *http.Request) {
+	if s.requireAdmin(w, r) == nil {
+		return
+	}
+	if r.Method == http.MethodPost {
+		if s.organizer.status().Running {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "整理进行中,稍后再刮削"})
+			return
+		}
+		var body struct {
+			IDs []string `json:"ids"`
+		}
+		if err := jsonDecode(w, r, 256<<10, &body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+			return
+		}
+		if len(body.IDs) == 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "请选择要刮削的曲目"})
+			return
+		}
+		started := s.online.StartCleanIDs(body.IDs)
+		status := s.online.CleanStatus(r.Context())
+		status.Running = started || status.Running
+		writeJSON(w, http.StatusOK, status)
+		return
+	}
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "GET or POST required"})
+		return
+	}
+	status := strings.TrimSpace(r.URL.Query().Get("status"))
+	switch status {
+	case "", "pending", "cleaned", "locked":
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid status"})
+		return
+	}
+	list, err := s.online.CleanCandidates(r.Context(), r.URL.Query().Get("q"), status, queryInt(r, "page", 1), 30)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot list tracks"})
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// handleCleanTrack force-cleans one track and returns the model's result.
+func (s *Server) handleCleanTrack(w http.ResponseWriter, r *http.Request) {
+	if s.requireAdmin(w, r) == nil {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+		return
+	}
+	if s.organizer.status().Running {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "整理进行中,稍后再刮削"})
+		return
+	}
+	var body struct {
+		ID string `json:"id"`
+	}
+	if err := jsonDecode(w, r, 8<<10, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+		return
+	}
+	id := strings.TrimSpace(body.ID)
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing track id"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	defer cancel()
+	res, err := s.online.CleanOne(ctx, id)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": res})
+}

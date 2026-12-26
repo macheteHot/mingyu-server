@@ -1,0 +1,143 @@
+# Features and behavior
+
+This document describes Mingyu Server's current behavior. The audio source,
+lyrics and metadata integrations are provided by first-party plugins; see
+[plugin-protocol.md](plugin-protocol.md) and [plugin-development.md](plugin-development.md).
+
+## Architecture
+
+- **Backend**: a static Go binary that serves the JSON API on port `4533`.
+  The supplied Compose file runs that binary in an Alpine container and installs
+  ffmpeg at startup.
+- **Frontend**: static files built from `web/` and served by Caddy/nginx, which
+  also proxy `/api/*`, `/healthz`, `/logout` and `/.well-known/*` to the backend.
+- **First-party plugins**: independent services discovered through `/v1/manifest`,
+  with mandatory `/v1/health` checks. They provide the audio source, lyrics and
+  metadata integrations and are configured in the admin UI.
+- **Storage**: embedded SQLite (`AppDataPath/mingyu.db`, WAL mode) plus the
+  library directory. Run one server process per database and keep it on local
+  storage.
+
+## Client interfaces
+
+- `/api/v1/*` is the public JSON API for first-party clients and scripts:
+  token/API-key/session authentication, signed media URLs, library browsing,
+  search, playback events, lyrics, playlists, smart playlists, private FM and
+  stats. See [clients.md](clients.md) and [api-v1.md](api-v1.md).
+- `/api/admin/*` serves the built-in Web admin pages: library maintenance, AI
+  model settings, lyrics admin, metadata settings, source settings, plugin
+  management and user management.
+- The generated OpenAPI document is available at `/api/docs/` when enabled.
+
+## Web interface
+
+Users and admins have separate sidebars; admins enter the admin area with
+**Open Admin** and return with **Back to Player**.
+
+| View | Group | Pages |
+|---|---|---|
+| User | Discover | Home, Search, Private FM |
+| User | My Music | Liked Songs, Recently Played, Library, Playlists |
+| User | Account | Profile, Help |
+| Admin | Content | Dashboard, Library Admin, Lyrics, Metadata, Sources |
+| Admin | System | Models, Plugins, Users |
+
+## Library and playback
+
+- Incremental local scans, automatic organization, cover/lyric sidecars,
+  metadata editing and locking.
+- Direct local streaming or shared ffmpeg transcode cache, HTTP Range/ETag and
+  signed media URLs.
+- Tracks from sources are downloaded and persisted into the library on playback or
+  explicit save when the download policy and disk floor allow it.
+- Playlists, favorites, recent plays, queue state and now-playing reports are
+  stored in SQLite.
+- `/api/v1/stats` exposes read-only library counts and live now-playing cards
+  for dashboards/widgets.
+
+## Plugins
+
+### Plugin management
+
+Admin → System → Plugins lists installed plugins with URL, capability tags, URL
+patterns, health state and actions: add/edit/delete, manual health check and
+open plugin settings page.
+
+- Only the plugin base URL (`http://host:port`, optionally with a path prefix
+  such as `https://example.com/mingyu`, but without `/v1`) and optional token are
+  entered; the core appends `/v1/...` to that base URL.
+- Health is checked at the mandatory fixed endpoint `<base_url>/v1/health`.
+- Plugin settings pages are reverse-proxied under `/plugins/<id>/...` after
+  admin authentication; the core injects the plugin bearer token and does not
+  expose the core session cookie.
+- Plugins are unavailable until their health check succeeds; a broken plugin
+  never prevents the core from starting.
+
+### Sources
+
+Admin → Sources configures search behavior (`perSource`, ranking mode) and the list
+of source plugins:
+
+- Each source can be enabled/disabled, starred as default, and given a proxy.
+- Results are returned in the selected order; when the AI model is not
+  configured, model ranking automatically falls back to source order.
+- Each source can declare `url_patterns`. Pasted URLs are routed to the most
+  specific matching plugin (generic `*` patterns are lowest priority), then to
+  the configured source order. Direct audio links are handled as direct audio.
+- Source plugins that ship lyrics, thumbnails or byte-range streams are used
+  through the same plugin protocol.
+
+### Lyrics
+
+Admin → Lyrics is split into secondary tabs:
+
+- **Tracks**: browse/filter tracks, edit lyrics, upload lyric files, manual
+  match, batch play.
+- **Sources & Settings**: automatic backfill and translation switches; drag-sortable
+  lyric source priority (enabled sources first with fixed outside numbering,
+  disabled sources below and excluded from ordering); cooldown notices.
+- **Backfill Tasks**: start backfill, refill timestamps, progress counters, and match
+  history.
+- **High-precision lyrics**: high-precision lyric generation configuration and queue.
+
+Lyrics sources include `lyrics.search` plugins and, when present, the optional
+local LRCLIB SQLite dump at `AppDataPath/lrclib.sqlite3` shown as a local
+source. The core only reads the user-provided dump file; it does not bundle,
+download or redistribute it. Matching, deduplication, translation queues,
+versioning, offsets and manual edits remain in the core.
+
+### Metadata cleanup
+
+Admin → Metadata uses the configured AI model to clean track titles/artists/albums
+and write tags, then queries enabled `metadata.search` plugins in order to fill
+album, year and cover artwork.
+
+- Metadata source priority is drag-sortable; disabled sources move below and do
+  not participate in ordering.
+- If no metadata source is available/enabled, metadata enrichment is skipped
+  and model cleanup still works.
+
+### AI model
+
+Admin → Models configures two OpenAI-compatible endpoints:
+
+- **General model**: metadata cleanup, search ranking, private FM recommendations and
+  lyric translation.
+- **Audio recognition model**: high-precision lyric generation.
+
+Enable/disable switches save immediately; other fields use the save button.
+API keys are stored encrypted and never echoed back to the UI.
+
+## Configuration and deployment
+
+- `config.toml` may be empty; `config.example.toml` documents every supported
+  field as comments. Defaults: `DataFolder=/data`, `Port=4533`,
+  `Auth.Mode=builtin`; `session.key` and `token.key` are generated under
+  `AppDataPath` on first start.
+- Distribution is split: core binary, separate frontend assets and the optional
+  Compose file. Use the supplied compose file to run the binary in a backend-only
+  container and host the built `web/dist` with Caddy/nginx; no combined image is
+  published.
+- Backups: `mingyu.db` (plus WAL/SHM while stopped), `session.key`, `token.key`,
+  `config.toml` and the library directory. Daily SQLite snapshots are written to
+  `AppDataPath/backups` (`BackupKeep`, default 3).
