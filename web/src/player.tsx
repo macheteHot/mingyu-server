@@ -995,7 +995,7 @@ export function PlayerProvider({
                       disabled={savingInstrumental}
                       onClick={() => void voteInstrumentalSong(current, false)}
                     >
-                      <InstrumentalNoteIcon marked />
+                      <InstrumentalNoteIcon marked={false} />
                     </button>
                   </Tooltip>
                 ) : null}
