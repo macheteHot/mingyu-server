@@ -99,6 +99,8 @@ npm run dev   # Web：http://127.0.0.1:5173/
 
 歌词由歌词插件提供。管理员也可以自行从 <https://lrclib.net/db-dumps> 下载公开的 LRCLIB SQLite dump，解压后放到 `AppDataPath/lrclib.sqlite3`。服务端只以只读方式读取这个用户自行提供的本地文件，不内置、不镜像、不自动下载数据；存在时本地匹配优先于歌词插件，不存在时正常使用插件。使用 dump 前请遵守 LRCLIB 条款及当地版权规定。
 
+其中 `AppDataPath` 由 `DataFolder` 与 `External.DataDir` 推导：`External.DataDir` 非空时为 `DataFolder/External.DataDir`，为空时就是 `DataFolder` 本身。例如 Compose 默认挂载 `./data:/data`、`DataFolder=/data`，未设置 `External.DataDir` 时文件放在宿主机 `./data/lrclib.sqlite3`；若配置 `External.DataDir = "system"`，则放在 `./data/system/lrclib.sqlite3`。该目录必须挂载进容器，且文件需对容器进程可读（容器内以 uid `10001` 运行）；文件只在服务启动时检测，放入后需重启容器生效。
+
 ## 文档
 
 | 文档 | 内容 |

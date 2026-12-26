@@ -99,6 +99,8 @@ Secrets are optional: when `SessionSecret` / `TokenEncryptionKey` are omitted th
 
 Lyrics come from lyric plugins. An administrator can also download the public LRCLIB SQLite dump from <https://lrclib.net/db-dumps>, decompress it and place it at `AppDataPath/lrclib.sqlite3`. The server only reads this user-provided local file (read-only); it does not bundle, mirror or auto-download the data. When present, the local matcher is queried before lyric plugins; when missing, plugins handle lookups normally. Check LRCLIB's terms and local copyright rules before using the dump.
 
+`AppDataPath` is derived from `DataFolder` and `External.DataDir`: when `External.DataDir` is non-empty it is `DataFolder/External.DataDir`, otherwise it is `DataFolder` itself. For example, with the Compose default mount `./data:/data` and `DataFolder=/data`, an unset `External.DataDir` means the host file goes at `./data/lrclib.sqlite3`; with `External.DataDir = "system"` it goes at `./data/system/lrclib.sqlite3`. That directory must be mounted into the container and the file must be readable by the container process (it runs as uid `10001`). The file is checked only at startup, so restart the container after placing it.
+
 ## Documentation
 
 | Document | Contents |
