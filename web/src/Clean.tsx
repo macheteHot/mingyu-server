@@ -100,6 +100,8 @@ export default function Clean() {
   const [starting, setStarting] = useState(false)
   const [sources, setSources] = useState<MetadataSource[]>([])
   const [savingSources, setSavingSources] = useState(false)
+  const [force, setForce] = useState({ id: '', title: '', artist: '', album: '', year: 0 })
+  const [forcing, setForcing] = useState(false)
   const [dragSource, setDragSource] = useState<number | null>(null)
   const seq = useRef(0)
   const prevRunning = useRef(false)
@@ -235,6 +237,48 @@ export default function Clean() {
       setError(err instanceof ApiError ? err.message : t('无法启动刮削'))
     } finally {
       setStarting(false)
+    }
+  }
+
+  const forceClean = async () => {
+    const id = force.id.trim()
+    if (!id) {
+      setError(t('请填写歌曲 ID'))
+      return
+    }
+    setForcing(true)
+    setError('')
+    try {
+      const res = await api<{
+        ok: boolean
+        result?: { artist: string; title: string; album: string; year: number }
+        error?: string
+      }>('/api/admin/ai/clean/track', {
+        method: 'POST',
+        body: JSON.stringify({
+          id,
+          title: force.title.trim(),
+          artist: force.artist.trim(),
+          album: force.album.trim(),
+          year: force.year || 0,
+        }),
+      })
+      if (!res.ok) {
+        throw new Error(res.error || t('强制刮削失败'))
+      }
+      message.success(
+        t(
+          '已强制刮削: {0} · {1}',
+          res.result?.artist || force.artist,
+          res.result?.title || force.title,
+        ),
+      )
+      void loadList()
+      void loadStatus()
+    } catch (err) {
+      setError(err instanceof ApiError || err instanceof Error ? err.message : t('强制刮削失败'))
+    } finally {
+      setForcing(false)
     }
   }
 
@@ -467,6 +511,53 @@ export default function Clean() {
         </Space>
         <Typography.Paragraph type="secondary" style={{ margin: '12px 0 0' }}>
           {t('「全部刮削」处理所有待刮削曲目;勾选表格可以只刮削选中的曲目。刮削会改写文件标签并锁定曲目。')}
+        </Typography.Paragraph>
+      </Card>
+
+      <Card title={t('按 ID 强制刮削')} style={{ marginBottom: 16 }}>
+        <Flex gap={8} wrap align="center">
+          <Input
+            allowClear
+            value={force.id}
+            placeholder={t('歌曲 ID')}
+            onChange={(event) => setForce({ ...force, id: event.target.value })}
+            style={{ width: 240 }}
+          />
+          <Input
+            allowClear
+            value={force.title}
+            placeholder={t('歌曲名（可选）')}
+            onChange={(event) => setForce({ ...force, title: event.target.value })}
+            style={{ width: 180 }}
+          />
+          <Input
+            allowClear
+            value={force.artist}
+            placeholder={t('歌手（可选）')}
+            onChange={(event) => setForce({ ...force, artist: event.target.value })}
+            style={{ width: 150 }}
+          />
+          <Input
+            allowClear
+            value={force.album}
+            placeholder={t('专辑（可选）')}
+            onChange={(event) => setForce({ ...force, album: event.target.value })}
+            style={{ width: 150 }}
+          />
+          <InputNumber
+            min={0}
+            max={9999}
+            value={force.year || null}
+            placeholder={t('年份（可选）')}
+            onChange={(value) => setForce({ ...force, year: Number(value) || 0 })}
+            style={{ width: 110 }}
+          />
+          <Button type="primary" loading={forcing} disabled={status?.running} onClick={() => void forceClean()}>
+            {t('强制刮削')}
+          </Button>
+        </Flex>
+        <Typography.Paragraph type="secondary" style={{ margin: '10px 0 0' }}>
+          {t('填写的歌曲名、歌手、专辑、年份会作为清洗和元数据补全依据，并覆盖模型对应字段；留空的字段沿用模型结果。')}
         </Typography.Paragraph>
       </Card>
 
