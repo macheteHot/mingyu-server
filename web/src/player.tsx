@@ -378,6 +378,7 @@ export function PlayerProvider({
   username: string
 }) {
   const t = useT()
+  const { message } = App.useApp()
   const p = usePlayback(username)
   const [volumeSupported] = useState(() => {
     const probe = new Audio()
@@ -402,6 +403,31 @@ export function PlayerProvider({
       karaoke: true,
     })
   const [instrumental, setInstrumental] = useState(false)
+  const [savingInstrumental, setSavingInstrumental] = useState(false)
+  const [lyricsReload, setLyricsReload] = useState(0)
+  const currentIdRef = useRef(current?.id)
+  useEffect(() => {
+    currentIdRef.current = current?.id
+  }, [current?.id])
+  const voteInstrumental = async (next: boolean) => {
+    if (!current?.local || savingInstrumental) return
+    const songId = current.id
+    setSavingInstrumental(true)
+    try {
+      await api(`/api/v1/songs/${encodeURIComponent(songId)}/lyrics/instrumental`, {
+        method: 'PUT',
+        body: JSON.stringify({ instrumental: next }),
+      })
+      if (currentIdRef.current !== songId) return
+      setInstrumental(next)
+      setLyricsReload((n) => n + 1)
+      message.success(next ? t('已标记为纯音乐') : t('已取消纯音乐'))
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : t('纯音乐投票失败'))
+    } finally {
+      setSavingInstrumental(false)
+    }
+  }
   useEffect(() => {
     if (!current?.local) {
       setInstrumental(false)
@@ -863,19 +889,23 @@ export function PlayerProvider({
                     <Credits song={current} />
                   </div>
                 </div>
-                {instrumental ? (
-                  <span
-                    className="instrumental-mark"
-                    role="img"
-                    aria-label={t('纯音乐')}
-                    title={t('纯音乐')}
-                  >
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M9 18V5l12-2v13" />
-                      <circle cx="6" cy="18" r="3" />
-                      <circle cx="18" cy="16" r="3" />
-                    </svg>
-                  </span>
+                {current.local ? (
+                  <Tooltip title={instrumental ? t('取消纯音乐') : t('标记为纯音乐')}>
+                    <button
+                      type="button"
+                      className={instrumental ? 'instrumental-mark active' : 'instrumental-mark'}
+                      aria-label={instrumental ? t('取消纯音乐') : t('标记为纯音乐')}
+                      aria-pressed={instrumental}
+                      disabled={savingInstrumental}
+                      onClick={() => void voteInstrumental(!instrumental)}
+                    >
+                      <svg viewBox="0 0 24 24" fill={instrumental ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M9 18V5l12-2v13" />
+                        <circle cx="6" cy="18" r="3" />
+                        <circle cx="18" cy="16" r="3" />
+                      </svg>
+                    </button>
+                  </Tooltip>
                 ) : null}
                 <Like song={current} />
                 <QueueActions song={current} />
@@ -963,6 +993,7 @@ export function PlayerProvider({
                   options={lyricOptions}
                   onOptions={setLyricOptions}
                   onInstrumentalChange={setInstrumental}
+                  externalReload={lyricsReload}
                   onClose={() => expand(false)}
                 />
               </div>

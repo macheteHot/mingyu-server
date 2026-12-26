@@ -269,7 +269,23 @@
   width: 34px;
   height: 34px;
   flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #ffffff80;
   font-size: 21px;
+  cursor: pointer;
+  transition: color 0.15s ease, opacity 0.15s ease;
+}
+.stage-meta .instrumental-mark:hover:not(:disabled) {
+  color: #fffb;
+}
+.stage-meta .instrumental-mark.active {
+  color: #ef6685;
+}
+.stage-meta .instrumental-mark:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 .stage-meta .instrumental-mark svg {
   width: 1em;

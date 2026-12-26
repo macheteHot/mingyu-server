@@ -7,7 +7,6 @@ import {
   InfoCircleFilled,
   AudioOutlined,
   ReloadOutlined,
-  SoundOutlined,
   ThunderboltOutlined,
   TranslationOutlined,
 } from '@ant-design/icons'
@@ -243,6 +242,7 @@ export default function PlayerLyricsPanel({
   options,
   onOptions,
   onInstrumentalChange,
+  externalReload,
 }: {
   current: PlayerSong
   audio?: HTMLAudioElement | null
@@ -252,6 +252,7 @@ export default function PlayerLyricsPanel({
   options?: LyricOptions
   onOptions?: (value: LyricOptions) => void
   onInstrumentalChange?: (value: boolean) => void
+  externalReload?: number
 }) {
   const t = useT()
   const { message } = App.useApp()
@@ -267,8 +268,6 @@ export default function PlayerLyricsPanel({
   const [offsetMs, setOffsetMs] = useState(0)
   const [savedOffsetMs, setSavedOffsetMs] = useState(0)
   const [savingOffset, setSavingOffset] = useState(false)
-  const [instrumental, setInstrumental] = useState(false)
-  const [savingInstrumental, setSavingInstrumental] = useState(false)
   const activeRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLElement>(null)
   const [reload, setReload] = useState(0)
@@ -296,9 +295,7 @@ export default function PlayerLyricsPanel({
     const converted = convertLyrics(data)
     setLyrics(converted)
     setSavedOffsetMs(converted.offsetMs)
-    const isInstrumental = Boolean(data.instrumental)
-    setInstrumental(isInstrumental)
-    onInstrumentalChange?.(isInstrumental)
+    onInstrumentalChange?.(Boolean(data.instrumental))
     setMeta({
       origin: data.origin,
       instrumental: Boolean(data.instrumental),
@@ -322,7 +319,6 @@ export default function PlayerLyricsPanel({
     setRequesting(false)
     setOffsetMs(0)
     setSavedOffsetMs(0)
-    setInstrumental(false)
     onInstrumentalChange?.(false)
     api<V1LyricsResponse>(`/api/v1/songs/${encodeURIComponent(current.id)}/lyrics`)
       .then((data) => {
@@ -339,7 +335,7 @@ export default function PlayerLyricsPanel({
     return () => {
       cancelled = true
     }
-  }, [current?.id, reload])
+  }, [current?.id, reload, externalReload])
 
   const requestState = meta?.request?.state ?? 'none'
   const progressLabel = requestProgressLabel(requestState, meta?.progress)
@@ -564,25 +560,6 @@ export default function PlayerLyricsPanel({
     return () => observer.disconnect()
   }, [active])
 
-  const voteInstrumental = async (next: boolean) => {
-    if (!current || !current.local) return
-    setSavingInstrumental(true)
-    try {
-      const id = encodeURIComponent(current.id)
-      await api(`/api/v1/songs/${id}/lyrics/instrumental`, {
-        method: 'PUT',
-        body: JSON.stringify({ instrumental: next }),
-      })
-      message.success(next ? t('已标记为纯音乐') : t('已取消纯音乐'))
-      const data = await api<V1LyricsResponse>(`/api/v1/songs/${id}/lyrics`)
-      applyLyrics(data)
-    } catch (err) {
-      message.error(err instanceof ApiError ? err.message : t('纯音乐投票失败'))
-    } finally {
-      setSavingInstrumental(false)
-    }
-  }
-
   // saveOffset sends the user's absolute target offset as their vote. The
   // server returns the effective offset on the next lyrics load, so the local
   // preview delta is reset after a save.
@@ -712,21 +689,6 @@ export default function PlayerLyricsPanel({
           aria-label={t('关闭歌词')}
         />
       </header>
-      {current.local ? (
-        <div className="lyrics-request">
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {instrumental ? t('当前标记为纯音乐') : t('这首歌是纯音乐吗？')}
-          </Typography.Text>
-          <Button
-            size="small"
-            icon={<SoundOutlined />}
-            loading={savingInstrumental}
-            onClick={() => void voteInstrumental(!instrumental)}
-          >
-            {instrumental ? t('取消纯音乐') : t('标记为纯音乐')}
-          </Button>
-        </div>
-      ) : null}
       {meta?.translationRequest &&
       translationRequestState !== 'none' &&
       translationRequestState !== 'completed' ? (
