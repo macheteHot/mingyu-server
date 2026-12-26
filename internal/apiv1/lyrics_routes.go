@@ -15,6 +15,8 @@ import (
 )
 
 const (
+	temporaryOnlineLyricsNotice = "当前插件未返回歌词。加入收藏或播放列表后，歌曲入库时会自动匹配歌词。"
+
 	lyricsKindMain        = "main"
 	lyricsKindTranslation = "translation"
 	// Stored LRC has no language metadata. Main layers are reported as
@@ -46,7 +48,7 @@ func lyricsRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/songs/{id}/lyrics",
 			Summary:     "All lyric layers for a song",
-			Description: "Returns the source lyric layer and, when the requested language differs from the source language and a translation exists, one matching translation layer with line timing and word cue timing. The target language comes from the `lang` query parameter (BCP-47-ish, e.g. zh-Hans, en, ja) or the Accept-Language header, falling back to zh-Hans. When the requested language equals the source language only the source layer is returned with translationState=none and no translation work is queued. Missing translations return the source layer with translationState=pending and create/merge a translation queue task: standard users wait for admin approval unless their account disables lyric approval (`translationRequest.state=waiting_approval`), while admins and approval-free users queue immediately (`queued` or `waiting_model`). Approved tasks are processed by the background translation worker; ready results are returned on the next request. Main layers use lang \"und\"; translation layers use the requested normalized language. offsetMs is the caller's effective offset (their own calibration vote, else the shared consensus); line and cue timestamps stay on the base clock and clients add offsetMs. singers lists performers/groups with id, name and role (lead/other/chorus/harmony); each lyric line with attribution carries singerId and speaker labels are stripped from text and cue text. Real performer names are preserved; generic placeholder labels (Singer A, Chorus, Harmony and legacy Chinese placeholders) return an empty name. Roles are derived from line counts (most lines is lead) with explicit Chorus/Harmony labels keeping their roles; generated solo lyrics without labels fall back to the track artist as lead, while untagged scraped/manual lyrics have singers []. Also reports lyric origin (scraped/generated/manual), source language, authoritative status, version, translation origin, translationState (translated/none/pending) and the caller's high-precision request state with canRequest. layers is [] when no lyrics exist. Supports ETag and If-None-Match (304); the ETag includes lyric metadata, target language, singer attribution and request state.",
+			Description: "Returns the source lyric layer and, when the requested language differs from the source language and a translation exists, one matching translation layer with line timing and word cue timing. The target language comes from the `lang` query parameter (BCP-47-ish, e.g. zh-Hans, en, ja) or the Accept-Language header, falling back to zh-Hans. When the requested language equals the source language only the source layer is returned with translationState=none and no translation work is queued. Missing translations return the source layer with translationState=pending and create/merge a translation queue task: standard users wait for admin approval unless their account disables lyric approval (`translationRequest.state=waiting_approval`), while admins and approval-free users queue immediately (`queued` or `waiting_model`). Approved tasks are processed by the background translation worker; ready results are returned on the next request. Main layers use lang \"und\"; translation layers use the requested normalized language. offsetMs is the caller's effective offset (their own calibration vote, else the shared consensus); line and cue timestamps stay on the base clock and clients add offsetMs. singers lists performers/groups with id, name and role (lead/other/chorus/harmony); each lyric line with attribution carries singerId and speaker labels are stripped from text and cue text. Real performer names are preserved; generic placeholder labels (Singer A, Chorus, Harmony and legacy Chinese placeholders) return an empty name. Roles are derived from line counts (most lines is lead) with explicit Chorus/Harmony labels keeping their roles; generated solo lyrics without labels fall back to the track artist as lead, while untagged scraped/manual lyrics have singers []. Also reports lyric origin (scraped/generated/manual), source language, authoritative status, version, translation origin, translationState (translated/none/pending) and the caller's high-precision request state with canRequest. layers is [] when no lyrics exist. Temporary online songs return plugin source lyrics when available, otherwise a fixed plain-text notice layer, with request.canRequest=false. Supports ETag and If-None-Match (304); the ETag includes lyric metadata, target language, singer attribution and request state.",
 			Tag:         TagLyrics,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleSongLyrics,
@@ -136,6 +138,9 @@ func lyricsRoutes() []RouteSpec {
 func (s *Server) handleSongLyrics(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.requireUser(w, r)
 	if !ok {
+		return
+	}
+	if s.serveTemporaryOnlineLyrics(w, r) {
 		return
 	}
 	ctx := r.Context()
@@ -317,6 +322,66 @@ func buildLyricRequestInfo(origin string, outcome store.LyricRequestOutcome, req
 		TaskID:        outcome.TaskID,
 		IssueID:       outcome.IssueID,
 	}
+}
+
+// serveTemporaryOnlineLyrics handles GET /songs/{id}/lyrics for a virtual
+// online track that is not in the library yet. It first asks the plugin for
+// source lyrics when supported; when the plugin has none, it returns a fixed
+// plain-text lyric layer telling the user that saving the track will match
+// lyrics. Temporary tracks never expose the high-precision request action.
+func (s *Server) serveTemporaryOnlineLyrics(w http.ResponseWriter, r *http.Request) bool {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" || s.online == nil || !s.online.Enabled() {
+		return false
+	}
+	if _, ok := s.resolveTrack(r.Context(), id); ok {
+		return false
+	}
+	prefix, sourceID, ok := s.online.ParseRef(id)
+	if !ok || prefix == online.HintPrefix || strings.TrimSpace(sourceID) == "" {
+		return false
+	}
+	sourceName, found := s.online.SourceName(prefix)
+	if !found {
+		return false
+	}
+
+	content := ""
+	if text, err := s.online.SourceLyrics(r.Context(), sourceName, sourceID); err == nil {
+		content = strings.TrimSpace(text)
+	}
+	origin := ""
+	if content != "" {
+		origin = lyricOriginScraped
+	}
+	if content == "" {
+		content = temporaryOnlineLyricsNotice
+	}
+	stored := &store.Lyric{Content: content, Origin: origin}
+	layers, singers := lyricsBuildLayers(&store.Track{}, stored, content, "", "", 0)
+	resp := LyricsResponse{
+		SongID:  prefix + ":" + sourceID,
+		Layers:  layers,
+		Singers: singers,
+		Origin:  origin,
+		Request: LyricRequestInfo{
+			State:         lyricRequestStateNone,
+			CanRequest:    false,
+			RequestedByMe: false,
+		},
+	}
+	if content != temporaryOnlineLyricsNotice {
+		resp.SourceLang = lyric.DetectLanguage(content)
+	}
+	etag := lyricsETag(resp.SongID, content, "", 0, resp)
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", "private, no-cache")
+	if lyricsETagMatches(r.Header.Get("If-None-Match"), etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return true
+	}
+	writeJSON(w, http.StatusOK, resp)
+	return true
 }
 
 // rejectTemporaryLyricRequest refuses high-precision lyric requests for
