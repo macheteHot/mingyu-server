@@ -1,0 +1,29 @@
+services:
+  mingyu-server:
+    image: alpine:3.22
+    container_name: mingyu-server
+    restart: unless-stopped
+    ports:
+      # Backend API only. Serve web/dist/ with Caddy/nginx and proxy
+      # /api/*, /healthz, /logout and /.well-known/* to 127.0.0.1:4533.
+      - "127.0.0.1:4533:4533"
+    volumes:
+      - ./mingyu-server:/usr/local/bin/mingyu-server:ro
+      - ./deploy/entrypoint.sh:/usr/local/bin/mingyu-entrypoint.sh:ro
+      - ./data:/data
+      - ./config.toml:/config/config.toml:ro
+      # Optional existing music folder. Mount your confirmed host path at a
+      # subdirectory under /data and set External.DownloadDir to that relative
+      # name (replace the example paths):
+      # - /path/to/your/music:/data/music
+    environment:
+      # DataFolder defaults to /data inside the container.
+      TZ: Asia/Shanghai
+      ND_DATAFOLDER: /data
+    entrypoint: ["/bin/sh", "/usr/local/bin/mingyu-entrypoint.sh"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:4533/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s

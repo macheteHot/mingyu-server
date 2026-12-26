@@ -1,0 +1,260 @@
+package online
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/macheteHot/mingyu-server/internal/config"
+	"github.com/macheteHot/mingyu-server/internal/plugin"
+	"github.com/macheteHot/mingyu-server/internal/sourcecfg"
+	"github.com/macheteHot/mingyu-server/internal/store"
+)
+
+func fakePluginServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/manifest", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer secret" {
+			http.Error(w, `{"error":{"code":"auth_required","message":"bad token"}}`, http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(plugin.Manifest{
+			APIVersion: 1,
+			ID:         "fake",
+			Label:      "Fake",
+			Prefix:     "fk",
+			Aliases:    []string{"fake"},
+			Capabilities: []string{
+				plugin.CapSourceSearch, plugin.CapSourceMeta, plugin.CapSourceResolve,
+				plugin.CapSourceStream, plugin.CapSourceLyrics, plugin.CapSourceThumbnail,
+			},
+			SettingsURL: "/ui",
+		})
+	})
+	mux.HandleFunc("/v1/health", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"ok":true}`)
+	})
+	mux.HandleFunc("/v1/source/search", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("q") == "" {
+			http.Error(w, `{"error":{"code":"invalid_request","message":"empty q"}}`, http.StatusBadRequest)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"tracks": []plugin.Track{{
+			ID: "song1", Title: "夜曲", Artist: "周杰伦", Album: "十一月的萧邦",
+			Duration: 120, CoverURL: "", PageURL: "https://example.test/song1",
+		}}})
+	})
+	mux.HandleFunc("/v1/source/meta", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(plugin.Track{
+			ID: r.URL.Query().Get("id"), Title: "夜曲", Artist: "周杰伦", Duration: 120,
+			PageURL: "https://example.test/song1",
+		})
+	})
+	mux.HandleFunc("/v1/source/resolve", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(plugin.ResolveResult{
+			URL:       "http://" + r.Host + "/audio/" + r.URL.Query().Get("id"),
+			Headers:   map[string]string{"Referer": "https://example.test/"},
+			ExpiresAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
+		})
+	})
+	mux.HandleFunc("/audio/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Referer") != "https://example.test/" {
+			http.Error(w, "missing referer", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "audio/mpeg")
+		_, _ = io.WriteString(w, "FAKEAUDIO-"+strings.TrimPrefix(r.URL.Path, "/audio/"))
+	})
+	mux.HandleFunc("/v1/source/stream", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "audio/webm")
+		_, _ = io.WriteString(w, "STREAMED")
+	})
+	mux.HandleFunc("/v1/source/lyrics", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(plugin.LyricsResult{Content: "[00:00.00]hi", Format: "lrc", Synced: true})
+	})
+	mux.HandleFunc("/v1/source/thumbnail", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = io.WriteString(w, "PNGDATA")
+	})
+	mux.HandleFunc("/ui/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer secret" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, "<h1>plugin settings</h1>")
+	})
+	return httptest.NewServer(mux)
+}
+
+func newPluginTestService(t *testing.T, srv *httptest.Server) *Service {
+	t.Helper()
+	return newPluginTestServiceAt(t, srv.URL)
+}
+
+func newPluginTestServiceAt(t *testing.T, baseURL string) *Service {
+	t.Helper()
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	for _, name := range []string{"example", "other"} {
+		if err := st.SetSetting(context.Background(), "source."+name+".enabled", "0"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := []plugin.Config{{ID: "fake", BaseURL: baseURL, Token: "secret", Enabled: true}}
+	if err := plugin.SaveConfigs(context.Background(), st, cfg); err != nil {
+		t.Fatal(err)
+	}
+	svc := New(config.External{Enabled: true, AutoDownload: true}, dir, t.TempDir(), st, nil, nil, nil, testLogger())
+	return svc
+}
+
+func TestPluginSourceSearchResolveDownload(t *testing.T) {
+	srv := fakePluginServer(t)
+	defer srv.Close()
+	svc := newPluginTestService(t, srv)
+	ctx := context.Background()
+
+	if svc.sourceByPrefix("fk") == nil || svc.sourceByPrefix("fake") == nil {
+		t.Fatal("plugin prefix/alias not registered")
+	}
+	tracks, err := svc.SearchExplicitAs(ctx, "", "fk", "夜曲")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tracks) != 1 || tracks[0].Title != "夜曲" || tracks[0].Source != "fake" || tracks[0].Prefix != "fk" {
+		t.Fatalf("tracks = %+v", tracks)
+	}
+
+	// Resolve returns per-track headers, which the audio proxy must forward.
+	req := httptest.NewRequest(http.MethodGet, "/stream", nil)
+	rec := httptest.NewRecorder()
+	if err := svc.serveProxy(rec, req, "fk", "song1"); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "FAKEAUDIO-song1") {
+		t.Fatalf("proxy response = %d %q", rec.Code, rec.Body.String())
+	}
+
+	// Download persistence through source.resolve.
+	job := newDownloadJob()
+	dest, err := svc.download("fk", "song1", job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "FAKEAUDIO-song1" {
+		t.Fatalf("download content = %q", data)
+	}
+}
+
+func TestPluginSourceStreamFallbackAndAdmin(t *testing.T) {
+	srv := fakePluginServer(t)
+	defer srv.Close()
+	svc := newPluginTestService(t, srv)
+	ctx := context.Background()
+
+	// Direct Downloader fallback to source.stream when resolve is unavailable.
+	src := &pluginSource{
+		svc: svc,
+		def: sourcecfg.Definition{Name: "fake", Label: "Fake", Prefix: "fk", Plugin: true},
+		manifest: plugin.Manifest{
+			APIVersion: 1, ID: "fake", Label: "Fake", Prefix: "fk",
+			Capabilities: []string{plugin.CapSourceStream, plugin.CapSourceLyrics, plugin.CapSourceThumbnail},
+		},
+		cfg: plugin.Config{ID: "fake", BaseURL: srv.URL, Token: "secret", Enabled: true},
+	}
+	dir := t.TempDir()
+	if err := src.Download(ctx, "song1", dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "audio.webm")); err != nil {
+		t.Fatal("stream fallback did not produce audio.webm")
+	}
+	text, err := src.Lyrics(ctx, "song1")
+	if err != nil || text != "[00:00.00]hi" {
+		t.Fatalf("lyrics = %q err %v", text, err)
+	}
+	destBase := filepath.Join(t.TempDir(), "cover")
+	if err := src.FetchThumbnail(ctx, "song1", destBase); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(destBase + ".png"); err != nil || string(data) != "PNGDATA" {
+		t.Fatalf("thumbnail = %q err %v", data, err)
+	}
+
+	infos := svc.PluginInfos()
+	if len(infos) != 1 || infos[0].ID != "fake" || !infos[0].Healthy || infos[0].Prefix != "fk" {
+		t.Fatalf("plugin infos = %+v", infos)
+	}
+	// Reject a prefix conflict from a second plugin manifest.
+	if _, err := svc.UpsertPlugin(ctx, "", srv.URL, "secret", true); err == nil {
+		t.Fatal("expected duplicate plugin rejection")
+	}
+	if err := svc.DeletePlugin(ctx, "fake"); err != nil {
+		t.Fatal(err)
+	}
+	if svc.sourceByPrefix("fk") != nil {
+		t.Fatal("deleted plugin source still registered")
+	}
+	if len(svc.PluginInfos()) != 0 {
+		t.Fatal("deleted plugin still listed")
+	}
+}
+
+func TestPluginBaseURLPathPrefix(t *testing.T) {
+	base := fakePluginServer(t)
+	defer base.Close()
+	const prefix = "/mingyu"
+	prefixed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, prefix+"/") {
+			http.NotFound(w, r)
+			return
+		}
+		r2 := r.Clone(r.Context())
+		r2.URL.Path = strings.TrimPrefix(r.URL.Path, prefix)
+		base.Config.Handler.ServeHTTP(w, r2)
+	}))
+	defer prefixed.Close()
+
+	baseURL := prefixed.URL + prefix
+	svc := newPluginTestServiceAt(t, baseURL)
+	ctx := context.Background()
+	infos := svc.PluginInfos()
+	if len(infos) != 1 || !infos[0].Healthy || infos[0].BaseURL != baseURL {
+		t.Fatalf("prefixed plugin infos = %+v", infos)
+	}
+	tracks, err := svc.SearchExplicitAs(ctx, "", "fk", "夜曲")
+	if err != nil || len(tracks) != 1 || tracks[0].Title != "夜曲" {
+		t.Fatalf("prefixed search = %+v, %v", tracks, err)
+	}
+	client := plugin.NewClient(plugin.Config{BaseURL: baseURL, Token: "secret"}, "")
+	m, err := client.Manifest(ctx)
+	if err != nil {
+		t.Fatalf("prefixed manifest: %v", err)
+	}
+	if got := client.SettingsURL(m); got != prefixed.URL+prefix+"/ui" {
+		t.Fatalf("prefixed settings URL = %q", got)
+	}
+	if _, err := svc.UpsertPlugin(ctx, "", baseURL+"/v1", "secret", true); err == nil {
+		t.Fatal("base URL ending in /v1 was accepted")
+	}
+	if _, err := svc.UpsertPlugin(ctx, "", baseURL+"?x=1", "secret", true); err == nil {
+		t.Fatal("base URL with query was accepted")
+	}
+}

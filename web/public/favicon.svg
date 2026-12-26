@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>鸣玉 · 玉声</title>
+  <defs>
+    <radialGradient id="pine" cx="33%" cy="18%" r="97%">
+      <stop stop-color="#126354"/><stop offset=".55" stop-color="#053c38"/><stop offset="1" stop-color="#021e23"/>
+    </radialGradient>
+    <linearGradient id="jade" x1=".22" y1="0" x2=".68" y2="1">
+      <stop stop-color="#ffffed"/><stop offset=".32" stop-color="#c1ffe3"/><stop offset=".68" stop-color="#65e6bb"/><stop offset="1" stop-color="#1bb694"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2=".22" y2="1">
+      <stop stop-color="#fff"/><stop offset=".65" stop-color="#b9ffdd" stop-opacity=".18"/><stop offset="1" stop-color="#8bffce"/>
+    </linearGradient>
+    <radialGradient id="pearl" cx=".16" cy=".8" r=".28">
+      <stop stop-color="#ffffea"/><stop offset=".46" stop-color="#d5ffdc" stop-opacity=".88"/><stop offset="1" stop-color="#5ee4af" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="180%"><feGaussianBlur stdDeviation="22"/></filter>
+    <path id="wave" d="M255 571 C277 491 293 396 333 321 C361 269 400 241 451 241 C521 241 553 291 554 365 C584 310 617 286 664 286 C745 286 784 350 765 454 L735 620 C730 649 739 661 755 661 C780 661 800 629 828 581 C845 552 883 565 877 601 C858 710 803 777 717 777 C630 777 593 710 612 607 L645 435 C652 399 625 391 607 425 C577 483 552 577 524 667 C502 739 401 724 410 644 L438 388 C442 353 417 351 405 389 C377 475 370 594 344 689 C328 749 283 790 222 790 C163 790 127 748 137 694 C148 634 193 599 255 571Z"/>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#pine)"/>
+  <use xlink:href="#wave" y="26" fill="#001515" opacity=".72" filter="url(#shadow)"/>
+  <use xlink:href="#wave" y="7" fill="#139d83"/>
+  <use xlink:href="#wave" fill="url(#jade)"/>
+  <use xlink:href="#wave" fill="url(#pearl)" stroke="url(#rim)" stroke-width="4"/>
+</svg>

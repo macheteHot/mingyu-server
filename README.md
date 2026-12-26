@@ -1,0 +1,126 @@
+# Mingyu Server
+
+[English](README.md) · [简体中文](README.zh-CN.md)
+
+Mingyu Server is a self-hosted music server built around a local library, with first-party plugins for connecting its own audio sources, lyrics and metadata. It powers Mingyu clients and a built-in Web app with playback, search, playlists, lyrics, downloads and multi-user accounts.
+
+**Mingyu client / feedback:** <https://github.com/macheteHot/mingyu-client>
+
+## Features
+
+- **Local library**: incremental scans, automatic organization, cover and lyric sidecars, metadata editing, locking
+- **Playback**: direct streaming or shared ffmpeg transcode cache, HTTP Range/ETag, signed media URLs, queue and history
+- **First-party source plugins**: audio sources, lyrics and metadata are separate services configured in the admin UI
+- **Downloads**: selected tracks from sources are persisted into the library and indexed like local files
+- **Lyrics**: plugin providers plus an optional user-provided local database, matching, bilingual translation, word-level timing and high-precision generation
+- **AI helper**: OpenAI-compatible metadata cleanup, search ranking, private FM recommendations and lyric translation (configured in the admin UI)
+- **Accounts and APIs**: Passkey, TOTP, recovery codes, invite registration, client tokens and the `/api/v1` JSON API
+- **Web app**: React 19 + TypeScript + Vite + Ant Design, Chinese and English UI
+- **Storage**: SQLite (`AppDataPath/mingyu.db`) in WAL mode; no CGO
+
+## Architecture
+
+```
+                 HTTPS
+  Browser  ──►  Caddy/nginx (static SPA from web/dist/)
+                   │
+                   │ /api/*, /healthz, /logout, /.well-known/*
+                   ▼
+            mingyu-server (Go HTTP API, default port 4533)
+                   │
+                   │ HTTP plugin protocol
+                   ▼
+            mingyu-plugin services (sources / lyrics / metadata)
+```
+
+- **Backend**: one static Go binary. The supplied Compose file runs that binary in an Alpine container and installs ffmpeg at startup. It serves the JSON API only.
+- **Frontend**: static files built from `web/` and hosted by Caddy/nginx together with the API reverse proxy.
+- **Plugins**: independent services implementing the [plugin protocol](docs/plugin-protocol.md), used for the first-party audio source, lyrics and metadata integrations.
+
+## Quick start
+
+### 1. Build and run the backend
+
+```bash
+cp config.example.toml config.dev.toml
+# Optional: config.dev.toml can stay empty; set DataFolder = "./data" for local runs.
+go run . -config config.dev.toml   # API: http://127.0.0.1:4533/api/docs/
+```
+
+Or run the backend container using the supplied Compose file and a Linux binary:
+
+```bash
+cp config.example.toml config.toml
+make server-linux   # or download the linux binary from a release
+docker compose up -d
+```
+
+`docker-compose.yml` mounts `./mingyu-server`, `./data:/data` and `./config.toml:/config/config.toml`, publishes the backend on `127.0.0.1:4533`, and installs ffmpeg inside the container at startup. An empty `config.toml` works: `DataFolder=/data`, `Auth.Mode=builtin`, and `session.key` / `token.key` are generated under `/data` on first start. The frontend is not part of the container; serve `web/dist/` separately.
+
+### 2. Build and serve the frontend
+
+```bash
+cd web
+npm install
+npm run build
+# serve web/dist/ from your static host
+```
+
+For local development:
+
+```bash
+cd web
+npm run dev   # Web: http://127.0.0.1:5173/
+```
+
+Configure your reverse proxy to serve `web/dist/` and proxy `/api/*`, `/healthz`, `/logout` and `/.well-known/*` to `127.0.0.1:4533`. See the [human deployment guide](docs/deployment-human.md) for a complete Caddy example.
+
+### 3. Install source plugins
+
+Audio sources, lyrics and metadata are integrated through the first-party plugin services. Deploy the plugin services and add them in **Admin → System → Plugins** with:
+
+- base URL (`http://host:port`, or with a path prefix such as `https://example.com/mingyu`; do not include `/v1`)
+- optional bearer token
+
+Every plugin must expose `GET /v1/manifest` and `GET /v1/health` (mandatory). Plugin base URLs and capability rules are defined in [docs/plugin-protocol.md](docs/plugin-protocol.md); see the plugin development guides below for implementation details.
+
+## Configuration
+
+`config.example.toml` is a fully commented reference of supported fields. An empty `config.toml` is valid and uses the defaults; uncomment only fields you need:
+
+- server address/port and `DataFolder` (`/data` by default for containers)
+- optional `Auth.RPID` / `Auth.Origins` for Passkey login
+- library layout (`External.DownloadDir`, `External.DataDir`), download concurrency and disk floor
+- API switches and media URL/cache TTLs
+
+Secrets are optional: when `SessionSecret` / `TokenEncryptionKey` are omitted they are generated once into `AppDataPath/session.key` and `AppDataPath/token.key`.
+
+## Optional: local LRCLIB dump database
+
+Lyrics come from lyric plugins. An administrator can also download the public LRCLIB SQLite dump from <https://lrclib.net/db-dumps>, decompress it and place it at `AppDataPath/lrclib.sqlite3`. The server only reads this user-provided local file (read-only); it does not bundle, mirror or auto-download the data. When present, the local matcher is queried before lyric plugins; when missing, plugins handle lookups normally. Check LRCLIB's terms and local copyright rules before using the dump.
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [docs/plugin-protocol.md](docs/plugin-protocol.md) | Plugin protocol v1 (API contract) |
+| [docs/plugin-development.md](docs/plugin-development.md) | Plugin development guide |
+| [docs/deployment-human.md](docs/deployment-human.md) | Human deployment guide |
+| [docs/deployment-agent.md](docs/deployment-agent.md) | Agent deployment runbook |
+| [docs/features.md](docs/features.md) | Features and user-facing behavior |
+| [docs/clients.md](docs/clients.md) | Client and media API notes |
+| [docs/api-v1.md](docs/api-v1.md) | `/api/v1` API contract |
+| [docs/openapi.yaml](docs/openapi.yaml) | OpenAPI 3.1 specification |
+
+## Content and sources
+
+The core provides library management, playback, accounts and the plugin
+integration layer. Audio sources, media content, lyrics and metadata are
+provided by separately deployed plugins. Operators and users are responsible for
+ensuring that any configured plugin, source, downloaded media, lyrics or
+metadata complies with applicable copyright laws, licenses and the terms of the
+service they use.
+
+## License
+
+Released under the [MIT License](LICENSE). Third-party components keep their own licenses.

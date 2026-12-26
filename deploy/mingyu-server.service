@@ -1,0 +1,26 @@
+[Unit]
+Description=Mingyu Server
+Documentation=https://github.com/macheteHot/mingyu-server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mingyu
+Group=mingyu
+WorkingDirectory=/var/lib/mingyu
+ExecStart=/usr/local/bin/mingyu-server -config /etc/mingyu/config.toml
+Restart=on-failure
+RestartSec=5s
+
+# Hardening. The only writable path is the data folder; the config is read-only.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/mingyu
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

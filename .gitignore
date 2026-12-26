@@ -1,0 +1,42 @@
+# build output
+/mingyu-server
+
+# runtime data
+/data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+/session.key
+
+# local config with secrets
+config.toml
+config.dev.toml
+
+# local NAS deployment notes
+/DEPLOY.md
+
+# frontend
+node_modules/
+/web/node_modules/
+/web/dist/
+
+# throwaway diagnostic server, not part of the product
+/probe/
+
+
+# logs
+/server.out
+*.out
+
+# macOS
+.DS_Store
+
+# local agent instructions
+/AGENTS.md
+/CLAUDE.md
+/GEMINI.md
+/.github/copilot-instructions.md
+/.cursor/

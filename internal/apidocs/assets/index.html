@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>API Documentation</title>
+  <script>
+    try {
+      var t = localStorage.getItem('apidocs-theme');
+      if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    } catch (e) {}
+  </script>
+  <link rel="stylesheet" href="./assets/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="topbar">
+    <button id="nav-toggle" class="icon-btn nav-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false" aria-controls="sidebar">
+      <span aria-hidden="true">☰</span>
+    </button>
+    <a class="brand" href="#/overview" aria-label="API documentation overview">
+      <span class="brand-mark" aria-hidden="true">M</span>
+      <span class="brand-text">
+        <span id="spec-title" class="brand-title">API Documentation</span>
+        <span id="spec-version" class="version-chip" hidden></span>
+      </span>
+    </a>
+    <div class="topbar-actions">
+      <a id="link-json" class="top-link" href="./openapi.json" target="_blank" rel="noopener">openapi.json</a>
+      <a id="link-yaml" class="top-link" href="./openapi.yaml" target="_blank" rel="noopener" hidden>openapi.yaml</a>
+      <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle color theme" title="Toggle color theme">
+        <span id="theme-icon" aria-hidden="true">◐</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <div id="nav-backdrop" class="nav-backdrop" hidden></div>
+    <aside id="sidebar" class="sidebar" aria-label="API navigation">
+      <div class="search-wrap">
+        <input id="search" class="search-input" type="search" placeholder="Filter endpoints…" autocomplete="off" spellcheck="false" aria-label="Filter endpoints">
+        <kbd class="search-kbd" aria-hidden="true">/</kbd>
+      </div>
+      <nav id="nav-groups" class="nav-groups" aria-label="Endpoints"></nav>
+      <div class="sidebar-footer">
+        <a href="#/overview" class="sidebar-footer-link">Overview &amp; authentication</a>
+      </div>
+    </aside>
+    <main id="main" class="content" tabindex="-1">
+      <div class="loading-card">
+        <div class="spinner" aria-hidden="true"></div>
+        <p>Loading API specification…</p>
+      </div>
+    </main>
+  </div>
+  <script src="./assets/app.js" defer></script>
+</body>
+</html>

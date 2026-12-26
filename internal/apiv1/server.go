@@ -1,0 +1,187 @@
+package apiv1
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"path/filepath"
+	"strings"
+
+	"github.com/macheteHot/mingyu-server/internal/auth"
+	"github.com/macheteHot/mingyu-server/internal/authn"
+	"github.com/macheteHot/mingyu-server/internal/config"
+	"github.com/macheteHot/mingyu-server/internal/libraryfs"
+	"github.com/macheteHot/mingyu-server/internal/lyric"
+	"github.com/macheteHot/mingyu-server/internal/online"
+	"github.com/macheteHot/mingyu-server/internal/scanner"
+	"github.com/macheteHot/mingyu-server/internal/store"
+	"github.com/macheteHot/mingyu-server/internal/transcode"
+)
+
+const (
+	ServerName    = "Mingyu Server"
+	ServerVersion = "0.1.1"
+	APIVersion    = "v1"
+)
+
+// Server is the self-contained /api/v1 implementation.
+type Server struct {
+	cfg         config.Config
+	store       *store.Store
+	auth        *auth.Service
+	authn       *authn.Service
+	log         *slog.Logger
+	scanner     *scanner.Scanner
+	online      *online.Service
+	lyrics      *lyric.Service
+	transcoder  *transcode.Service
+	libraryRoot string
+	coversDir   string
+	avatarsDir  string
+	events      PlaybackEventStore
+	mediaSecret []byte
+	stats       statsCache
+	home        homeSnapshotCache
+
+	handoffLimiter appHandoffLimiter
+}
+
+func NewServer(st *store.Store, a *auth.Service, log *slog.Logger, sc *scanner.Scanner, on *online.Service, lyr *lyric.Service, tr *transcode.Service, libraryRoot, coversDir string, events PlaybackEventStore, cfg config.Config) *Server {
+	if log == nil {
+		log = slog.Default()
+	}
+	if events == nil && st != nil {
+		events = st
+	} else if events == nil {
+		events = NewMemoryEventStore()
+	}
+	secret := []byte("insecure-apiv1-test-media-secret")
+	if a != nil {
+		if key := a.MediaSigningKey(); len(key) > 0 {
+			secret = key
+		}
+	}
+	authnSvc, err := authn.New(st, cfg, log)
+	if err != nil {
+		log.Warn("initializing built-in auth", "err", err)
+		authnSvc = nil
+	}
+	s := &Server{
+		cfg:         cfg,
+		store:       st,
+		auth:        a,
+		authn:       authnSvc,
+		log:         log,
+		scanner:     sc,
+		online:      on,
+		lyrics:      lyr,
+		transcoder:  tr,
+		libraryRoot: libraryRoot,
+		coversDir:   coversDir,
+		avatarsDir:  libraryfs.AvatarsDir(filepath.Dir(coversDir)),
+		events:      events,
+		mediaSecret: secret,
+	}
+	return s
+}
+
+// Handler returns the /api/v1 HTTP handler with all routes from the shared
+// route metadata registry registered on a Go 1.22 ServeMux.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	for _, spec := range s.routes() {
+		if spec.Handler == nil {
+			continue
+		}
+		spec := spec
+		mux.HandleFunc(routeMuxPattern(spec), func(w http.ResponseWriter, r *http.Request) {
+			spec.Handler(s, w, r)
+		})
+	}
+	mux.HandleFunc("/", s.handleNotFound)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mux.ServeHTTP(withErrorLanguage(w, r), r)
+	})
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.Handler().ServeHTTP(w, r)
+}
+
+func (s *Server) handleNotFound(w http.ResponseWriter, r *http.Request) {
+	writeError(w, http.StatusNotFound, CodeNotFound, "Endpoint not found", nil)
+}
+
+func (s *Server) handleServerInfo(w http.ResponseWriter, r *http.Request) {
+	base := strings.TrimRight(strings.TrimSpace(s.cfg.BaseURL), "/")
+	loginURL := "/"
+	if base != "" {
+		loginURL = base + "/"
+	}
+	onlineEnabled := s.online != nil && s.online.Enabled()
+	aiEnabled := s.online != nil && s.online.AIEnabled(r.Context())
+	highPrecisionEnabled := s.store != nil && s.store.HighPrecisionConfigured(r.Context())
+	mode := s.cfg.EffectiveAuthMode()
+	builtin := mode == "builtin" && s.authn != nil && s.authn.Enabled()
+	methods := []string{"bearer", "apiKey", "webSession"}
+	if builtin {
+		methods = []string{"passkey", "totp", "recovery", "webSession", "bearer", "apiKey"}
+		loginURL = base + "/"
+	}
+	demo := mode == "demo"
+	if demo {
+		methods = []string{"password", "webSession", "bearer", "apiKey"}
+		loginURL = base + "/"
+	}
+	info := ServerInfo{
+		Name:    ServerName,
+		Version: ServerVersion,
+		API:     APIInfo{Version: APIVersion},
+		Capabilities: Capabilities{
+			Online:              onlineEnabled,
+			AI:                  aiEnabled,
+			AudioRecognition:    highPrecisionEnabled,
+			HighPrecisionLyrics: highPrecisionEnabled,
+			Transcoding:         s.transcoder != nil,
+			ShareResolve:        true,
+			SignedMediaURLs:     true,
+		},
+		Auth: AuthInfo{
+			Methods:             methods,
+			Mode:                mode,
+			Builtin:             builtin,
+			RegistrationEnabled: builtin,
+			InviteRequired:      builtin,
+			PasskeyEnabled:      builtin && s.authn.WebAuthnEnabled(),
+			TOTPEnabled:         builtin,
+			RecoveryEnabled:     builtin,
+			AppHandoff:          true,
+			DevMode:             s.cfg.DevMode || mode == "dev",
+			DemoMode:            demo,
+			LoginURL:            loginURL,
+		},
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+// resolveTrack resolves a local track id, or a virtual online id (prefix:id)
+// to its downloaded library row when the origin is already indexed.
+func (s *Server) resolveTrack(ctx context.Context, id string) (*store.Track, bool) {
+	id = strings.TrimSpace(id)
+	if id == "" || s.store == nil {
+		return nil, false
+	}
+	if t, err := s.store.Track(ctx, id); err == nil {
+		return t, true
+	}
+	if s.online != nil && s.online.Enabled() {
+		if prefix, sourceID, ok := s.online.ParseRef(id); ok {
+			if name, found := s.online.SourceName(prefix); found {
+				if t, err := s.store.TrackByOrigin(ctx, name, sourceID); err == nil {
+					return t, true
+				}
+			}
+		}
+	}
+	return nil, false
+}

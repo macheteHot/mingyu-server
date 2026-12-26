@@ -1,0 +1,70 @@
+name: Release core binary and web assets
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        goarch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build core binary
+        env:
+          GOOS: linux
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+        run: |
+          go build -trimpath -ldflags="-s -w" -o "mingyu-server-linux-${{ matrix.goarch }}" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mingyu-server-linux-${{ matrix.goarch }}
+          path: mingyu-server-linux-${{ matrix.goarch }}
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build frontend assets
+        working-directory: web
+        run: npm ci && npm run build
+      - name: Archive frontend assets
+        run: tar -czf mingyu-web.tar.gz -C web/dist .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mingyu-web
+          path: mingyu-web.tar.gz
+
+  publish:
+    needs: [backend, web]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Copy license and Compose file
+        run: |
+          cp LICENSE assets/LICENSE
+          cp docker-compose.yml assets/docker-compose.yml
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" assets/* --generate-notes

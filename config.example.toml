@@ -1,0 +1,97 @@
+# Mingyu Server configuration reference.
+#
+# Every key is optional. A completely empty config.toml is valid and uses the
+# defaults shown below. Uncomment only what you need to change.
+#
+# Compose/container: mount a persistent directory at /data (the default DataFolder).
+# Secrets (session.key, token.key) and mingyu.db are created under /data
+# automatically on first start; back up /data to keep sessions/tokens.
+
+# ---------------------------------------------------------------------------
+# Basic server
+# ---------------------------------------------------------------------------
+
+# Backend listen address and port. The container exposes 4533 directly;
+# the Web SPA is hosted separately by your reverse proxy/static host and its
+# /api/*, /healthz, /logout, /.well-known/* paths are proxied here.
+# Address = "0.0.0.0"
+# Port = 4533
+
+# Data root. Defaults to /data for container deployments; mount it externally.
+# Override for local/non-Docker runs: DataFolder = "./data"
+# DataFolder = "/data"
+
+# Daily 02:00 local SQLite snapshots in AppDataPath/backups. 0 disables.
+# BackupKeep = 3
+
+# Optional canonical public URL (used for links and secure cookies behind a
+# reverse proxy). Usually empty: URLs are derived from the incoming request.
+# BaseURL = ""
+
+# Optional secrets. When empty, they are generated once and stored under
+# AppDataPath/session.key and AppDataPath/token.key.
+# SessionSecret = ""
+# TokenEncryptionKey = ""
+
+# Legacy development switch; prefer [Auth] Mode = "dev".
+# DevMode = false
+
+# ---------------------------------------------------------------------------
+# Authentication
+# ---------------------------------------------------------------------------
+
+# [Auth]
+# Default mode is "builtin" (Passkey/TOTP/recovery codes).
+# Other modes: "dev" (username-only local development), "demo" (fixed demo
+# login; plugins and API docs are disabled).
+# Mode = "builtin"
+
+# WebAuthn Relying Party ID (domain only, no scheme/port). Required only for
+# Passkey login; TOTP and recovery codes work without it.
+# RPID = ""
+# RPName = "Mingyu"
+# Allowed WebAuthn origins (full scheme://host[:port]).
+# Origins = []
+
+# Apple App IDs ("TeamID.BundleID") for native Passkey association.
+# AppleAppIDs = []
+
+# Sliding Web session lifetime in hours (1..8760, default 720 = 30 days).
+# SessionTTLHours = 720
+
+# ---------------------------------------------------------------------------
+# Library and plugins
+# ---------------------------------------------------------------------------
+
+# [External]
+# Master switch for plugin sources/lyrics/metadata.
+# Enabled = true
+# Persist source tracks to the library on first play / search selection.
+# AutoDownload = true
+# Library folder relative to DataFolder.
+# DownloadDir = "Online"
+# App data subdirectory relative to DataFolder (empty = DataFolder itself).
+# DataDir = ""
+# Maximum simultaneous plugin downloads.
+# MaxConcurrent = 5
+# Stop persisting downloads below this free space (accepts 2GB, 500MB, 0).
+# MinFreeSpace = "2GB"
+
+# Sources, lyrics and metadata come from plugins configured in the
+# admin UI (管理后台 → 系统 → 插件).
+# Optional local lyrics cache: place a user-downloaded LRCLIB SQLite dump at
+# AppDataPath/lrclib.sqlite3; it is read-only and never bundled/downloaded.
+
+# ---------------------------------------------------------------------------
+# HTTP API
+# ---------------------------------------------------------------------------
+
+# [API]
+# Self-developed /api/v1 JSON client API.
+# Enabled = true
+# Static OpenAPI documentation viewer at /api/docs/ (always off in demo mode).
+# DocsEnabled = true
+# Default signed media URL lifetime in seconds (60..86400).
+# SignedMediaTTLSeconds = 3600
+# In-memory cache lifetime for the per-user /api/v1/home snapshot (seconds).
+# HomeCacheTTLSeconds = 30
