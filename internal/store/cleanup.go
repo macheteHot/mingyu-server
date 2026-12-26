@@ -5,10 +5,25 @@ import (
 	"strings"
 )
 
+// CleanupFilter narrows the downloaded-track list shown on the manual cleanup
+// page. Query is a free-text search across title, ids, source, path, genre and
+// artist/album names; the other fields are explicit filters.
+type CleanupFilter struct {
+	Query       string
+	Title       string
+	Artist      string
+	Album       string
+	AlbumArtist string
+	Sources     []string
+	Genre       string
+	Year        int
+	Status      string
+}
+
 // CleanupTracks lists downloaded tracks for the manual cleanup page. status is
 // one of "", "pending", "cleaned" or "locked"; cachePrefix matches the keys
 // written by the cleaner.
-func (s *Store) CleanupTracks(ctx context.Context, cachePrefix, query, status string, limit, offset int) ([]Track, int, error) {
+func (s *Store) CleanupTracks(ctx context.Context, cachePrefix string, filter CleanupFilter, limit, offset int) ([]Track, int, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 30
 	}
@@ -18,14 +33,61 @@ func (s *Store) CleanupTracks(ctx context.Context, cachePrefix, query, status st
 
 	conds := []string{"t.origin_type <> ''", "t.file_path <> ''", "t.missing = 0"}
 	args := []any{}
-	if q := strings.TrimSpace(query); q != "" {
-		like := "%" + q + "%"
-		conds = append(conds, `(t.title like ? or t.alias like ?
-			or ar.name like ? or ar.alias like ?
-			or al.name like ? or al.alias like ?)`)
-		args = append(args, like, like, like, like, like, like)
+	likeArg := func(v string) string { return "%" + strings.TrimSpace(v) + "%" }
+	if q := strings.TrimSpace(filter.Query); q != "" {
+		like := likeArg(q)
+		conds = append(conds, `(t.title like ? or t.alias like ? or t.id like ?
+			or t.origin_type like ? or t.origin_id like ? or t.file_path like ?
+			or t.genre like ? or cast(t.year as text) like ?
+			or coalesce(ar.name,'') like ? or coalesce(ar.alias,'') like ?
+			or coalesce(al.name,'') like ? or coalesce(al.alias,'') like ?
+			or coalesce(album_credit.name,'') like ? or coalesce(album_credit.alias,'') like ?)`)
+		for i := 0; i < 14; i++ {
+			args = append(args, like)
+		}
 	}
-	switch status {
+	if v := strings.TrimSpace(filter.Title); v != "" {
+		conds = append(conds, "(t.title like ? or t.alias like ?)")
+		like := likeArg(v)
+		args = append(args, like, like)
+	}
+	if v := strings.TrimSpace(filter.Artist); v != "" {
+		conds = append(conds, "(coalesce(ar.name,'') like ? or coalesce(ar.alias,'') like ?)")
+		like := likeArg(v)
+		args = append(args, like, like)
+	}
+	if v := strings.TrimSpace(filter.Album); v != "" {
+		conds = append(conds, "(coalesce(al.name,'') like ? or coalesce(al.alias,'') like ?)")
+		like := likeArg(v)
+		args = append(args, like, like)
+	}
+	if v := strings.TrimSpace(filter.AlbumArtist); v != "" {
+		conds = append(conds, "(coalesce(album_credit.name,'') like ? or coalesce(album_credit.alias,'') like ?)")
+		like := likeArg(v)
+		args = append(args, like, like)
+	}
+	var sources []string
+	for _, src := range filter.Sources {
+		if src = strings.TrimSpace(src); src != "" {
+			sources = append(sources, src)
+		}
+	}
+	if len(sources) > 0 {
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(sources)), ",")
+		conds = append(conds, "t.origin_type in ("+placeholders+")")
+		for _, src := range sources {
+			args = append(args, src)
+		}
+	}
+	if v := strings.TrimSpace(filter.Genre); v != "" {
+		conds = append(conds, "coalesce(t.genre,'') like ?")
+		args = append(args, likeArg(v))
+	}
+	if filter.Year > 0 {
+		conds = append(conds, "t.year = ?")
+		args = append(args, filter.Year)
+	}
+	switch filter.Status {
 	case "pending":
 		conds = append(conds,
 			"t.locked = 0",
@@ -42,10 +104,7 @@ func (s *Store) CleanupTracks(ctx context.Context, cachePrefix, query, status st
 
 	var total int
 	if err := s.db.QueryRowContext(ctx,
-		`select count(*) from track t
-		 left join artist ar on ar.id = t.artist_id
-		 left join album al on al.id = t.album_id
-		 where `+where, args...).Scan(&total); err != nil {
+		`select count(*)`+trackJoins+` where `+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 

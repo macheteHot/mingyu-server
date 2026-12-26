@@ -202,7 +202,33 @@ func (s *Server) handleCleanTracks(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid status"})
 		return
 	}
-	list, err := s.online.CleanCandidates(r.Context(), r.URL.Query().Get("q"), status, queryInt(r, "page", 1), 30)
+	values := r.URL.Query()
+	var sources []string
+	seenSource := map[string]bool{}
+	for _, raw := range values["source"] {
+		for _, part := range strings.Split(raw, ",") {
+			part = strings.TrimSpace(part)
+			if part != "" && !seenSource[part] {
+				seenSource[part] = true
+				sources = append(sources, part)
+			}
+		}
+	}
+	year := queryInt(r, "year", 0)
+	if year < 0 || year > 9999 {
+		year = 0
+	}
+	list, err := s.online.CleanCandidates(r.Context(), online.CleanQuery{
+		Query:       values.Get("q"),
+		Title:       values.Get("title"),
+		Artist:      values.Get("artist"),
+		Album:       values.Get("album"),
+		AlbumArtist: values.Get("albumArtist"),
+		Sources:     sources,
+		Genre:       values.Get("genre"),
+		Year:        year,
+		Status:      status,
+	}, queryInt(r, "page", 1), 30)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot list tracks"})
 		return

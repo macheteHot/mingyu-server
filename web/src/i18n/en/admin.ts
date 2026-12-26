@@ -123,6 +123,14 @@ export const en: Record<string, string> = {
   '刮削所选': 'Clean selected',
   '「全部刮削」处理所有待刮削曲目;勾选表格可以只刮削选中的曲目。刮削会改写文件标签并锁定曲目。':
     '"Clean all" processes every pending track; select rows in the table to clean only those. Cleaning rewrites file tags and locks the tracks.',
+  '搜索歌名、艺人、专辑、来源、ID、流派、路径…':
+    'Search title, artist, album, source, ID, genre, path…',
+  '高级筛选': 'Advanced filters',
+  '清空筛选': 'Clear filters',
+  '专辑艺人': 'Album artist',
+  '流派': 'Genre',
+  '支持关键词综合搜索，以及按来源、状态、歌名、艺人、专辑、专辑艺人、流派、年份筛选；可对单条记录执行强制刮削并补充歌曲信息。':
+    'Free-text search plus filters for source, status, title, artist, album, album artist, genre and year; force-clean one record with optional metadata hints.',
   '搜索歌名、艺人、专辑': 'Search title, artist, album',
   '「待刮削」是模型还没处理过的曲目;手动编辑保存后会锁定,并从待刮削里消失。':
     '"Pending" lists tracks the model has not processed yet; manually editing and saving locks a track and removes it from pending.',

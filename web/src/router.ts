@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useCallback, useSyncExternalStore } from 'react'
 import type { Section } from './Layout'
 
 export const sectionPaths: Record<Section, string> = {
@@ -80,9 +80,12 @@ export function useQueryParam(name: string, fallback: string) {
   const location = useLocation()
   const params = new URLSearchParams(location.split('?')[1] ?? '')
   const value = params.get(name) ?? fallback
-  const setValue = (next: string) => {
-    setQueryParams({ [name]: next === fallback ? null : next })
-  }
+  const setValue = useCallback(
+    (next: string) => {
+      setQueryParams({ [name]: next === fallback ? null : next })
+    },
+    [name, fallback],
+  )
   return [value, setValue] as const
 }
 
@@ -91,8 +94,11 @@ export function useQueryNumber(name: string, fallback: number) {
   const params = new URLSearchParams(location.split('?')[1] ?? '')
   const parsed = Number(params.get(name))
   const value = Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
-  const setValue = (next: number) => {
-    setQueryParams({ [name]: next === fallback ? null : next })
-  }
+  const setValue = useCallback(
+    (next: number) => {
+      setQueryParams({ [name]: next === fallback ? null : next })
+    },
+    [name, fallback],
+  )
   return [value, setValue] as const
 }

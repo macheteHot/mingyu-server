@@ -137,6 +137,9 @@ album, year and cover artwork.
   `POST /api/admin/ai/clean/track` with the preview `token` and `selection`
   (`-1` for the model result only, `>=0` to choose a candidate), writing tags
   synchronously and bypassing the lock.
+- Manual management supports free-text search (title, artist, album, source, ID,
+  genre, path, year and more) plus filters for source, status, title, artist,
+  album, album artist, genre and year.
 - When metadata sources return multiple matches, the admin page selects none by
   default and requires a manual choice before confirmation.
 - `metadata.search` results cover `id`, title/artist/album/album artist, year,

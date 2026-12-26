@@ -11,6 +11,7 @@ import (
 
 	"github.com/macheteHot/mingyu-server/internal/ai"
 	"github.com/macheteHot/mingyu-server/internal/plugin"
+	"github.com/macheteHot/mingyu-server/internal/store"
 )
 
 // CleanCandidate is one row of the manual cleanup page.
@@ -36,15 +37,33 @@ type CleanList struct {
 	PerPage int              `json:"perPage"`
 }
 
+// CleanQuery is the search/filter form of the cleanup page. Query is free text;
+// the remaining fields are explicit field filters.
+type CleanQuery struct {
+	Query       string
+	Title       string
+	Artist      string
+	Album       string
+	AlbumArtist string
+	Sources     []string
+	Genre       string
+	Year        int
+	Status      string
+}
+
 // CleanCandidates lists downloaded tracks with their cleanup state.
-func (s *Service) CleanCandidates(ctx context.Context, query, status string, page, perPage int) (CleanList, error) {
+func (s *Service) CleanCandidates(ctx context.Context, q CleanQuery, page, perPage int) (CleanList, error) {
 	if page < 1 {
 		page = 1
 	}
 	if perPage <= 0 || perPage > 100 {
 		perPage = 30
 	}
-	tracks, total, err := s.store.CleanupTracks(ctx, cachePrefix, query, status, perPage, (page-1)*perPage)
+	tracks, total, err := s.store.CleanupTracks(ctx, cachePrefix, store.CleanupFilter{
+		Query: q.Query, Title: q.Title, Artist: q.Artist, Album: q.Album,
+		AlbumArtist: q.AlbumArtist, Sources: q.Sources, Genre: q.Genre,
+		Year: q.Year, Status: q.Status,
+	}, perPage, (page-1)*perPage)
 	if err != nil {
 		return CleanList{}, err
 	}

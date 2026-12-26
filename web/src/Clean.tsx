@@ -11,6 +11,7 @@ import {
   InputNumber,
   Modal,
   Popconfirm,
+  Select,
   Space,
   Switch,
   Table,
@@ -22,12 +23,14 @@ import {
   CheckCircleFilled,
   DeleteOutlined,
   EditOutlined,
+  FilterOutlined,
   HolderOutlined,
   PauseCircleOutlined,
   PictureOutlined,
   PlayCircleOutlined,
   ReloadOutlined,
   RobotOutlined,
+  SearchOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons'
 import { ApiError, api } from './api'
@@ -124,8 +127,74 @@ type ForcePreview = {
 
 type CleanView = 'pending' | 'manual' | 'sources'
 
+type AudioSourceOption = {
+  name: string
+  label: string
+  prefix: string
+}
+
+type CleanFilters = {
+  title: string
+  artist: string
+  album: string
+  albumArtist: string
+  genre: string
+  year: number
+  sources: string[]
+  status: string
+}
+
 const emptyForm: EditForm = { title: '', artist: '', album: '', year: 0 }
 const emptyForce: ForceForm = { title: '', artist: '', album: '', year: 0 }
+const emptyFilters: CleanFilters = {
+  title: '',
+  artist: '',
+  album: '',
+  albumArtist: '',
+  genre: '',
+  year: 0,
+  sources: [],
+  status: '',
+}
+
+function normalizeFilters(filters: CleanFilters): CleanFilters {
+  return {
+    title: filters.title.trim(),
+    artist: filters.artist.trim(),
+    album: filters.album.trim(),
+    albumArtist: filters.albumArtist.trim(),
+    genre: filters.genre.trim(),
+    year: filters.year || 0,
+    sources: filters.sources,
+    status: filters.status,
+  }
+}
+
+function sameFilters(a: CleanFilters, b: CleanFilters) {
+  return (
+    a.title === b.title &&
+    a.artist === b.artist &&
+    a.album === b.album &&
+    a.albumArtist === b.albumArtist &&
+    a.genre === b.genre &&
+    a.year === b.year &&
+    a.status === b.status &&
+    a.sources.join('\u0000') === b.sources.join('\u0000')
+  )
+}
+
+function hasAnyFilter(filters: CleanFilters) {
+  return Boolean(
+    filters.title ||
+      filters.artist ||
+      filters.album ||
+      filters.albumArtist ||
+      filters.genre ||
+      filters.year ||
+      filters.status ||
+      filters.sources.length,
+  )
+}
 
 function enabledFirst<T extends { enabled: boolean }>(list: T[]): T[] {
   return [...list.filter((item) => item.enabled), ...list.filter((item) => !item.enabled)]
@@ -209,6 +278,10 @@ export default function Clean() {
   const [page, setPage] = useQueryNumber('page', 1)
   const [query, setQuery] = useState('')
   const [debounced, setDebounced] = useState('')
+  const [filters, setFilters] = useState<CleanFilters>(emptyFilters)
+  const [debouncedFilters, setDebouncedFilters] = useState<CleanFilters>(emptyFilters)
+  const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [audioSources, setAudioSources] = useState<AudioSourceOption[]>([])
   const [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState<CleanCandidate | null>(null)
   const [form, setForm] = useState<EditForm>(emptyForm)
@@ -237,7 +310,18 @@ export default function Clean() {
     if (view === 'sources') return
     const id = ++seq.current
     const params = new URLSearchParams({ page: String(page) })
-    if (view === 'pending') params.set('status', 'pending')
+    if (view === 'pending') {
+      params.set('status', 'pending')
+    } else if (view === 'manual') {
+      if (debouncedFilters.status) params.set('status', debouncedFilters.status)
+      if (debouncedFilters.title) params.set('title', debouncedFilters.title)
+      if (debouncedFilters.artist) params.set('artist', debouncedFilters.artist)
+      if (debouncedFilters.album) params.set('album', debouncedFilters.album)
+      if (debouncedFilters.albumArtist) params.set('albumArtist', debouncedFilters.albumArtist)
+      if (debouncedFilters.genre) params.set('genre', debouncedFilters.genre)
+      if (debouncedFilters.year) params.set('year', String(debouncedFilters.year))
+      debouncedFilters.sources.forEach((source) => params.append('source', source))
+    }
     if (debounced) params.set('q', debounced)
     setBusy(true)
     try {
@@ -256,7 +340,7 @@ export default function Clean() {
     } finally {
       if (id === seq.current) setBusy(false)
     }
-  }, [view, page, debounced, t, setPage])
+  }, [view, page, debounced, debouncedFilters, t, setPage])
 
   useEffect(() => {
     void loadList()
@@ -286,6 +370,14 @@ export default function Clean() {
   useEffect(() => {
     void loadSources()
   }, [loadSources])
+
+  useEffect(() => {
+    void api<{ sources: AudioSourceOption[] }>('/api/admin/sources')
+      .then((res) => setAudioSources(res.sources || []))
+      .catch(() => {
+        // source filter options are optional
+      })
+  }, [])
 
   const saveSources = async (next: MetadataSource[]) => {
     setSavingSources(true)
@@ -335,6 +427,9 @@ export default function Clean() {
     setSelected(new Set())
     setQuery('')
     setDebounced('')
+    setFilters(emptyFilters)
+    setDebouncedFilters(emptyFilters)
+    setAdvancedOpen(false)
     setError('')
     setQueryParams({ view: next === 'pending' ? null : next, page: null })
   }
@@ -477,10 +572,12 @@ export default function Clean() {
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebounced(query.trim())
+      const next = normalizeFilters(filters)
+      setDebouncedFilters((prev) => (sameFilters(prev, next) ? prev : next))
       setPage(1)
     }, 300)
     return () => window.clearTimeout(timer)
-  }, [query, setPage])
+  }, [query, filters, setPage])
 
   const startEdit = (song: CleanCandidate) => {
     setEditing(song)
@@ -865,20 +962,168 @@ export default function Clean() {
 
       {view === 'manual' ? (
         <Card>
-          <Flex align="center" gap={12} wrap style={{ marginBottom: 12 }}>
-            <Input
-              allowClear
-              value={query}
-              placeholder={t('搜索歌名、艺人、专辑')}
-              onChange={(event) => setQuery(event.target.value)}
-              style={{ flex: 1, minWidth: 200 }}
-            />
-            <Button icon={<ReloadOutlined />} onClick={() => void loadList()} loading={busy}>
-              {t('刷新')}
-            </Button>
+          <Flex vertical gap={10} style={{ marginBottom: 12 }}>
+            <Flex align="center" gap={8} wrap>
+              <Input
+                allowClear
+                value={query}
+                prefix={<SearchOutlined style={{ color: 'var(--dim)' }} />}
+                placeholder={t('搜索歌名、艺人、专辑、来源、ID、流派、路径…')}
+                onChange={(event) => setQuery(event.target.value)}
+                style={{ flex: '1 1 280px', minWidth: 220 }}
+              />
+              <Select
+                mode="multiple"
+                allowClear
+                maxTagCount="responsive"
+                value={filters.sources}
+                placeholder={t('来源')}
+                options={audioSources.map((source) => ({
+                  value: source.name,
+                  label:
+                    source.label && source.prefix
+                      ? `${source.label} (${source.prefix})`
+                      : source.label || source.prefix || source.name,
+                }))}
+                onChange={(values) =>
+                  setFilters((prev) => ({ ...prev, sources: values as string[] }))
+                }
+                style={{ minWidth: 160, flex: '0 1 220px' }}
+              />
+              <Select
+                allowClear
+                value={filters.status || undefined}
+                placeholder={t('状态')}
+                options={[
+                  { value: 'pending', label: t('待刮削') },
+                  { value: 'cleaned', label: t('已刮削') },
+                  { value: 'locked', label: t('已锁定') },
+                ]}
+                onChange={(value) =>
+                  setFilters((prev) => ({ ...prev, status: (value as string) || '' }))
+                }
+                style={{ width: 130 }}
+              />
+              <Button
+                icon={<FilterOutlined />}
+                type={
+                  advancedOpen ||
+                  Boolean(
+                    filters.title ||
+                      filters.artist ||
+                      filters.album ||
+                      filters.albumArtist ||
+                      filters.genre ||
+                      filters.year,
+                  )
+                    ? 'primary'
+                    : 'default'
+                }
+                onClick={() => setAdvancedOpen((open) => !open)}
+              >
+                {t('高级筛选')}
+                {[
+                  filters.title,
+                  filters.artist,
+                  filters.album,
+                  filters.albumArtist,
+                  filters.genre,
+                  filters.year,
+                ].filter(Boolean).length
+                  ? ` (${[
+                      filters.title,
+                      filters.artist,
+                      filters.album,
+                      filters.albumArtist,
+                      filters.genre,
+                      filters.year,
+                    ].filter(Boolean).length})`
+                  : ''}
+              </Button>
+              <Button icon={<ReloadOutlined />} onClick={() => void loadList()} loading={busy}>
+                {t('刷新')}
+              </Button>
+            </Flex>
+            {advancedOpen ? (
+              <Flex
+                align="center"
+                gap={8}
+                wrap
+                style={{
+                  padding: '10px 12px',
+                  border: '1px solid var(--border)',
+                  borderRadius: 10,
+                  background: '#ffffff04',
+                }}
+              >
+                <Input
+                  allowClear
+                  value={filters.title}
+                  placeholder={t('歌名')}
+                  onChange={(event) =>
+                    setFilters((prev) => ({ ...prev, title: event.target.value }))
+                  }
+                  style={{ flex: '1 1 140px', minWidth: 120 }}
+                />
+                <Input
+                  allowClear
+                  value={filters.artist}
+                  placeholder={t('艺人')}
+                  onChange={(event) =>
+                    setFilters((prev) => ({ ...prev, artist: event.target.value }))
+                  }
+                  style={{ flex: '1 1 140px', minWidth: 120 }}
+                />
+                <Input
+                  allowClear
+                  value={filters.album}
+                  placeholder={t('专辑')}
+                  onChange={(event) =>
+                    setFilters((prev) => ({ ...prev, album: event.target.value }))
+                  }
+                  style={{ flex: '1 1 140px', minWidth: 120 }}
+                />
+                <Input
+                  allowClear
+                  value={filters.albumArtist}
+                  placeholder={t('专辑艺人')}
+                  onChange={(event) =>
+                    setFilters((prev) => ({ ...prev, albumArtist: event.target.value }))
+                  }
+                  style={{ flex: '1 1 140px', minWidth: 120 }}
+                />
+                <Input
+                  allowClear
+                  value={filters.genre}
+                  placeholder={t('流派')}
+                  onChange={(event) =>
+                    setFilters((prev) => ({ ...prev, genre: event.target.value }))
+                  }
+                  style={{ flex: '1 1 120px', minWidth: 110 }}
+                />
+                <InputNumber
+                  min={0}
+                  max={9999}
+                  value={filters.year || null}
+                  placeholder={t('年份')}
+                  onChange={(value) =>
+                    setFilters((prev) => ({ ...prev, year: Number(value) || 0 }))
+                  }
+                  style={{ width: 100 }}
+                />
+                <Button
+                  onClick={() => {
+                    setFilters(emptyFilters)
+                    setQuery('')
+                  }}
+                >
+                  {t('清空筛选')}
+                </Button>
+              </Flex>
+            ) : null}
           </Flex>
           <Typography.Paragraph type="secondary">
-            {t('搜索全部歌曲，可对单条记录执行强制刮削并补充歌曲信息。')}
+            {t('支持关键词综合搜索，以及按来源、状态、歌名、艺人、专辑、专辑艺人、流派、年份筛选；可对单条记录执行强制刮削并补充歌曲信息。')}
           </Typography.Paragraph>
           <BatchPlay
             songs={(list?.items ?? []).map(localSong)}
@@ -890,7 +1135,12 @@ export default function Clean() {
             dataSource={list?.items ?? []}
             size="small"
             scroll={{ x: 1000 }}
-            locale={{ emptyText: debounced ? t('没有匹配的曲目') : t('没有符合条件的曲目') }}
+            locale={{
+              emptyText:
+                debounced || hasAnyFilter(debouncedFilters)
+                  ? t('没有匹配的曲目')
+                  : t('没有符合条件的曲目'),
+            }}
             pagination={{
               current: page,
               pageSize: list?.perPage ?? 50,
