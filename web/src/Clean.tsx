@@ -11,7 +11,6 @@ import {
   InputNumber,
   Modal,
   Popconfirm,
-  Segmented,
   Space,
   Switch,
   Table,
@@ -19,7 +18,15 @@ import {
   Tag,
   Typography,
 } from 'antd'
-import { DeleteOutlined, EditOutlined, HolderOutlined, PauseCircleOutlined, PlayCircleOutlined, ReloadOutlined, ThunderboltOutlined } from '@ant-design/icons'
+import {
+  DeleteOutlined,
+  EditOutlined,
+  HolderOutlined,
+  PauseCircleOutlined,
+  PlayCircleOutlined,
+  ReloadOutlined,
+  ThunderboltOutlined,
+} from '@ant-design/icons'
 import { ApiError, api } from './api'
 import { BatchPlay, localSong, usePlayer } from './player'
 import { setQueryParams, useQueryNumber, useQueryParam } from './router'
@@ -62,8 +69,6 @@ type CleanStatus = {
   lastError?: string
 }
 
-type Tab = '' | 'pending'
-
 type EditForm = {
   title: string
   artist: string
@@ -71,7 +76,17 @@ type EditForm = {
   year: number
 }
 
+type ForceForm = {
+  title: string
+  artist: string
+  album: string
+  year: number
+}
+
+type CleanView = 'pending' | 'manual' | 'sources'
+
 const emptyForm: EditForm = { title: '', artist: '', album: '', year: 0 }
+const emptyForce: ForceForm = { title: '', artist: '', album: '', year: 0 }
 
 function enabledFirst<T extends { enabled: boolean }>(list: T[]): T[] {
   return [...list.filter((item) => item.enabled), ...list.filter((item) => !item.enabled)]
@@ -80,15 +95,10 @@ function enabledFirst<T extends { enabled: boolean }>(list: T[]): T[] {
 export default function Clean() {
   const t = useT()
   const { message } = App.useApp()
-  const tabs: { id: Tab; label: string }[] = [
-    { id: 'pending', label: t('待刮削') },
-    { id: '', label: t('全部') },
-  ]
   const [list, setList] = useState<CleanList | null>(null)
-  const [viewParam] = useQueryParam('view', 'library')
-  const view = viewParam === 'sources' ? 'sources' : 'library'
-  const [tabParam] = useQueryParam('tab', 'pending')
-  const tab: Tab = tabParam === 'all' ? '' : 'pending'
+  const [viewParam] = useQueryParam('view', 'pending')
+  const view: CleanView =
+    viewParam === 'manual' || viewParam === 'sources' ? viewParam : 'pending'
   const [page, setPage] = useQueryNumber('page', 1)
   const [query, setQuery] = useState('')
   const [debounced, setDebounced] = useState('')
@@ -103,18 +113,19 @@ export default function Clean() {
   const [starting, setStarting] = useState(false)
   const [sources, setSources] = useState<MetadataSource[]>([])
   const [savingSources, setSavingSources] = useState(false)
-  const [force, setForce] = useState({ id: '', title: '', artist: '', album: '', year: 0 })
+  const [forceTarget, setForceTarget] = useState<CleanCandidate | null>(null)
+  const [force, setForce] = useState<ForceForm>(emptyForce)
   const [forcing, setForcing] = useState(false)
-  const [forceOpen, setForceOpen] = useState(false)
   const [dragSource, setDragSource] = useState<number | null>(null)
   const seq = useRef(0)
   const prevRunning = useRef(false)
   const { current, playing, play } = usePlayer()
 
   const loadList = useCallback(async () => {
+    if (view === 'sources') return
     const id = ++seq.current
     const params = new URLSearchParams({ page: String(page) })
-    if (tab) params.set('status', tab)
+    if (view === 'pending') params.set('status', 'pending')
     if (debounced) params.set('q', debounced)
     setBusy(true)
     try {
@@ -133,7 +144,7 @@ export default function Clean() {
     } finally {
       if (id === seq.current) setBusy(false)
     }
-  }, [tab, page, debounced])
+  }, [view, page, debounced, t, setPage])
 
   useEffect(() => {
     void loadList()
@@ -150,6 +161,7 @@ export default function Clean() {
   useEffect(() => {
     void loadStatus()
   }, [loadStatus])
+
   const loadSources = useCallback(async () => {
     try {
       const res = await api<{ sources: MetadataSource[] }>('/api/admin/ai/clean/sources')
@@ -194,8 +206,6 @@ export default function Clean() {
 
   const orderedSources = enabledFirst(sources)
 
-
-
   useEffect(() => {
     if (!status?.running) return
     const timer = window.setInterval(() => void loadStatus(), 2000)
@@ -208,6 +218,14 @@ export default function Clean() {
     }
     prevRunning.current = Boolean(status?.running)
   }, [status?.running, loadList])
+
+  const changeView = (next: string) => {
+    setSelected(new Set())
+    setQuery('')
+    setDebounced('')
+    setError('')
+    setQueryParams({ view: next === 'pending' ? null : next, page: null })
+  }
 
   const startAll = async () => {
     setStarting(true)
@@ -244,12 +262,19 @@ export default function Clean() {
     }
   }
 
+  const openForce = (song: CleanCandidate) => {
+    setForceTarget(song)
+    setForce(emptyForce)
+    setError('')
+  }
+
+  const closeForce = () => {
+    setForceTarget(null)
+    setForce(emptyForce)
+  }
+
   const forceClean = async () => {
-    const id = force.id.trim()
-    if (!id) {
-      setError(t('请填写歌曲 ID'))
-      return
-    }
+    if (!forceTarget) return
     setForcing(true)
     setError('')
     try {
@@ -260,7 +285,7 @@ export default function Clean() {
       }>('/api/admin/ai/clean/track', {
         method: 'POST',
         body: JSON.stringify({
-          id,
+          id: forceTarget.id,
           title: force.title.trim(),
           artist: force.artist.trim(),
           album: force.album.trim(),
@@ -273,12 +298,11 @@ export default function Clean() {
       message.success(
         t(
           '已强制刮削: {0} · {1}',
-          res.result?.artist || force.artist,
-          res.result?.title || force.title,
+          res.result?.artist || forceTarget.artist,
+          res.result?.title || forceTarget.title,
         ),
       )
-      setForceOpen(false)
-      setForce({ id: '', title: '', artist: '', album: '', year: 0 })
+      closeForce()
       void loadList()
       void loadStatus()
     } catch (err) {
@@ -294,7 +318,7 @@ export default function Clean() {
       setPage(1)
     }, 300)
     return () => window.clearTimeout(timer)
-  }, [query])
+  }, [query, setPage])
 
   const startEdit = (song: CleanCandidate) => {
     setEditing(song)
@@ -361,14 +385,112 @@ export default function Clean() {
     }
   }
 
+  const columns = [
+    { title: t('歌名'), dataIndex: 'title', key: 'title', ellipsis: true },
+    {
+      title: t('艺人'),
+      dataIndex: 'artist',
+      key: 'artist',
+      width: 140,
+      ellipsis: true,
+      render: (value: string) => value || '—',
+    },
+    {
+      title: t('专辑'),
+      dataIndex: 'album',
+      key: 'album',
+      width: 150,
+      ellipsis: true,
+      render: (value: string) => value || '—',
+    },
+    {
+      title: t('年份'),
+      dataIndex: 'year',
+      key: 'year',
+      width: 70,
+      align: 'right' as const,
+      render: (value: number) => value || '—',
+    },
+    {
+      title: t('来源'),
+      key: 'source',
+      width: 90,
+      render: (_: unknown, song: CleanCandidate) =>
+        song.url ? (
+          <Typography.Link href={song.url} target="_blank" rel="noreferrer">
+            {song.source || t('打开')}
+          </Typography.Link>
+        ) : (
+          <Typography.Text type="secondary">{song.source || '—'}</Typography.Text>
+        ),
+    },
+    {
+      title: t('状态'),
+      key: 'status',
+      width: 100,
+      render: (_: unknown, song: CleanCandidate) =>
+        song.locked ? (
+          <Tag color="#3aa76d">{t('已锁定')}</Tag>
+        ) : song.cleaned ? (
+          <Tag color="blue">{t('已刮削')}</Tag>
+        ) : (
+          <Tag>{t('待刮削')}</Tag>
+        ),
+    },
+    {
+      title: t('操作'),
+      key: 'actions',
+      width: view === 'manual' ? 280 : 200,
+      align: 'right' as const,
+      render: (_: unknown, song: CleanCandidate) => (
+        <Space size={6}>
+          <Button
+            size="small"
+            shape="circle"
+            title={current?.id === song.id ? t('暂停 / 继续') : t('临时播放')}
+            icon={
+              current?.id === song.id && playing ? (
+                <PauseCircleOutlined style={{ color: '#3aa76d' }} />
+              ) : (
+                <PlayCircleOutlined style={{ color: '#3aa76d' }} />
+              )
+            }
+            onClick={() => playSong(song)}
+          />
+          <Button size="small" icon={<EditOutlined />} onClick={() => startEdit(song)}>
+            {t('编辑')}
+          </Button>
+          {view === 'manual' ? (
+            <Button size="small" icon={<ThunderboltOutlined />} onClick={() => openForce(song)}>
+              {t('强制刮削')}
+            </Button>
+          ) : null}
+          <Popconfirm
+            title={t('从曲库删除「{0}」?', song.title)}
+            description={t('音频文件和封面会从磁盘删除，歌单和收藏中的记录也会移除。')}
+            okText={t('删除')}
+            cancelText={t('取消')}
+            okButtonProps={{ danger: true }}
+            onConfirm={() => void deleteSong(song)}
+          >
+            <Button size="small" danger icon={<DeleteOutlined />} loading={deleting === song.id}>
+              {t('删除')}
+            </Button>
+          </Popconfirm>
+        </Space>
+      ),
+    },
+  ]
+
   return (
     <>
       <Card size="small" style={{ marginBottom: 16 }} styles={{ body: { padding: '0 16px' } }}>
         <Tabs
           activeKey={view}
-          onChange={(key) => setQueryParams({ view: key === 'library' ? null : key })}
+          onChange={changeView}
           items={[
-            { key: 'library', label: t('刮削曲目') },
+            { key: 'pending', label: t('待刮削') },
+            { key: 'manual', label: t('手动管理') },
             { key: 'sources', label: t('刮削来源与设置') },
           ]}
           tabBarStyle={{ marginBottom: 0 }}
@@ -378,309 +500,245 @@ export default function Clean() {
       {error ? <Alert type="error" showIcon message={error} style={{ marginBottom: 12 }} /> : null}
 
       {view === 'sources' ? (
-      <Card title={t('刮削设置')} style={{ marginBottom: 16 }}>
-        <Flex gap={24} wrap align="flex-start">
-          <div style={{ flex: '1 1 260px', minWidth: 240 }}>
-            <Typography.Title level={5} style={{ marginTop: 0 }}>
-              {t('AI 模型清洗')}
-            </Typography.Title>
-            <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }}>
-              {t('使用已配置的模型清洗标题、艺人和专辑并写回文件标签；模型配置在「模型」页面。')}
-            </Typography.Paragraph>
-            <Typography.Text type="secondary">
-              {t('待刮削: {0} 首', status?.pending ?? '—')}
-            </Typography.Text>
-          </div>
-          <div style={{ flex: '2 1 420px', minWidth: 300 }}>
-            <Flex justify="space-between" align="center" wrap gap={8}>
+        <Card title={t('刮削设置')}>
+          <Flex gap={24} wrap align="flex-start">
+            <div style={{ flex: '1 1 260px', minWidth: 240 }}>
               <Typography.Title level={5} style={{ marginTop: 0 }}>
-                {t('元数据来源优先级')}
+                {t('AI 模型清洗')}
               </Typography.Title>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                {t('模型清洗后按顺序查询，用于补全专辑、年份和封面；全部关闭或为空时跳过元数据补全')}
+              <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }}>
+                {t('使用已配置的模型清洗标题、艺人和专辑并写回文件标签；模型配置在「模型」页面。')}
+              </Typography.Paragraph>
+              <Typography.Text type="secondary">
+                {t('待刮削: {0} 首', status?.pending ?? '—')}
               </Typography.Text>
-            </Flex>
-            <Flex vertical gap={8}>
-              {orderedSources.map((src, index) => (
-                <Flex key={src.id} align="center" gap={10}>
-                  <div
-                    style={{
-                      width: 22,
-                      flexShrink: 0,
-                      textAlign: 'right',
-                      color: 'var(--dim)',
-                      fontSize: 13,
-                      fontWeight: 600,
-                      userSelect: 'none',
-                    }}
-                  >
-                    {src.enabled ? index + 1 : ''}
-                  </div>
-                  <Flex
-                    draggable={src.enabled && !savingSources}
-                    onDragStart={(event) => {
-                      if (!src.enabled) return
-                      setDragSource(index)
-                      event.dataTransfer.effectAllowed = 'move'
-                    }}
-                    onDragOver={(event) => {
-                      if (dragSource !== null && src.enabled) event.preventDefault()
-                    }}
-                    onDrop={(event) => {
-                      if (dragSource === null || !src.enabled) return
-                      event.preventDefault()
-                      moveSource(dragSource, index)
-                      setDragSource(null)
-                    }}
-                    onDragEnd={() => setDragSource(null)}
-                    justify="space-between"
-                    align="center"
-                    gap={12}
-                    wrap
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      padding: '8px 12px',
-                      border: '1px solid var(--border)',
-                      borderRadius: 8,
-                      opacity: src.enabled ? 1 : 0.55,
-                      cursor: src.enabled ? 'grab' : 'default',
-                    }}
-                  >
-                    <Space wrap>
-                      {src.enabled ? <HolderOutlined style={{ color: 'var(--dim)' }} /> : null}
-                      {src.enabled ? null : <Tag>{t('已关闭')}</Tag>}
-                      <Typography.Text strong>{src.label || src.id}</Typography.Text>
-                      <Tag>{t('插件')}</Tag>
-                    </Space>
-                    <Space size={4}>
-                      <Switch
-                        checked={src.enabled}
-                        disabled={savingSources}
-                        onChange={(checked) => toggleSource(src.id, checked)}
-                      />
-                    </Space>
+            </div>
+            <div style={{ flex: '2 1 420px', minWidth: 300 }}>
+              <Flex justify="space-between" align="center" wrap gap={8}>
+                <Typography.Title level={5} style={{ marginTop: 0 }}>
+                  {t('元数据来源优先级')}
+                </Typography.Title>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {t('模型清洗后按顺序查询，用于补全专辑、年份和封面；全部关闭或为空时跳过元数据补全')}
+                </Typography.Text>
+              </Flex>
+              <Flex vertical gap={8}>
+                {orderedSources.map((src, index) => (
+                  <Flex key={src.id} align="center" gap={10}>
+                    <div
+                      style={{
+                        width: 22,
+                        flexShrink: 0,
+                        textAlign: 'right',
+                        color: 'var(--dim)',
+                        fontSize: 13,
+                        fontWeight: 600,
+                        userSelect: 'none',
+                      }}
+                    >
+                      {src.enabled ? index + 1 : ''}
+                    </div>
+                    <Flex
+                      draggable={src.enabled && !savingSources}
+                      onDragStart={(event) => {
+                        if (!src.enabled) return
+                        setDragSource(index)
+                        event.dataTransfer.effectAllowed = 'move'
+                      }}
+                      onDragOver={(event) => {
+                        if (dragSource !== null && src.enabled) event.preventDefault()
+                      }}
+                      onDrop={(event) => {
+                        if (dragSource === null || !src.enabled) return
+                        event.preventDefault()
+                        moveSource(dragSource, index)
+                        setDragSource(null)
+                      }}
+                      onDragEnd={() => setDragSource(null)}
+                      justify="space-between"
+                      align="center"
+                      gap={12}
+                      wrap
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        padding: '8px 12px',
+                        border: '1px solid var(--border)',
+                        borderRadius: 8,
+                        opacity: src.enabled ? 1 : 0.55,
+                        cursor: src.enabled ? 'grab' : 'default',
+                      }}
+                    >
+                      <Space wrap>
+                        {src.enabled ? <HolderOutlined style={{ color: 'var(--dim)' }} /> : null}
+                        {src.enabled ? null : <Tag>{t('已关闭')}</Tag>}
+                        <Typography.Text strong>{src.label || src.id}</Typography.Text>
+                        <Tag>{t('插件')}</Tag>
+                      </Space>
+                      <Space size={4}>
+                        <Switch
+                          checked={src.enabled}
+                          disabled={savingSources}
+                          onChange={(checked) => toggleSource(src.id, checked)}
+                        />
+                      </Space>
+                    </Flex>
                   </Flex>
-                </Flex>
-              ))}
-              {sources.length === 0 ? (
-                <Alert
-                  type="info"
-                  showIcon
-                  message={t('还没有可用的元数据来源（插件需实现 metadata.search）；没有来源时刮削会跳过元数据补全，只保留模型清洗结果')}
-                />
-              ) : null}
-            </Flex>
-          </div>
-        </Flex>
-      </Card>
+                ))}
+                {sources.length === 0 ? (
+                  <Alert
+                    type="info"
+                    showIcon
+                    message={t('还没有可用的元数据来源（插件需实现 metadata.search）；没有来源时刮削会跳过元数据补全，只保留模型清洗结果')}
+                  />
+                ) : null}
+              </Flex>
+            </div>
+          </Flex>
+        </Card>
       ) : null}
 
-      {view === 'library' ? (
+      {view === 'pending' ? (
         <>
-      <Card title={t('批量刮削')} style={{ marginBottom: 16 }}>
-        <Descriptions
-          column={1}
-          size="small"
-          items={[
-            { key: 'pending', label: t('待刮削'), children: status ? t('{0} 首', status.pending) : '—' },
-            {
-              key: 'state',
-              label: t('状态'),
-              children: status?.running ? (
-                <Typography.Text type="success">{t('刮削中…')}</Typography.Text>
-              ) : status?.lastError ? (
-                <Typography.Text type="danger">{status.lastError}</Typography.Text>
-              ) : (
-                t('空闲')
-              ),
-            },
-            ...(status?.running
-              ? [
-                  {
-                    key: 'progress',
-                    label: t('进度'),
-                    children: `${status.done} / ${status.total || '…'}`,
-                  },
-                ]
-              : []),
-            ...(status?.lastRun
-              ? [
-                  {
-                    key: 'last',
-                    label: t('上次'),
-                    children: t('{0} · 刮削 {1} 首', new Date(status.lastRun).toLocaleString(), status.lastCount),
-                  },
-                ]
-              : []),
-          ]}
-        />
-        <Space wrap style={{ marginTop: 12 }}>
-          <Button
-            type="primary"
-            onClick={() => void startAll()}
-            disabled={starting || status?.running || !status?.pending}
-          >
-            {t('全部刮削')}
-          </Button>
-          <Button
-            onClick={() => void startSelected()}
-            disabled={starting || status?.running || selected.size === 0}
-          >
-            {t('刮削所选')}{selected.size > 0 ? ` (${selected.size})` : ''}
-          </Button>
-          <Button icon={<ReloadOutlined />} onClick={() => void loadStatus()} disabled={status?.running}>
-            {t('刷新')}
-          </Button>
-        </Space>
-        <Typography.Paragraph type="secondary" style={{ margin: '12px 0 0' }}>
-          {t('「全部刮削」处理所有待刮削曲目;勾选表格可以只刮削选中的曲目。刮削会改写文件标签并锁定曲目。')}
-        </Typography.Paragraph>
-      </Card>
-      <Card>
-        <Flex align="center" gap={12} wrap style={{ marginBottom: 12 }}>
-          <Segmented
-            value={tab}
-            onChange={(value) => {
-              setQueryParams({ tab: value === '' ? 'all' : 'pending', page: null })
-            }}
-            options={tabs.map((item) => ({ label: item.label, value: item.id }))}
-          />
-          <Input
-            allowClear
-            value={query}
-            placeholder={t('搜索歌名、艺人、专辑')}
-            onChange={(event) => setQuery(event.target.value)}
-            style={{ flex: 1, minWidth: 200 }}
-          />
-          <Button icon={<ReloadOutlined />} onClick={() => void loadList()} loading={busy}>
-            {t('刷新')}
-          </Button>
-          <Button type="primary" ghost icon={<ThunderboltOutlined />} onClick={() => setForceOpen(true)} disabled={status?.running}>
-            {t('按 ID 强制刮削')}
-          </Button>
-        </Flex>
-
-        <Typography.Paragraph type="secondary">
-          {t('「待刮削」是模型还没处理过的曲目;手动编辑保存后会锁定,并从待刮削里消失。')}
-        </Typography.Paragraph>
-
-        <BatchPlay
-          songs={list?.items.filter((s) => !selected.size || selected.has(s.id)).map(localSong)}
-          label={selected.size ? t('播放本页所选') : t('播放本页')}
-        />
-        <Table<CleanCandidate>
-          rowKey="id"
-          loading={busy && !list}
-          dataSource={list?.items ?? []}
-          size="small"
-          scroll={{ x: 900 }}
-          locale={{ emptyText: debounced ? t('没有匹配的曲目') : t('没有符合条件的曲目') }}
-          rowSelection={{
-            selectedRowKeys: [...selected],
-            onChange: (keys) => setSelected(new Set(keys as string[])),
-          }}
-          pagination={{
-            current: page,
-            pageSize: list?.perPage ?? 50,
-            total: list?.total ?? 0,
-            showSizeChanger: false,
-            onChange: setPage,
-          }}
-          columns={[
-            { title: t('歌名'), dataIndex: 'title', key: 'title', ellipsis: true },
-            {
-              title: t('艺人'),
-              dataIndex: 'artist',
-              key: 'artist',
-              width: 140,
-              ellipsis: true,
-              render: (value: string) => value || '—',
-            },
-            {
-              title: t('专辑'),
-              dataIndex: 'album',
-              key: 'album',
-              width: 150,
-              ellipsis: true,
-              render: (value: string) => value || '—',
-            },
-            {
-              title: t('年份'),
-              dataIndex: 'year',
-              key: 'year',
-              width: 70,
-              align: 'right',
-              render: (value: number) => value || '—',
-            },
-            {
-              title: t('来源'),
-              key: 'source',
-              width: 90,
-              render: (_, song) =>
-                song.url ? (
-                  <Typography.Link href={song.url} target="_blank" rel="noreferrer">
-                    {song.source || t('打开')}
-                  </Typography.Link>
-                ) : (
-                  <Typography.Text type="secondary">{song.source || '—'}</Typography.Text>
-                ),
-            },
-            {
-              title: t('状态'),
-              key: 'status',
-              width: 100,
-              render: (_, song) =>
-                song.locked ? (
-                  <Tag color="#3aa76d">{t('已锁定')}</Tag>
-                ) : song.cleaned ? (
-                  <Tag color="blue">{t('已刮削')}</Tag>
-                ) : (
-                  <Tag>{t('待刮削')}</Tag>
-                ),
-            },
-            {
-              title: t('操作'),
-              key: 'actions',
-              width: 200,
-              align: 'right',
-              render: (_, song) => (
-                <Space size={6}>
-                  <Button
-                    size="small"
-                    shape="circle"
-                    title={current?.id === song.id ? t('暂停 / 继续') : t('临时播放')}
-                    icon={
-                      current?.id === song.id && playing ? (
-                        <PauseCircleOutlined style={{ color: '#3aa76d' }} />
-                      ) : (
-                        <PlayCircleOutlined style={{ color: '#3aa76d' }} />
-                      )
-                    }
-                    onClick={() => playSong(song)}
-                  />
-                  <Button size="small" icon={<EditOutlined />} onClick={() => startEdit(song)}>
-                    {t('编辑')}
-                  </Button>
-                  <Popconfirm
-                    title={t('从曲库删除「{0}」?', song.title)}
-                    description={t('音频文件和封面会从磁盘删除，歌单和收藏中的记录也会移除。')}
-                    okText={t('删除')}
-                    cancelText={t('取消')}
-                    okButtonProps={{ danger: true }}
-                    onConfirm={() => void deleteSong(song)}
-                  >
-                    <Button size="small" danger icon={<DeleteOutlined />} loading={deleting === song.id}>
-                      {t('删除')}
-                    </Button>
-                  </Popconfirm>
-                </Space>
-              ),
-            },
-          ]}
-        />
-      </Card>
+          <Card title={t('批量刮削')} style={{ marginBottom: 16 }}>
+            <Descriptions
+              column={1}
+              size="small"
+              items={[
+                { key: 'pending', label: t('待刮削'), children: status ? t('{0} 首', status.pending) : '—' },
+                {
+                  key: 'state',
+                  label: t('状态'),
+                  children: status?.running ? (
+                    <Typography.Text type="success">{t('刮削中…')}</Typography.Text>
+                  ) : status?.lastError ? (
+                    <Typography.Text type="danger">{status.lastError}</Typography.Text>
+                  ) : (
+                    t('空闲')
+                  ),
+                },
+                ...(status?.running
+                  ? [
+                      {
+                        key: 'progress',
+                        label: t('进度'),
+                        children: `${status.done} / ${status.total || '…'}`,
+                      },
+                    ]
+                  : []),
+                ...(status?.lastRun
+                  ? [
+                      {
+                        key: 'last',
+                        label: t('上次'),
+                        children: t('{0} · 刮削 {1} 首', new Date(status.lastRun).toLocaleString(), status.lastCount),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+            <Space wrap style={{ marginTop: 12 }}>
+              <Button
+                type="primary"
+                onClick={() => void startAll()}
+                disabled={starting || status?.running || !status?.pending}
+              >
+                {t('全部刮削')}
+              </Button>
+              <Button
+                onClick={() => void startSelected()}
+                disabled={starting || status?.running || selected.size === 0}
+              >
+                {t('刮削所选')}{selected.size > 0 ? ` (${selected.size})` : ''}
+              </Button>
+              <Button icon={<ReloadOutlined />} onClick={() => void loadStatus()} disabled={status?.running}>
+                {t('刷新')}
+              </Button>
+            </Space>
+            <Typography.Paragraph type="secondary" style={{ margin: '12px 0 0' }}>
+              {t('「全部刮削」处理所有待刮削曲目;勾选表格可以只刮削选中的曲目。刮削会改写文件标签并锁定曲目。')}
+            </Typography.Paragraph>
+          </Card>
+          <Card>
+            <Flex align="center" justify="space-between" gap={12} wrap style={{ marginBottom: 12 }}>
+              <div>
+                <Typography.Title level={5} style={{ margin: 0 }}>
+                  {t('待刮削')}
+                </Typography.Title>
+                <Typography.Paragraph type="secondary" style={{ margin: '4px 0 0' }}>
+                  {t('仅显示模型尚未刮削的待处理曲目；刮削完成后会从待刮削中消失并锁定。')}
+                </Typography.Paragraph>
+              </div>
+              <Button icon={<ReloadOutlined />} onClick={() => void loadList()} loading={busy}>
+                {t('刷新')}
+              </Button>
+            </Flex>
+            <BatchPlay
+              songs={(list?.items ?? []).filter((s) => !selected.size || selected.has(s.id)).map(localSong)}
+              label={selected.size ? t('播放本页所选') : t('播放本页')}
+            />
+            <Table<CleanCandidate>
+              rowKey="id"
+              loading={busy && !list}
+              dataSource={list?.items ?? []}
+              size="small"
+              scroll={{ x: 900 }}
+              locale={{ emptyText: t('没有符合条件的曲目') }}
+              rowSelection={{
+                selectedRowKeys: [...selected],
+                onChange: (keys) => setSelected(new Set(keys as string[])),
+              }}
+              pagination={{
+                current: page,
+                pageSize: list?.perPage ?? 50,
+                total: list?.total ?? 0,
+                showSizeChanger: false,
+                onChange: setPage,
+              }}
+              columns={columns}
+            />
+          </Card>
         </>
+      ) : null}
+
+      {view === 'manual' ? (
+        <Card>
+          <Flex align="center" gap={12} wrap style={{ marginBottom: 12 }}>
+            <Input
+              allowClear
+              value={query}
+              placeholder={t('搜索歌名、艺人、专辑')}
+              onChange={(event) => setQuery(event.target.value)}
+              style={{ flex: 1, minWidth: 200 }}
+            />
+            <Button icon={<ReloadOutlined />} onClick={() => void loadList()} loading={busy}>
+              {t('刷新')}
+            </Button>
+          </Flex>
+          <Typography.Paragraph type="secondary">
+            {t('搜索全部歌曲，可对单条记录执行强制刮削并补充歌曲信息。')}
+          </Typography.Paragraph>
+          <BatchPlay
+            songs={(list?.items ?? []).map(localSong)}
+            label={t('播放本页')}
+          />
+          <Table<CleanCandidate>
+            rowKey="id"
+            loading={busy && !list}
+            dataSource={list?.items ?? []}
+            size="small"
+            scroll={{ x: 1000 }}
+            locale={{ emptyText: debounced ? t('没有匹配的曲目') : t('没有符合条件的曲目') }}
+            pagination={{
+              current: page,
+              pageSize: list?.perPage ?? 50,
+              total: list?.total ?? 0,
+              showSizeChanger: false,
+              onChange: setPage,
+            }}
+            columns={columns}
+          />
+        </Card>
       ) : null}
 
       <Modal
@@ -728,30 +786,28 @@ export default function Clean() {
         ) : null}
         {error ? <Alert type="error" showIcon message={error} style={{ marginTop: 12 }} /> : null}
       </Modal>
+
       <Modal
-        title={t('按 ID 强制刮削')}
-        open={forceOpen}
-        onCancel={() => setForceOpen(false)}
+        title={forceTarget ? t('强制刮削: {0}', forceTarget.title) : t('强制刮削')}
+        open={Boolean(forceTarget)}
+        onCancel={closeForce}
         onOk={() => void forceClean()}
         confirmLoading={forcing}
         okText={t('强制刮削')}
         cancelText={t('取消')}
         destroyOnHidden
       >
+        {forceTarget ? (
+          <Typography.Paragraph type="secondary">
+            {forceTarget.artist || '—'} · {forceTarget.title}
+          </Typography.Paragraph>
+        ) : null}
         <Form layout="vertical">
-          <Form.Item label={t('歌曲 ID')} required>
-            <Input
-              autoFocus
-              allowClear
-              value={force.id}
-              placeholder="so-..."
-              onChange={(event) => setForce({ ...force, id: event.target.value })}
-            />
-          </Form.Item>
           <Form.Item label={t('歌曲名（可选）')}>
             <Input
               allowClear
               value={force.title}
+              placeholder={forceTarget?.title ?? ''}
               onChange={(event) => setForce({ ...force, title: event.target.value })}
             />
           </Form.Item>
@@ -759,6 +815,7 @@ export default function Clean() {
             <Input
               allowClear
               value={force.artist}
+              placeholder={forceTarget?.artist ?? ''}
               onChange={(event) => setForce({ ...force, artist: event.target.value })}
             />
           </Form.Item>
@@ -766,6 +823,7 @@ export default function Clean() {
             <Input
               allowClear
               value={force.album}
+              placeholder={forceTarget?.album ?? ''}
               onChange={(event) => setForce({ ...force, album: event.target.value })}
             />
           </Form.Item>
@@ -774,6 +832,7 @@ export default function Clean() {
               min={0}
               max={9999}
               value={force.year || null}
+              placeholder={forceTarget?.year ? String(forceTarget.year) : undefined}
               onChange={(value) => setForce({ ...force, year: Number(value) || 0 })}
               style={{ width: '100%' }}
             />

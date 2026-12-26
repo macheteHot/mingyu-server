@@ -80,6 +80,13 @@ export const en: Record<string, string> = {
   '按 ID 强制刮削': 'Force clean by ID',
   '刮削曲目': 'Cleanup tracks',
   '刮削来源与设置': 'Cleanup sources & settings',
+  '手动管理': 'Manual management',
+  '强制刮削: {0}': 'Force clean: {0}',
+  '仅显示模型尚未刮削的待处理曲目；刮削完成后会从待刮削中消失并锁定。':
+    'Shows only tracks the model has not cleaned yet; cleaned tracks leave the pending list and become locked.',
+  '搜索全部歌曲，可对单条记录执行强制刮削并补充歌曲信息。':
+    'Search all tracks and force-clean one record with optional metadata hints.',
+
   '歌曲 ID': 'Song ID',
   '歌曲名（可选）': 'Title (optional)',
   '歌手（可选）': 'Artist (optional)',
