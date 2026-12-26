@@ -509,6 +509,11 @@ func writeTags(ctx context.Context, path, artist, title, album string, year int,
 		}
 		args = append(args, "-metadata", "date="+date)
 	}
+	switch strings.ToLower(ext) {
+	case ".m4a", ".mp4", ".mov", ".m4b":
+		// Move the moov atom to the front for reliable progressive/range playback.
+		args = append(args, "-movflags", "+faststart")
+	}
 	args = append(args, tmp)
 
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
