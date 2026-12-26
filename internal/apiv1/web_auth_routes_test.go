@@ -604,6 +604,55 @@ func TestWebAuthTokens(t *testing.T) {
 		t.Fatalf("created token missing from list: %+v", listed)
 	}
 
+	// Rename own token.
+	rec = env.request(t, http.MethodPatch, "/api/v1/me/tokens/"+created.ID,
+		RenameTokenRequest{Name: "  Pixel 7 Pro  "}, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("rename token = %d %s", rec.Code, rec.Body.String())
+	}
+	var renamed TokenDTO
+	if err := json.Unmarshal(rec.Body.Bytes(), &renamed); err != nil {
+		t.Fatal(err)
+	}
+	if renamed.ID != created.ID || renamed.Name != "Pixel 7 Pro" || renamed.Prefix != created.Prefix ||
+		renamed.CreatedAt != created.CreatedAt {
+		t.Fatalf("renamed token = %+v", renamed)
+	}
+	row, err := env.store.Token(ctx, created.ID)
+	if err != nil || row.Name != "Pixel 7 Pro" {
+		t.Fatalf("stored renamed token = %+v err=%v", row, err)
+	}
+	for _, tc := range []struct {
+		name string
+		body any
+		code int
+		err  string
+	}{
+		{"empty rename", RenameTokenRequest{Name: "   "}, http.StatusUnprocessableEntity, CodeValidationFailed},
+		{"long rename", RenameTokenRequest{Name: strings.Repeat("a", maxTokenNameLen+1)}, http.StatusUnprocessableEntity, CodeValidationFailed},
+		{"malformed rename", "not-json", http.StatusBadRequest, CodeBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			headers := http.Header{}
+			if tc.name == "malformed rename" {
+				headers.Set("Content-Type", "application/json")
+			}
+			rec := env.request(t, http.MethodPatch, "/api/v1/me/tokens/"+created.ID, tc.body, headers)
+			if rec.Code != tc.code || env.decodeError(t, rec).Code != tc.err {
+				t.Fatalf("%s = %d %s", tc.name, rec.Code, rec.Body.String())
+			}
+		})
+	}
+	if rec := env.requestNoAuth(t, http.MethodPatch, "/api/v1/me/tokens/"+created.ID,
+		RenameTokenRequest{Name: "x"}, nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauth rename token = %d", rec.Code)
+	}
+	if rec := env.request(t, http.MethodPatch, "/api/v1/me/tokens/no-such-token",
+		RenameTokenRequest{Name: "x"}, nil); rec.Code != http.StatusNotFound ||
+		env.decodeError(t, rec).Code != CodeNotFound {
+		t.Fatalf("rename missing token = %d %s", rec.Code, rec.Body.String())
+	}
+
 	// Validation errors.
 	for _, tc := range []struct {
 		name string
@@ -652,6 +701,14 @@ func TestWebAuthTokens(t *testing.T) {
 	_, bobTokenID, err := env.auth.CreateToken(ctx, bob.ID, "bob-token")
 	if err != nil {
 		t.Fatal(err)
+	}
+	rec = env.request(t, http.MethodPatch, "/api/v1/me/tokens/"+bobTokenID,
+		RenameTokenRequest{Name: "hijacked"}, nil)
+	if rec.Code != http.StatusNotFound || env.decodeError(t, rec).Code != CodeNotFound {
+		t.Fatalf("rename foreign token = %d %s", rec.Code, rec.Body.String())
+	}
+	if bobToken, err := env.store.Token(ctx, bobTokenID); err != nil || bobToken.Name != "bob-token" {
+		t.Fatalf("foreign token was renamed: %+v %v", bobToken, err)
 	}
 	rec = env.request(t, http.MethodDelete, "/api/v1/me/tokens/"+bobTokenID, nil, nil)
 	if rec.Code != http.StatusNotFound || env.decodeError(t, rec).Code != CodeNotFound {
@@ -735,6 +792,7 @@ func TestWebAuthRouteRegistry(t *testing.T) {
 		{http.MethodGet, "/api/v1/me/frequent-artists", TagLibrary, AuthUser, false, []int{200, 401, 403, 422, 500}},
 		{http.MethodGet, "/api/v1/me/tokens", TagAuth, AuthUser, false, []int{200, 401, 403, 500}},
 		{http.MethodPost, "/api/v1/me/tokens", TagAuth, AuthUser, true, []int{201, 400, 401, 403, 422, 500}},
+		{http.MethodPatch, "/api/v1/me/tokens/{id}", TagAuth, AuthUser, true, []int{200, 400, 401, 403, 404, 422, 500}},
 		{http.MethodDelete, "/api/v1/me/tokens/{id}", TagAuth, AuthUser, false, []int{204, 401, 403, 404, 500}},
 	}
 
@@ -795,6 +853,10 @@ func TestWebAuthRouteRegistry(t *testing.T) {
 	deleteToken := specs["DELETE /api/v1/me/tokens/{id}"]
 	if len(deleteToken.PathParams) != 1 || deleteToken.PathParams[0].Name != "id" {
 		t.Fatalf("delete token path params = %+v", deleteToken.PathParams)
+	}
+	renameToken := specs["PATCH /api/v1/me/tokens/{id}"]
+	if len(renameToken.PathParams) != 1 || renameToken.PathParams[0].Name != "id" {
+		t.Fatalf("rename token path params = %+v", renameToken.PathParams)
 	}
 
 	// Response DTO shapes documented for the listening/stars/token/list routes.

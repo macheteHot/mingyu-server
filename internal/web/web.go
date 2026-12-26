@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/macheteHot/mingyu-server/internal/ai"
 	"github.com/macheteHot/mingyu-server/internal/auth"
@@ -98,7 +99,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/api/admin/tokens":
 		s.handleTokens(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/admin/tokens/"):
-		s.handleTokenDelete(w, r)
+		s.handleTokenItem(w, r)
 	case r.URL.Path == "/api/admin/plugins":
 		s.handlePlugins(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/admin/plugins/"):
@@ -443,9 +444,9 @@ func (s *Server) tokensFor(w http.ResponseWriter, r *http.Request, actor, user *
 	}
 }
 
-func (s *Server) handleTokenDelete(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodDelete {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "DELETE required"})
+func (s *Server) handleTokenItem(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodDelete && r.Method != http.MethodPatch {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "DELETE or PATCH required"})
 		return
 	}
 	user := s.currentUser(w, r)
@@ -458,7 +459,36 @@ func (s *Server) handleTokenDelete(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing token id"})
 		return
 	}
+	if r.Method == http.MethodPatch {
+		s.renameTokenFor(w, r, user, user, id)
+		return
+	}
 	s.deleteTokenFor(w, r, user, user, id)
+}
+
+func (s *Server) renameTokenFor(w http.ResponseWriter, r *http.Request, actor, user *store.User, id string) {
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := jsonDecode(w, r, 4096, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+		return
+	}
+	name := strings.TrimSpace(body.Name)
+	if name == "" || utf8.RuneCountInString(name) > 120 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "令牌名称需为 1–120 个字符"})
+		return
+	}
+	if err := s.auth.RenameToken(r.Context(), user.ID, id, name); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such token"})
+			return
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot rename token"})
+		return
+	}
+	s.log.Info("client token renamed", "actor", actor.ID, "owner", user.ID, "tokenID", id)
+	writeJSON(w, http.StatusOK, map[string]string{"id": id, "name": name})
 }
 
 func (s *Server) deleteTokenFor(w http.ResponseWriter, r *http.Request, actor, user *store.User, id string) {

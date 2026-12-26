@@ -92,6 +92,19 @@ func (s *Store) Token(ctx context.Context, id string) (*Token, error) {
 	return &t, nil
 }
 
+// RenameToken only renames a token that belongs to userID.
+func (s *Store) RenameToken(ctx context.Context, userID, tokenID, name string) error {
+	res, err := s.db.ExecContext(ctx, `update user_token set name = ? where id = ? and user_id = ?`, name, tokenID, userID)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // DeleteToken only deletes a token that belongs to userID.
 func (s *Store) DeleteToken(ctx context.Context, userID, tokenID string) error {
 	res, err := s.db.ExecContext(ctx, `delete from user_token where id = ? and user_id = ?`, tokenID, userID)

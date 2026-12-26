@@ -91,11 +91,14 @@ func (s *Server) handleUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if tokenID, ok := strings.CutPrefix(tail, "tokens/"); ok && tokenID != "" && !strings.Contains(tokenID, "/") {
-			if r.Method != http.MethodDelete {
+			switch r.Method {
+			case http.MethodPatch:
+				s.renameTokenFor(w, r, self, target, tokenID)
+			case http.MethodDelete:
+				s.deleteTokenFor(w, r, self, target, tokenID)
+			default:
 				w.WriteHeader(405)
-				return
 			}
-			s.deleteTokenFor(w, r, self, target, tokenID)
 			return
 		}
 		w.WriteHeader(404)

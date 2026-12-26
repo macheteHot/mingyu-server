@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/macheteHot/mingyu-server/internal/auth"
@@ -60,6 +61,20 @@ func TestProvisionAndManageTokens(t *testing.T) {
 	if bytes.Contains(raw, []byte(created.Token)) || !bytes.Contains(raw, []byte(created.ID)) {
 		t.Fatal("unexpected token list")
 	}
+	call("viewer", "PATCH", path+"/"+created.ID, `{"name":"renamed"}`, 403)
+	call("alice", "PATCH", path+"/"+created.ID, `{"name":"   "}`, 400)
+	call("alice", "PATCH", path+"/"+created.ID, `{"name":"`+strings.Repeat("x", 121)+`"}`, 400)
+	renamed := call("alice", "PATCH", path+"/"+created.ID, `{"name":" Panel 2 "}`, 200)
+	if !bytes.Contains(renamed, []byte(`"name":"Panel 2"`)) {
+		t.Fatalf("rename response = %s", renamed)
+	}
+	if tok, err := rig.store.Token(ctx, created.ID); err != nil || tok.Name != "Panel 2" {
+		t.Fatalf("renamed token = %+v %v", tok, err)
+	}
+	if raw := call("alice", "GET", path, "", 200); !bytes.Contains(raw, []byte("Panel 2")) {
+		t.Fatalf("renamed token missing from list: %s", raw)
+	}
+	call("alice", "PATCH", "users/"+rig.user.ID+"/tokens/"+created.ID, `{"name":"nope"}`, 404)
 	call("viewer", "DELETE", path+"/"+created.ID, "", 403)
 	call("alice", "DELETE", "users/"+rig.user.ID+"/tokens/"+created.ID, "", 404)
 	call("Panel", "GET", "me", "", 200)
@@ -67,6 +82,17 @@ func TestProvisionAndManageTokens(t *testing.T) {
 	if _, err := s.auth.AuthenticateAPIKey(ctx, created.Token, "local"); err == nil {
 		t.Fatal("revoked token accepted")
 	}
+
+	// A user can rename and delete their own tokens through /api/admin/tokens.
+	var own struct{ ID, Token string }
+	if err := json.Unmarshal(call("alice", "POST", "tokens", `{"name":"own"}`, 201), &own); err != nil || own.ID == "" {
+		t.Fatal("expected a self token")
+	}
+	call("alice", "PATCH", "tokens/"+own.ID, `{"name":"own renamed"}`, 200)
+	if tok, err := rig.store.Token(ctx, own.ID); err != nil || tok.Name != "own renamed" {
+		t.Fatalf("self renamed token = %+v %v", tok, err)
+	}
+	call("alice", "DELETE", "tokens/"+own.ID, "", 204)
 }
 
 func TestUserManagement(t *testing.T) {

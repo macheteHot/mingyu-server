@@ -55,6 +55,10 @@ func (s *Service) ListTokens(ctx context.Context, userID string) ([]store.Token,
 	return s.store.TokensByUser(ctx, userID)
 }
 
+func (s *Service) RenameToken(ctx context.Context, userID, tokenID, name string) error {
+	return s.store.RenameToken(ctx, userID, tokenID, name)
+}
+
 func (s *Service) DeleteToken(ctx context.Context, userID, tokenID string) error {
 	return s.store.DeleteToken(ctx, userID, tokenID)
 }

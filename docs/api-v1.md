@@ -231,6 +231,7 @@ bitrate fits the requested cap.
 | `POST` | `/api/v1/auth/totp/login` | Auth | public | TOTP login |
 | `GET` | `/api/v1/me/tokens` | Auth | authenticated | List current user's API tokens |
 | `POST` | `/api/v1/me/tokens` | Auth | authenticated | Create an API token for the current user |
+| `PATCH` | `/api/v1/me/tokens/{id}` | Auth | authenticated | Rename one of the current user's API tokens |
 | `DELETE` | `/api/v1/me/tokens/{id}` | Auth | authenticated | Revoke one of the current user's API tokens |
 | `GET` | `/api/v1/me` | Me | authenticated | Current user profile |
 | `GET` | `/api/v1/me/avatar` | Me | authenticated or signed URL | Current user's avatar JPEG |
@@ -780,6 +781,42 @@ Schema: [`CreateTokenRequest`](#createtokenrequest)
 | 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 422 | name is required or exceeds 120 characters | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 500 | Could not create token | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+
+#### `PATCH /api/v1/me/tokens/{id}`
+
+- **Operation ID:** `patchRenameMyToken`
+- **Tag:** Auth
+- **Auth:** authenticated: bearer token, `X-API-Key`, or same-origin session cookie
+
+**Summary:** Rename one of the current user's API tokens
+
+Renames the caller's token by id. name is trimmed, required and capped at 120 characters. Tokens owned by other users are indistinguishable from unknown ids and return 404.
+
+**Path parameters**
+
+| Name | Type | Required | Description |
+|---|---|---|---|
+| `id` | `string` | yes | Token id |
+
+**Request body** (`application/json`, required)
+
+Schema: [`RenameTokenRequest`](#renametokenrequest)
+
+| Field | Type | Required | Nullable |
+|---|---|---|---|
+| `name` | `string` | yes | no |
+
+**Responses**
+
+| Status | Description | Body | Headers |
+|---|---|---|---|
+| 200 | Token renamed | [`TokenDTO`](#tokendto) (`application/json`) | — |
+| 400 | Malformed JSON body | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 401 | Missing or invalid token | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 404 | Token not found for this user | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 422 | name is required or exceeds 120 characters | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 500 | Could not rename token | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 
 #### `DELETE /api/v1/me/tokens/{id}`
 
@@ -3739,6 +3776,12 @@ Empty collections encode as `[]`.
 | `method` | `string` | yes | no |
 | `publicKey` | `any` | no | no |
 | `totp` | `TOTPSetup` | no | yes |
+
+### RenameTokenRequest
+
+| Field | Type | Required | Nullable |
+|---|---|---|---|
+| `name` | `string` | yes | no |
 
 ### ReorderPlaylistEntriesRequest
 

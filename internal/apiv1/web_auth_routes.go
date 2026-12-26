@@ -66,6 +66,10 @@ type CreateTokenRequest struct {
 	Name string `json:"name"`
 }
 
+type RenameTokenRequest struct {
+	Name string `json:"name"`
+}
+
 type CreatedTokenResponse struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
@@ -286,6 +290,28 @@ func webAuthRoutes() []RouteSpec {
 				{Status: http.StatusForbidden, Type: ErrorResponse{}, Description: "Cross-site cookie-authenticated request rejected"},
 				{Status: http.StatusUnprocessableEntity, Type: ErrorResponse{}, Description: "name is required or exceeds 120 characters"},
 				{Status: http.StatusInternalServerError, Type: ErrorResponse{}, Description: "Could not create token"},
+			},
+		},
+		{
+			Method:      http.MethodPatch,
+			Pattern:     "/api/v1/me/tokens/{id}",
+			Summary:     "Rename one of the current user's API tokens",
+			Description: "Renames the caller's token by id. name is trimmed, required and capped at 120 characters. Tokens owned by other users are indistinguishable from unknown ids and return 404.",
+			Tag:         TagAuth,
+			Auth:        AuthUser,
+			Handler:     (*Server).handleRenameMyToken,
+			RequestType: RenameTokenRequest{},
+			PathParams: []ParamSpec{
+				{Name: "id", Type: "string", Description: "Token id", Required: true},
+			},
+			ResponseTypes: []ResponseSpec{
+				{Status: http.StatusOK, Type: TokenDTO{}, Description: "Token renamed"},
+				{Status: http.StatusBadRequest, Type: ErrorResponse{}, Description: "Malformed JSON body"},
+				{Status: http.StatusUnauthorized, Type: ErrorResponse{}, Description: "Missing or invalid token"},
+				{Status: http.StatusForbidden, Type: ErrorResponse{}, Description: "Cross-site cookie-authenticated request rejected"},
+				{Status: http.StatusNotFound, Type: ErrorResponse{}, Description: "Token not found for this user"},
+				{Status: http.StatusUnprocessableEntity, Type: ErrorResponse{}, Description: "name is required or exceeds 120 characters"},
+				{Status: http.StatusInternalServerError, Type: ErrorResponse{}, Description: "Could not rename token"},
 			},
 		},
 		{
@@ -971,6 +997,54 @@ func (s *Server) handleCreateMyToken(w http.ResponseWriter, r *http.Request) {
 		Prefix:    tok.Prefix,
 		CreatedAt: tok.CreatedAt,
 	})
+}
+
+func (s *Server) handleRenameMyToken(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeError(w, http.StatusNotFound, CodeNotFound, "Token not found", nil)
+		return
+	}
+	var req RenameTokenRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, "Invalid JSON body", nil)
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" || utf8.RuneCountInString(name) > maxTokenNameLen {
+		writeError(w, http.StatusUnprocessableEntity, CodeValidationFailed,
+			fmt.Sprintf("name is required and must be at most %d characters", maxTokenNameLen), nil)
+		return
+	}
+	if s.auth == nil || s.store == nil {
+		writeError(w, http.StatusInternalServerError, CodeInternalError, "Auth service unavailable", nil)
+		return
+	}
+	if err := s.auth.RenameToken(r.Context(), user.ID, id, name); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, CodeNotFound, "Token not found", nil)
+			return
+		}
+		if s.log != nil {
+			s.log.Warn("apiv1 rename token", "user", user.ID, "token", id, "err", err)
+		}
+		writeError(w, http.StatusInternalServerError, CodeInternalError, "Could not rename token", nil)
+		return
+	}
+	tok, err := s.store.Token(r.Context(), id)
+	if err != nil {
+		if s.log != nil {
+			s.log.Warn("apiv1 load renamed token", "user", user.ID, "id", id, "err", err)
+		}
+		writeError(w, http.StatusInternalServerError, CodeInternalError, "Could not rename token", nil)
+		return
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	writeJSON(w, http.StatusOK, tokenToDTO(*tok))
 }
 
 func (s *Server) handleDeleteMyToken(w http.ResponseWriter, r *http.Request) {

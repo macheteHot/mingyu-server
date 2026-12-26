@@ -6,13 +6,14 @@ import {
   Card,
   Flex,
   Input,
+  Modal,
   Popconfirm,
   Space,
   Table,
   Tag,
   Typography,
 } from 'antd'
-import { CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons'
+import { CopyOutlined, DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons'
 import { ApiError, api } from './api'
 import { useT } from './i18n'
 import { palette } from './theme'
@@ -35,6 +36,9 @@ export default function Tokens({ me, userID }: Props) {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [creating, setCreating] = useState(false)
+  const [editing, setEditing] = useState<Token | null>(null)
+  const [editName, setEditName] = useState('')
+  const [renaming, setRenaming] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -68,6 +72,27 @@ export default function Tokens({ me, userID }: Props) {
       setError(err instanceof ApiError ? err.message : t('创建失败'))
     } finally {
       setCreating(false)
+    }
+  }
+
+  const rename = async () => {
+    if (!editing || renaming) return
+    const trimmed = editName.trim()
+    if (!trimmed) return
+    setRenaming(true)
+    try {
+      const updated = await api<{ id: string; name: string }>(
+        `${endpoint}/${encodeURIComponent(editing.id)}`,
+        { method: 'PATCH', body: JSON.stringify({ name: trimmed }) },
+      )
+      setTokens((prev) => prev.map((tok) => (tok.id === updated.id ? { ...tok, name: updated.name } : tok)))
+      if (created?.id === updated.id) setCreated({ ...created, name: updated.name })
+      setEditing(null)
+      message.success(t('令牌已重命名'))
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t('重命名失败'))
+    } finally {
+      setRenaming(false)
     }
   }
 
@@ -218,23 +243,54 @@ export default function Tokens({ me, userID }: Props) {
               key: 'actions',
               align: 'right',
               render: (_, token) => (
-                <Popconfirm
-                  title={t('删除令牌「{0}」?', token.name)}
-                  okText={t('删除')}
-                  cancelText={t('取消')}
-                  okButtonProps={{ danger: true }}
-                  onConfirm={() => void remove(token.id)}
-                >
-                  <Button size="small" danger icon={<DeleteOutlined />}>
-                    {t('删除')}
+                <Space size={6}>
+                  <Button
+                    size="small"
+                    icon={<EditOutlined />}
+                    onClick={() => {
+                      setEditing(token)
+                      setEditName(token.name)
+                    }}
+                  >
+                    {t('重命名')}
                   </Button>
-                </Popconfirm>
+                  <Popconfirm
+                    title={t('删除令牌「{0}」?', token.name)}
+                    okText={t('删除')}
+                    cancelText={t('取消')}
+                    okButtonProps={{ danger: true }}
+                    onConfirm={() => void remove(token.id)}
+                  >
+                    <Button size="small" danger icon={<DeleteOutlined />}>
+                      {t('删除')}
+                    </Button>
+                  </Popconfirm>
+                </Space>
               ),
             },
           ]}
         />
         {error ? <Alert type="error" showIcon message={error} style={{ marginTop: 12 }} /> : null}
       </Card>
+
+      <Modal
+        open={editing !== null}
+        title={t('重命名令牌')}
+        okText={t('保存')}
+        cancelText={t('取消')}
+        confirmLoading={renaming}
+        onOk={() => void rename()}
+        onCancel={() => setEditing(null)}
+        destroyOnHidden
+      >
+        <Input
+          value={editName}
+          maxLength={120}
+          placeholder={t('设备名,例如 Pixel 7')}
+          onChange={(event) => setEditName(event.target.value)}
+          onPressEnter={() => void rename()}
+        />
+      </Modal>
     </>
   )
 }

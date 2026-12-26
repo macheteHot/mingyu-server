@@ -11,6 +11,7 @@ export const en: Record<string, string> = {
     '. Create a separate token for each device and delete it when no longer needed. Tokens work like passwords, so never share them.',
   '从未': 'Never',
   '令牌已删除': 'Token deleted',
+  '令牌已重命名': 'Token renamed',
   '你使用恢复码登录。出于安全考虑，请先绑定一个新的 Passkey 或 TOTP 验证器，完成后系统会生成新的恢复码。':
     'You signed in with a recovery code. For security, bind a new Passkey or TOTP authenticator first; the system will generate new recovery codes when you finish.',
   '使用 Passkey 注册': 'Register with Passkey',
@@ -113,6 +114,9 @@ export const en: Record<string, string> = {
   '最近活动': 'Last active',
   '有效期至': 'Expires at',
   '服务器地址:本服务地址': 'Server address: this service URL',
+  '重命名': 'Rename',
+  '重命名令牌': 'Rename token',
+  '重命名失败': 'Failed to rename',
   '服务器未启用 Passkey 或 TOTP，无法重新绑定。':
     'Server has neither Passkey nor TOTP enabled, so rebinding is unavailable.',
   '服务器未启用 Passkey 或 TOTP，暂时无法完成注册。':
