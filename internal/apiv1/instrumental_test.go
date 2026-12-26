@@ -3,15 +3,13 @@ package apiv1
 import (
 	"net/http"
 	"testing"
-
-	"github.com/macheteHot/mingyu-server/internal/lyric"
 )
 
 func TestSongInstrumentalFlagAndLyricsMarker(t *testing.T) {
 	env := newTestEnv(t)
 	ctx := t.Context()
-	if err := env.lyrics.ApplyInstrumental(ctx, "so-1", env.user.ID); err != nil {
-		t.Fatalf("apply instrumental: %v", err)
+	if err := env.lyrics.SetUserInstrumental(ctx, "so-1", env.user.ID, true); err != nil {
+		t.Fatalf("set instrumental vote: %v", err)
 	}
 
 	rec := env.request(t, http.MethodGet, "/api/v1/songs/so-1", nil, nil)
@@ -38,9 +36,8 @@ func TestSongInstrumentalFlagAndLyricsMarker(t *testing.T) {
 		t.Fatalf("non-instrumental lyrics = %+v", other)
 	}
 
-	// The instrumental source is protected and shows up as a manual version.
-	if got, _ := env.store.Lyric(ctx, "so-1"); got == nil || got.Origin != "manual" ||
-		got.Source != lyric.SourceInstrumental {
-		t.Fatalf("stored instrumental lyric = %+v", got)
+	// The community vote does not write a stored instrumental placeholder lyric.
+	if got, _ := env.store.Lyric(ctx, "so-1"); got != nil {
+		t.Fatalf("stored lyric should stay empty: %+v", got)
 	}
 }

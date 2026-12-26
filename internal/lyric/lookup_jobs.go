@@ -47,6 +47,11 @@ func (s *Service) processLocalOne(ctx context.Context, t store.Track) {
 		s.recordMatch(t, store.LyricMatch{Provider: "lrclib-local", Result: "failed", Detail: err.Error()})
 		return
 	}
+	if res != nil && (res.Instrumental || res.Source == SourceInstrumental) {
+		// Pure-music status is community-voted now; do not store the legacy
+		// fixed placeholder lyric from providers.
+		res = nil
+	}
 	if res == nil {
 		_ = s.st.SetLyricLocal(ctx, t.ID, "miss")
 		s.recordMatch(t, store.LyricMatch{Provider: "lrclib-local", Result: "local-miss",
@@ -99,6 +104,9 @@ func (s *Service) processOne(ctx context.Context, t store.Track) (stop, local bo
 	}
 
 	res, err := s.MatchOnline(ctx, t)
+	if err == nil && res != nil && (res.Instrumental || res.Source == SourceInstrumental) {
+		res = nil
+	}
 	switch {
 	case err != nil:
 		if _, cooling := asCooling(err); cooling {

@@ -3,7 +3,6 @@ package apiv1
 import (
 	"context"
 
-	"github.com/macheteHot/mingyu-server/internal/lyric"
 	"github.com/macheteHot/mingyu-server/internal/store"
 )
 
@@ -586,7 +585,6 @@ func (s *Server) SongDTO(t store.Track, starredAt string) Song {
 		BitDepth:      bitDepth,
 		Channels:      t.Channels,
 		Source:        "local",
-		Instrumental:  t.LyricSource == lyric.SourceInstrumental,
 		Streamable:    playable,
 		Downloadable:  playable,
 		Starred:       starred,
@@ -626,11 +624,7 @@ func (s *Server) SongList(ctx context.Context, userID string, tracks []store.Tra
 		out = append(out, dto)
 	}
 	if s.lyrics != nil && len(out) > 0 {
-		fallback := make(map[string]bool, len(tracks))
-		for i, t := range tracks {
-			fallback[t.ID] = out[i].Instrumental
-		}
-		if states, err := s.lyrics.EffectiveInstrumentalMap(ctx, userID, fallback); err == nil {
+		if states, err := s.lyrics.EffectiveInstrumentalMap(ctx, userID, ids); err == nil {
 			for i := range out {
 				out[i].Instrumental = states[tracks[i].ID]
 			}

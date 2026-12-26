@@ -246,27 +246,3 @@ func TestRequestPrioritisesRequestedTrack(t *testing.T) {
 		t.Fatalf("local retry = %+v, %v", local, err)
 	}
 }
-
-func TestApplyInstrumentalStoresFixedPureMusicLyric(t *testing.T) {
-	ctx := context.Background()
-	svc, st, root, id := newTestService(t)
-	if err := svc.ApplyInstrumental(ctx, id, "admin-1"); err != nil {
-		t.Fatalf("apply instrumental: %v", err)
-	}
-	stored, err := st.Lyric(ctx, id)
-	if err != nil || stored == nil {
-		t.Fatalf("stored lyric = %v, %v", stored, err)
-	}
-	if stored.Source != SourceInstrumental || stored.Content != InstrumentalLRC ||
-		stored.Origin != store.LyricOriginManual || stored.ManualBy != "admin-1" {
-		t.Fatalf("stored instrumental = %+v", stored)
-	}
-	track, err := st.Track(ctx, id)
-	if err != nil || track.LyricState != store.LyricDone || track.LyricSource != SourceInstrumental {
-		t.Fatalf("track state = %+v, %v", track, err)
-	}
-	sidecar := filepath.Join(root, "Artist", "Album", "01 Title.lrc")
-	if data, err := os.ReadFile(sidecar); err != nil || string(data) != InstrumentalLRC {
-		t.Fatalf("instrumental sidecar = %q, %v", data, err)
-	}
-}

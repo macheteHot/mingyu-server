@@ -46,7 +46,7 @@ func lyricsRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/songs/{id}/lyrics",
 			Summary:     "All lyric layers for a song",
-			Description: "Returns the source lyric layer and, when the requested language differs from the source language and a translation exists, one matching translation layer with line timing and word cue timing. The target language comes from the `lang` query parameter (BCP-47-ish, e.g. zh-Hans, en, ja) or the Accept-Language header, falling back to zh-Hans. When the requested language equals the source language only the source layer is returned with translationState=none and no translation work is queued. Missing translations return the source layer with translationState=pending and create/merge a translation queue task: standard users wait for admin approval unless their account disables lyric approval (`translationRequest.state=waiting_approval`), while admins and approval-free users queue immediately (`queued` or `waiting_model`). Approved tasks are processed by the background translation worker; ready results are returned on the next request. Main layers use lang \"und\"; translation layers use the requested normalized language. offsetMs is the caller's effective offset (their own calibration vote, else the shared consensus); line and cue timestamps stay on the base clock and clients add offsetMs. singers lists performers/groups with id, name and role (lead/other/chorus/harmony); each lyric line with attribution carries singerId and speaker labels are stripped from text and cue text. Real performer names are preserved; generic placeholder labels (Singer A, Chorus, Harmony and legacy Chinese placeholders) return an empty name. Roles are derived from line counts (most lines is lead) with explicit Chorus/Harmony labels keeping their roles; generated solo lyrics without labels fall back to the track artist as lead, while untagged scraped/manual lyrics have singers []. Also reports lyric origin (scraped/generated/manual), source language, authoritative status, version, translation origin, translationState (translated/none/pending) instrumental is true when the stored lyric is the fixed pure-music marker, and the caller's high-precision request state with canRequest. layers is [] when no lyrics exist. Supports ETag and If-None-Match (304); the ETag includes lyric metadata, target language, singer attribution and request state.",
+			Description: "Returns the source lyric layer and, when the requested language differs from the source language and a translation exists, one matching translation layer with line timing and word cue timing. The target language comes from the `lang` query parameter (BCP-47-ish, e.g. zh-Hans, en, ja) or the Accept-Language header, falling back to zh-Hans. When the requested language equals the source language only the source layer is returned with translationState=none and no translation work is queued. Missing translations return the source layer with translationState=pending and create/merge a translation queue task: standard users wait for admin approval unless their account disables lyric approval (`translationRequest.state=waiting_approval`), while admins and approval-free users queue immediately (`queued` or `waiting_model`). Approved tasks are processed by the background translation worker; ready results are returned on the next request. Main layers use lang \"und\"; translation layers use the requested normalized language. offsetMs is the caller's effective offset (their own calibration vote, else the shared consensus); line and cue timestamps stay on the base clock and clients add offsetMs. singers lists performers/groups with id, name and role (lead/other/chorus/harmony); each lyric line with attribution carries singerId and speaker labels are stripped from text and cue text. Real performer names are preserved; generic placeholder labels (Singer A, Chorus, Harmony and legacy Chinese placeholders) return an empty name. Roles are derived from line counts (most lines is lead) with explicit Chorus/Harmony labels keeping their roles; generated solo lyrics without labels fall back to the track artist as lead, while untagged scraped/manual lyrics have singers []. Also reports lyric origin (scraped/generated/manual), source language, authoritative status, version, translation origin, translationState (translated/none/pending) instrumental is true when the caller's effective community vote marks the song as pure music (own vote, otherwise strict majority; ties default to non-instrumental), and the caller's high-precision request state with canRequest. layers is [] when no lyrics exist. Supports ETag and If-None-Match (304); the ETag includes lyric metadata, target language, singer attribution and request state.",
 			Tag:         TagLyrics,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleSongLyrics,
@@ -134,7 +134,7 @@ func lyricsRoutes() []RouteSpec {
 			Method:      http.MethodPut,
 			Pattern:     "/api/v1/songs/{id}/lyrics/instrumental",
 			Summary:     "Vote whether a song is pure music",
-			Description: "Stores the authenticated user's vote on whether the song is instrumental (pure music) or not. The caller's own vote takes precedence for them; users without a vote follow the strict majority of all votes, falling back to the admin override and stored lyric state when there is no majority. Repeated calls replace the caller's single vote. Works without existing lyrics.",
+			Description: "Stores the authenticated user's vote on whether the song is instrumental (pure music) or not. The caller's own vote takes precedence for them; users without a vote follow the strict majority of all votes, with ties or no votes defaulting to non-instrumental. Repeated calls replace the caller's single vote. Works without existing lyrics.",
 			Tag:         TagLyrics,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleSongLyricsInstrumentalVote,
@@ -187,7 +187,7 @@ func (s *Server) handleSongLyrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	effectiveInstrumental := stored != nil && stored.Source == lyric.SourceInstrumental
+	effectiveInstrumental := false
 	if s.lyrics != nil {
 		if value, voteErr := s.lyrics.EffectiveInstrumentalFor(ctx, track.ID, user.ID); voteErr == nil {
 			effectiveInstrumental = value
@@ -196,12 +196,10 @@ func (s *Server) handleSongLyrics(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if effectiveInstrumental {
-		if stored == nil || stored.Source != lyric.SourceInstrumental {
-			stored = &store.Lyric{TrackID: track.ID, Source: lyric.SourceInstrumental, Content: lyric.InstrumentalLRC, Synced: true}
-		}
+		stored = &store.Lyric{TrackID: track.ID, Source: lyric.SourceInstrumental, Content: lyric.InstrumentalLRC, Synced: true}
 	} else if stored != nil && stored.Source == lyric.SourceInstrumental {
-		// The community effectively voted this track as non-instrumental; do not
-		// show the pure-music placeholder as real lyrics.
+		// Legacy pure-music placeholder rows are not real lyrics; the vote table
+		// is the only source of truth for instrumental status.
 		stored = nil
 	}
 

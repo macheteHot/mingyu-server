@@ -380,7 +380,6 @@ func (s *Server) handleLyricInstrumental(w http.ResponseWriter, r *http.Request)
 	var body struct {
 		TrackID  string `json:"trackId"`
 		Decision string `json:"decision"`
-		Apply    bool   `json:"apply"`
 	}
 	if err := jsonDecode(w, r, 4096, &body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
@@ -397,34 +396,6 @@ func (s *Server) handleLyricInstrumental(w http.ResponseWriter, r *http.Request)
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid decision"})
 		return
-	}
-	if body.Apply {
-		if s.lyrics == nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "lyrics service unavailable"})
-			return
-		}
-		if decision == "instrumental" {
-			if err := s.lyrics.ApplyInstrumental(r.Context(), trackID, admin.ID); err != nil {
-				if errors.Is(err, store.ErrNotFound) {
-					writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such track"})
-					return
-				}
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot save instrumental lyrics: " + err.Error()})
-				return
-			}
-		} else {
-			stored, err := s.lyrics.Get(r.Context(), trackID)
-			if err != nil {
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot read lyrics"})
-				return
-			}
-			if stored != nil && stored.Source == lyric.SourceInstrumental {
-				if err := s.lyrics.Clear(r.Context(), trackID); err != nil {
-					writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot clear instrumental lyrics"})
-					return
-				}
-			}
-		}
 	}
 	if err := s.store.SetLyricInstrumentalOverride(r.Context(), trackID, decision, admin.ID); err != nil {
 		if errors.Is(err, store.ErrNotFound) {

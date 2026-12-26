@@ -102,29 +102,25 @@ func (s *Store) LyricInstrumentalVotesForTracks(ctx context.Context, trackIDs []
 	return out, rows.Err()
 }
 
-// InstrumentalOverridesForTracks returns admin override decisions by track id.
-func (s *Store) InstrumentalOverridesForTracks(ctx context.Context, trackIDs []string) (map[string]string, error) {
-	out := map[string]string{}
-	if len(trackIDs) == 0 {
-		return out, nil
+// migrateInstrumentalVotes converts legacy fixed pure-music lyric rows into a
+// single vote from the first administrator, then removes the placeholder lyrics.
+// The vote table is the only source of truth for instrumental status.
+func migrateInstrumentalVotes(tx *sql.Tx) error {
+	if _, err := tx.Exec(`
+		insert or ignore into lyric_instrumental_vote (track_id, user_id, instrumental, updated_at)
+		select l.track_id,
+		       (select u.id from user u where u.is_admin = 1 order by u.created_at, u.id limit 1),
+		       1, ?
+		  from lyric l
+		 where l.source = 'instrumental'
+		   and exists (select 1 from user u where u.is_admin = 1)`, Now()); err != nil {
+		return err
 	}
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(trackIDs)), ",")
-	args := make([]any, len(trackIDs))
-	for i, id := range trackIDs {
-		args[i] = id
+	if _, err := tx.Exec(`delete from lyric where source = 'instrumental'`); err != nil {
+		return err
 	}
-	rows, err := s.db.QueryContext(ctx,
-		`select track_id, decision from lyric_instrumental_override where track_id in (`+placeholders+`)`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id, decision string
-		if err := rows.Scan(&id, &decision); err != nil {
-			return nil, err
-		}
-		out[id] = decision
-	}
-	return out, rows.Err()
+	_, err := tx.Exec(`update track set lyric_state = 'none', lyric_source = ''
+		where lyric_source = 'instrumental'
+		  and not exists (select 1 from lyric where lyric.track_id = track.id)`)
+	return err
 }

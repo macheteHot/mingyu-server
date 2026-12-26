@@ -42,7 +42,7 @@ func ConsensusInstrumental(votes []store.LyricInstrumentalVote) (instrumental bo
 	}
 }
 
-func effectiveInstrumental(votes []store.LyricInstrumentalVote, userID, override string, fallback bool) bool {
+func effectiveInstrumental(votes []store.LyricInstrumentalVote, userID string) bool {
 	if strings.TrimSpace(userID) != "" {
 		for _, vote := range votes {
 			if vote.UserID == userID {
@@ -53,71 +53,32 @@ func effectiveInstrumental(votes []store.LyricInstrumentalVote, userID, override
 	if value, decided := ConsensusInstrumental(votes); decided {
 		return value
 	}
-	switch strings.TrimSpace(override) {
-	case "instrumental":
-		return true
-	case "not_instrumental":
-		return false
-	}
-	return fallback
+	return false
 }
 
 // EffectiveInstrumentalFor returns the instrumental state for userID: their own
-// vote when present, otherwise the majority vote, then the admin override, then
-// the stored lyric's instrumental source.
+// vote when present, otherwise the strict majority vote, otherwise false.
+// Stored lyrics and the high-precision override table do not participate.
 func (s *Service) EffectiveInstrumentalFor(ctx context.Context, trackID, userID string) (bool, error) {
 	votes, err := s.st.LyricInstrumentalVotes(ctx, trackID)
 	if err != nil {
 		return false, err
 	}
-	if strings.TrimSpace(userID) != "" {
-		for _, vote := range votes {
-			if vote.UserID == userID {
-				return vote.Instrumental, nil
-			}
-		}
-	}
-	if value, decided := ConsensusInstrumental(votes); decided {
-		return value, nil
-	}
-	override, err := s.st.InstrumentalOverride(ctx, trackID)
-	if err != nil {
-		return false, err
-	}
-	switch strings.TrimSpace(override) {
-	case "instrumental":
-		return true, nil
-	case "not_instrumental":
-		return false, nil
-	}
-	stored, err := s.st.Lyric(ctx, trackID)
-	if err != nil {
-		return false, err
-	}
-	return stored != nil && stored.Source == SourceInstrumental, nil
+	return effectiveInstrumental(votes, userID), nil
 }
 
 // EffectiveInstrumentalMap computes the state for many tracks in batch.
-// fallback maps track id to the stored lyric fallback (source == instrumental).
-func (s *Service) EffectiveInstrumentalMap(ctx context.Context, userID string, fallback map[string]bool) (map[string]bool, error) {
-	out := make(map[string]bool, len(fallback))
-	if len(fallback) == 0 {
+func (s *Service) EffectiveInstrumentalMap(ctx context.Context, userID string, trackIDs []string) (map[string]bool, error) {
+	out := make(map[string]bool, len(trackIDs))
+	if len(trackIDs) == 0 {
 		return out, nil
 	}
-	ids := make([]string, 0, len(fallback))
-	for id := range fallback {
-		ids = append(ids, id)
-	}
-	votes, err := s.st.LyricInstrumentalVotesForTracks(ctx, ids)
+	votes, err := s.st.LyricInstrumentalVotesForTracks(ctx, trackIDs)
 	if err != nil {
 		return nil, err
 	}
-	overrides, err := s.st.InstrumentalOverridesForTracks(ctx, ids)
-	if err != nil {
-		return nil, err
-	}
-	for _, id := range ids {
-		out[id] = effectiveInstrumental(votes[id], userID, overrides[id], fallback[id])
+	for _, id := range trackIDs {
+		out[id] = effectiveInstrumental(votes[id], userID)
 	}
 	return out, nil
 }

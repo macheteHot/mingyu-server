@@ -96,19 +96,16 @@ func TestUserInstrumentalVotesAndEffective(t *testing.T) {
 		t.Fatal("majority false should apply to non-voters")
 	}
 
-	// With no votes, the admin override is the fallback.
-	var extraID string
-	if err := st.DB().QueryRow(`select id from track where id = ?`, id).Scan(&extraID); err != nil {
+	// Old stored instrumental state and the high-precision override no longer
+	// affect the community instrumental flag: clearing votes falls back to false.
+	if _, err := st.DB().ExecContext(ctx, `delete from lyric_instrumental_vote where track_id = ?`, id); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.SetLyricInstrumentalOverride(ctx, id, "instrumental", userA.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.DB().ExecContext(ctx, `delete from lyric_instrumental_vote where track_id = ?`, id); err != nil {
-		t.Fatal(err)
-	}
-	if !effective("new-user") {
-		t.Fatal("admin override fallback should be instrumental")
+	if effective("new-user") {
+		t.Fatal("old admin override should not control the instrumental flag")
 	}
 	if err := svc.SetUserInstrumental(ctx, id, "missing-user", true); err == nil {
 		t.Fatal("missing user should be rejected")

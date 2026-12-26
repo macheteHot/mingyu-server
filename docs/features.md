@@ -115,8 +115,10 @@ source. The core only reads the user-provided dump file; it does not bundle,
 download or redistribute it. Matching, deduplication, translation queues,
 versioning, offsets and manual edits remain in the core. Clients can also vote
 whether a track is pure music through `PUT /api/v1/songs/{id}/lyrics/instrumental`:
-each user sees their own vote, while non-voters follow the strict majority (with
-the admin override and stored lyric state as fallback on ties).
+each user sees their own vote, while non-voters follow the strict majority; ties
+or missing votes default to non-instrumental. The vote table is the single
+source of truth; legacy fixed pure-music lyric rows are migrated into one admin
+vote and removed.
 
 ### Metadata cleanup
 

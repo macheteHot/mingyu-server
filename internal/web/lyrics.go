@@ -37,7 +37,7 @@ type lyricRow struct {
 	Locked           bool     `json:"locked"`
 }
 
-func (s *Server) toLyricRow(t store.Track, stored store.Lyric, ok bool) lyricRow {
+func (s *Server) toLyricRow(t store.Track, stored store.Lyric, ok, instrumental bool) lyricRow {
 	row := lyricRow{
 		ArtistID: t.ArtistID, AlbumID: t.AlbumID,
 		ID:           t.ID,
@@ -48,16 +48,13 @@ func (s *Server) toLyricRow(t store.Track, stored store.Lyric, ok bool) lyricRow
 		Source:       t.OriginType,
 		State:        t.LyricState,
 		LyricSource:  t.LyricSource,
-		Instrumental: t.LyricSource == lyric.SourceInstrumental,
+		Instrumental: instrumental,
 		Locked:       t.Locked,
 	}
 	if t.HasCover {
 		row.Cover = s.coverRef(t.AlbumID)
 	}
 	if ok {
-		if stored.Source == lyric.SourceInstrumental {
-			row.Instrumental = true
-		}
 		row.Synced = stored.Synced
 		row.WordSynced = stored.WordTiming != ""
 		row.Translated = stored.Translated
@@ -111,7 +108,8 @@ type lyricListResponse struct {
 
 // handleLyrics lists tracks with their lyric state for the admin page.
 func (s *Server) handleLyrics(w http.ResponseWriter, r *http.Request) {
-	if s.requireAdmin(w, r) == nil {
+	admin := s.requireAdmin(w, r)
+	if admin == nil {
 		return
 	}
 	if r.Method != http.MethodGet {
@@ -187,10 +185,17 @@ func (s *Server) handleLyrics(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot read lyrics"})
 		return
 	}
+	states := map[string]bool{}
+	if s.lyrics != nil {
+		if states, err = s.lyrics.EffectiveInstrumentalMap(r.Context(), admin.ID, ids); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot read instrumental votes"})
+			return
+		}
+	}
 	items := make([]lyricRow, 0, len(tracks))
 	for _, t := range tracks {
 		stored, ok := storedLyrics[t.ID]
-		items = append(items, s.toLyricRow(t, stored, ok))
+		items = append(items, s.toLyricRow(t, stored, ok, states[t.ID]))
 	}
 	status := s.lyrics.Status()
 	status.Pending = counts[store.LyricPending] + counts[store.LyricNone] + counts[store.LyricFailed]
@@ -299,7 +304,13 @@ func (s *Server) handleLyricTrack(w http.ResponseWriter, r *http.Request) {
 		if l != nil {
 			stored, ok = *l, true
 		}
-		out := map[string]any{"track": s.toLyricRow(*t, stored, ok)}
+		instrumental := false
+		if s.lyrics != nil {
+			if value, voteErr := s.lyrics.EffectiveInstrumentalFor(r.Context(), t.ID, admin.ID); voteErr == nil {
+				instrumental = value
+			}
+		}
+		out := map[string]any{"track": s.toLyricRow(*t, stored, ok, instrumental)}
 		if l != nil {
 			out["content"] = l.Content
 			out["source"] = l.Source

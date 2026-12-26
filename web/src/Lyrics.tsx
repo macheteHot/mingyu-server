@@ -30,7 +30,6 @@ import {
   FieldTimeOutlined,
   ReloadOutlined,
   SearchOutlined,
-  SoundOutlined,
   SyncOutlined,
   UploadOutlined,
 } from '@ant-design/icons'
@@ -55,7 +54,6 @@ type LyricRow = {
   source: string
   state: string
   lyricSource: string
-  instrumental: boolean
   synced: boolean
   wordSynced?: boolean
   translated: boolean
@@ -332,7 +330,6 @@ export default function Lyrics() {
   const [saving, setSaving] = useState(false)
   const [loadingEditor, setLoadingEditor] = useState(false)
   const [clearing, setClearing] = useState('')
-  const [instrumentalSaving, setInstrumentalSaving] = useState('')
 
   const status = list?.status
   const running = Boolean(status?.running)
@@ -681,31 +678,6 @@ export default function Lyrics() {
     }
   }
 
-  const setInstrumental = async (row: LyricRow, next: boolean) => {
-    setInstrumentalSaving(row.id)
-    setError('')
-    try {
-      await api('/api/admin/lyrics/instrumental', {
-        method: 'POST',
-        body: JSON.stringify({
-          trackId: row.id,
-          decision: next ? 'instrumental' : 'not_instrumental',
-          apply: true,
-        }),
-      })
-      message.success(
-        next
-          ? t('已标记为纯音乐: {0} · {1}', row.artist, row.title)
-          : t('已取消纯音乐: {0} · {1}', row.artist, row.title),
-      )
-      void loadList()
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : t('保存失败'))
-    } finally {
-      setInstrumentalSaving('')
-    }
-  }
-
   const clearLyrics = (row: LyricRow) => {
     modal.confirm({
       title: t('清除歌词'),
@@ -885,7 +857,7 @@ export default function Lyrics() {
     {
       title: t('操作'),
       key: 'actions',
-      width: 205,
+      width: 170,
       align: 'right',
       fixed: 'right',
       render: (_, row) => (
@@ -911,26 +883,6 @@ export default function Lyrics() {
             aria-label={t('编辑')}
             onClick={() => void openEditor(row)}
           />
-          <Popconfirm
-            title={row.instrumental ? t('取消纯音乐') : t('标记为纯音乐')}
-            description={
-              row.instrumental
-                ? t('将清除纯音乐歌词，恢复普通歌词匹配。')
-                : t('将歌词替换为纯音乐提示，并禁止高精度歌词请求。')
-            }
-            okText={row.instrumental ? t('取消纯音乐') : t('标记为纯音乐')}
-            cancelText={t('取消')}
-            onConfirm={() => void setInstrumental(row, !row.instrumental)}
-          >
-            <Button
-              size="small"
-              type={row.instrumental ? 'primary' : 'default'}
-              icon={<SoundOutlined />}
-              title={row.instrumental ? t('取消纯音乐') : t('标记为纯音乐')}
-              aria-label={row.instrumental ? t('取消纯音乐') : t('标记为纯音乐')}
-              loading={instrumentalSaving === row.id}
-            />
-          </Popconfirm>
           <Popconfirm
             title={t('清除「{0}」的歌词?', row.title)}
             description={t('同名的歌词文件(.lrc/.ttml/.yaml)也会删除。')}
@@ -1143,7 +1095,7 @@ export default function Lyrics() {
             columns={columns}
             loading={loading}
             size="small"
-            scroll={{ x: 1085 }}
+            scroll={{ x: 1050 }}
             pagination={{
               current: page,
               pageSize,
