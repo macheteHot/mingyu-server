@@ -1,16 +1,8 @@
 import { useState } from 'react'
-import { Alert, Button, Card, Flex, Segmented, Space, Tag, Typography, Upload } from 'antd'
-import {
-  DeleteOutlined,
-  IdcardOutlined,
-  LogoutOutlined,
-  SafetyCertificateOutlined,
-  TranslationOutlined,
-  UploadOutlined,
-} from '@ant-design/icons'
+import { Alert, Button, Card, Flex, Space, Tabs, Tag, Typography, Upload } from 'antd'
+import { DeleteOutlined, UploadOutlined } from '@ant-design/icons'
 import { api } from './api'
-import { useLang, useT, type Lang } from './i18n'
-import { logout } from './logout'
+import { useT } from './i18n'
 import Avatar from './Avatar'
 import { squareJpeg } from './image'
 import { palette } from './theme'
@@ -25,9 +17,9 @@ type Props = {
 
 export default function Profile({ me, onUpdated }: Props) {
   const t = useT()
-  const { lang, changeLang } = useLang()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [tab, setTab] = useState<'security' | 'tokens'>(me.builtin ? 'security' : 'tokens')
 
   const upload = async (file: File) => {
     setBusy(true)
@@ -58,25 +50,8 @@ export default function Profile({ me, onUpdated }: Props) {
     }
   }
 
-  const logoutAccount = async () => {
-    setBusy(true)
-    setError('')
-    try {
-      await logout()
-      await onUpdated()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('退出登录失败'))
-      setBusy(false)
-    }
-  }
-
   const login = me.demoMode ? t('演示模式') : me.devMode ? t('开发模式') : t('内置账号')
   const role = me.isAdmin ? t('管理员') : t('普通用户')
-  const meta = [
-    { label: t('账号来源'), value: login, icon: <IdcardOutlined /> },
-    { label: t('账号角色'), value: role, icon: <SafetyCertificateOutlined /> },
-    { label: t('头像状态'), value: me.hasAvatar ? t('已设置') : t('未设置'), icon: <IdcardOutlined /> },
-  ]
 
   return (
     <>
@@ -129,79 +104,32 @@ export default function Profile({ me, onUpdated }: Props) {
                   {t('移除头像')}
                 </Button>
               ) : null}
-              <Button
-                icon={<LogoutOutlined />}
-                danger
-                disabled={busy}
-                onClick={() => void logoutAccount()}
-              >
-                {t('退出登录')}
-              </Button>
             </Space>
 
             {error ? <Alert type="error" showIcon message={error} style={{ marginTop: 12 }} /> : null}
           </div>
         </Flex>
 
-        <Flex gap={12} wrap style={{ marginTop: 20 }}>
-          {meta.map((item) => (
-            <Flex
-              key={item.label}
-              align="center"
-              gap={10}
-              style={{
-                flex: '1 1 180px',
-                minWidth: 0,
-                padding: '10px 14px',
-                border: `1px solid ${palette.border}`,
-                borderRadius: 12,
-                background: palette.panel2,
-              }}
-            >
-              <Typography.Text type="secondary" style={{ fontSize: 16 }}>
-                {item.icon}
-              </Typography.Text>
-              <Flex vertical style={{ minWidth: 0, lineHeight: 1.35 }}>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  {item.label}
-                </Typography.Text>
-                <Typography.Text strong ellipsis>
-                  {item.value}
-                </Typography.Text>
-              </Flex>
-            </Flex>
-          ))}
-        </Flex>
       </Card>
 
-      <Card size="small" style={{ marginBottom: 16, borderColor: palette.border }}>
-        <Flex align="center" justify="space-between" gap={12} wrap>
-          <Flex align="center" gap={10}>
-            <Typography.Text type="secondary" style={{ fontSize: 18 }}>
-              <TranslationOutlined />
-            </Typography.Text>
-            <div>
-              <Typography.Text strong>{t('界面语言')}</Typography.Text>
-              <div>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  {t('默认跟随系统语言')}
-                </Typography.Text>
-              </div>
-            </div>
-          </Flex>
-          <Segmented
-            value={lang}
-            onChange={(value) => changeLang(value as Lang)}
-            options={[
-              { label: '中文', value: 'zh' },
-              { label: 'English', value: 'en' },
-            ]}
-          />
-        </Flex>
+      <Card
+        size="small"
+        style={{ marginBottom: 16, borderColor: palette.border }}
+        styles={{ body: { padding: '0 16px' } }}
+      >
+        <Tabs
+          activeKey={tab}
+          onChange={(key) => setTab(key as 'security' | 'tokens')}
+          tabBarStyle={{ marginBottom: 0 }}
+          items={[
+            ...(me.builtin ? [{ key: 'security', label: t('账号安全') }] : []),
+            { key: 'tokens', label: t('客户端令牌') },
+          ]}
+        />
       </Card>
 
-      {me.builtin ? <Security onUpdated={onUpdated} /> : null}
-      <Tokens me={me} />
+      {tab === 'security' && me.builtin ? <Security onUpdated={onUpdated} /> : null}
+      {tab === 'tokens' ? <Tokens me={me} /> : null}
     </>
   )
 }

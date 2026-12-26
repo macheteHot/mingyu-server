@@ -24,7 +24,7 @@ type Props = {
   userID?: string
 }
 
-export default function Tokens({ me, userID }: Props) {
+export default function Tokens({ userID }: Props) {
   const t = useT()
   const endpoint = userID
     ? `/api/admin/users/${encodeURIComponent(userID)}/tokens`
@@ -119,15 +119,6 @@ export default function Tokens({ me, userID }: Props) {
 
   return (
     <>
-      <Flex align="baseline" justify="space-between" gap={16} style={{ margin: '26px 0 14px' }}>
-        <Typography.Title level={5} style={{ margin: 0 }}>
-          {t('客户端令牌')}
-        </Typography.Title>
-        <Typography.Text type="secondary">
-          {t('音乐客户端用令牌代替密码登录,明文只在创建时显示一次')}
-        </Typography.Text>
-      </Flex>
-
       {created ? (
         <Card
           style={{ marginBottom: 16, borderColor: palette.accent }}
@@ -140,51 +131,27 @@ export default function Tokens({ me, userID }: Props) {
             </Button>
             <Button onClick={() => setCreated(null)}>{t('我已保存,关闭')}</Button>
           </Space>
-          <Typography.Paragraph type="secondary" style={{ margin: '12px 0 0' }}>
-            {t('把它填进客户端的「密码 / API Key」。关闭后就再也看不到明文了。')}
-          </Typography.Paragraph>
         </Card>
       ) : null}
 
-      <Flex gap={16} wrap align="stretch" style={{ marginBottom: 16 }}>
-        <Card title={t('创建令牌')} style={{ flex: '1 1 420px', minWidth: 0 }}>
-          <Space.Compact style={{ width: '100%' }}>
-            <Input
-              value={name}
-              placeholder={t('设备名,例如 Pixel 7')}
-              onChange={(event) => setName(event.target.value)}
-              onPressEnter={() => void create()}
-            />
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              loading={creating}
-              onClick={() => void create()}
-            >
-              {t('创建')}
-            </Button>
-          </Space.Compact>
-        </Card>
-
-        <Card title={t('客户端怎么填')} style={{ flex: '1 1 420px', minWidth: 0 }}>
-          <Typography.Paragraph type="secondary">
-            {t('服务器地址:本服务地址')}
-            <br />
-            {t('API 根路径:')}<Typography.Text code>{window.location.origin}/api/v1</Typography.Text>
-            <br />
-            {t('用户名:')}<Typography.Text code>{me.username}</Typography.Text>
-            <br />
-            {t('API 令牌:上面生成的令牌')}
-          </Typography.Paragraph>
-          <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
-            {t('请求时在头部携带 ')}<Typography.Text code>{t('Authorization: Bearer <令牌>')}</Typography.Text>{' '}
-            {t('或 ')}<Typography.Text code>{t('X-API-Key: <令牌>')}</Typography.Text>
-            {t('。每台设备单独建一个令牌,不用了就删掉;令牌等同密码,不要发给别人。')}
-          </Typography.Paragraph>
-        </Card>
-      </Flex>
-
       <Card title={t('已创建的令牌')}>
+        <Flex gap={8} wrap style={{ marginBottom: 12 }}>
+          <Input
+            value={name}
+            placeholder={t('设备名,例如 Pixel 7')}
+            onChange={(event) => setName(event.target.value)}
+            onPressEnter={() => void create()}
+            style={{ maxWidth: 280 }}
+          />
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            loading={creating}
+            onClick={() => void create()}
+          >
+            {t('添加')}
+          </Button>
+        </Flex>
         <Table<Token>
           rowKey="id"
           scroll={{ x: 530 }}

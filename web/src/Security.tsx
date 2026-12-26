@@ -310,14 +310,36 @@ export default function Security({ onUpdated }: Props) {
         <Alert type="error" showIcon message={error} style={{ marginBottom: 16 }} />
       ) : null}
 
-      {recoveryCodes ? (
-        <RecoveryCodes
-          codes={recoveryCodes}
-          style={{ marginBottom: 16 }}
-          onConfirm={() => setRecoveryCodes(null)}
-          confirmText={t('我已保存，关闭')}
-        />
-      ) : null}
+      <Flex gap={16} wrap align="stretch" style={{ marginBottom: 16 }}>
+      <Card
+        title={t('恢复码')}
+        style={{ flex: '1 1 460px', minWidth: 0, height: '100%', order: 1 }}
+        loading={loading && !summary}
+      >
+        <Flex align="center" justify="space-between" gap={16} wrap>
+          <Flex vertical gap={4}>
+            <Typography.Text>
+              {t('剩余可用恢复码：')}<Typography.Text strong>{summary?.recoveryRemaining ?? 0}</Typography.Text>
+            </Typography.Text>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {t('恢复码用于在无法使用通行密钥和验证器时登录。重新生成后，旧恢复码将全部失效。')}
+            </Typography.Text>
+          </Flex>
+          <Popconfirm
+            title={t('重新生成恢复码？')}
+            description={t('所有旧的恢复码会立即失效，新恢复码只显示一次。')}
+            okText={t('重新生成')}
+            cancelText={t('取消')}
+            okButtonProps={{ danger: true }}
+            disabled={busy === 'recovery'}
+            onConfirm={() => void regenerateRecovery()}
+          >
+            <Button danger loading={busy === 'recovery'}>
+              {t('重新生成恢复码')}
+            </Button>
+          </Popconfirm>
+        </Flex>
+      </Card>
 
       <Card
         title={
@@ -326,7 +348,7 @@ export default function Security({ onUpdated }: Props) {
             <span>{t('通行密钥（Passkey）')}</span>
           </Space>
         }
-        style={{ marginBottom: 16 }}
+        style={{ flex: '1 1 100%', minWidth: 0, order: 3 }}
         loading={loading && !summary}
       >
         <Typography.Paragraph type="secondary" style={{ marginTop: 0 }}>
@@ -412,7 +434,7 @@ export default function Security({ onUpdated }: Props) {
             <span>{t('TOTP 身份验证器')}</span>
           </Space>
         }
-        style={{ marginBottom: 16 }}
+        style={{ flex: '1 1 460px', minWidth: 0, height: '100%', order: 2 }}
         loading={loading && !summary}
       >
         {summary?.totpEnabled ? (
@@ -528,32 +550,16 @@ export default function Security({ onUpdated }: Props) {
           </Flex>
         )}
       </Card>
+      </Flex>
 
-      <Card title={t('恢复码')} style={{ marginBottom: 16 }} loading={loading && !summary}>
-        <Flex align="center" justify="space-between" gap={16} wrap>
-          <Flex vertical gap={4}>
-            <Typography.Text>
-              {t('剩余可用恢复码：')}<Typography.Text strong>{summary?.recoveryRemaining ?? 0}</Typography.Text>
-            </Typography.Text>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {t('恢复码用于在无法使用通行密钥和验证器时登录。重新生成后，旧恢复码将全部失效。')}
-            </Typography.Text>
-          </Flex>
-          <Popconfirm
-            title={t('重新生成恢复码？')}
-            description={t('所有旧的恢复码会立即失效，新恢复码只显示一次。')}
-            okText={t('重新生成')}
-            cancelText={t('取消')}
-            okButtonProps={{ danger: true }}
-            disabled={busy === 'recovery'}
-            onConfirm={() => void regenerateRecovery()}
-          >
-            <Button danger loading={busy === 'recovery'}>
-              {t('重新生成恢复码')}
-            </Button>
-          </Popconfirm>
-        </Flex>
-      </Card>
+      {recoveryCodes ? (
+        <RecoveryCodes
+          codes={recoveryCodes}
+          style={{ marginBottom: 16 }}
+          onConfirm={() => setRecoveryCodes(null)}
+          confirmText={t('我已保存，关闭')}
+        />
+      ) : null}
 
       <Card
         title={t('登录会话')}

@@ -13,6 +13,8 @@ export const en: Record<string, string> = {
   '曲库': 'Library',
   '我的歌单': 'Playlists',
   '个人信息': 'Profile',
+  '个人资料': 'Profile',
+  '账号信息': 'Account info',
   '使用帮助': 'Help',
   '内容维护': 'Content',
   '管理概览': 'Dashboard',
