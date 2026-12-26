@@ -381,9 +381,9 @@ function InstrumentalNoteIcon({ marked }: { marked: boolean }) {
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <path d="M10.2 18.2V4.8c2.7.6 4.8 2.2 5.9 4.4v3.3c-1.3-2.2-3.3-3.5-5.9-4" />
-      <ellipse cx="7.4" cy="18.2" rx="3.1" ry="2.3" transform="rotate(-18 7.4 18.2)" />
-      {marked ? <path d="M4.5 4.5l15 15" /> : null}
+      <path d="M10.2 18.2V4.8c2.7.6 4.8 2.2 5.9 4.4v3.3c-1.3-2.2-3.3-3.5-5.9-4" fill="currentColor" />
+      <ellipse cx="7.4" cy="18.2" rx="3.1" ry="2.3" transform="rotate(-18 7.4 18.2)" fill="currentColor" />
+      {marked ? <path d="M4.5 4.5l15 15" fill="none" /> : null}
     </svg>
   )
 }
@@ -1008,6 +1008,7 @@ export function PlayerProvider({
                   seek={seek}
                   options={lyricOptions}
                   onOptions={setLyricOptions}
+                  instrumental={instrumental}
                   onInstrumentalChange={setInstrumental}
                   externalReload={lyricsReload}
                   onClose={() => expand(false)}

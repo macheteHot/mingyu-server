@@ -4,6 +4,7 @@ import {
   ArrowDownOutlined,
   CheckOutlined,
   CloseOutlined,
+  CommentOutlined,
   InfoCircleFilled,
   AudioOutlined,
   ReloadOutlined,
@@ -241,6 +242,7 @@ export default function PlayerLyricsPanel({
   onClose,
   options,
   onOptions,
+  instrumental: instrumentalProp,
   onInstrumentalChange,
   externalReload,
 }: {
@@ -251,6 +253,7 @@ export default function PlayerLyricsPanel({
   onClose: () => void
   options?: LyricOptions
   onOptions?: (value: LyricOptions) => void
+  instrumental?: boolean
   onInstrumentalChange?: (value: boolean) => void
   externalReload?: number
 }) {
@@ -308,18 +311,28 @@ export default function PlayerLyricsPanel({
     })
   }
 
-  // Load lyrics when the panel is open or the track changes.
+  // Load lyrics when the panel is open or the track changes. Temporary songs
+  // and pure-music tracks never request lyrics; they show a fixed state instead.
   useEffect(() => {
     if (!current) return
     let cancelled = false
     setLyrics(null)
     setMeta(null)
     setLyricsError('')
-    setLyricsLoading(true)
     setRequesting(false)
     setOffsetMs(0)
     setSavedOffsetMs(0)
-    onInstrumentalChange?.(false)
+    if (!current.local) {
+      onInstrumentalChange?.(false)
+      setLyricsLoading(false)
+      return
+    }
+    if (instrumentalProp) {
+      onInstrumentalChange?.(true)
+      setLyricsLoading(false)
+      return
+    }
+    setLyricsLoading(true)
     api<V1LyricsResponse>(`/api/v1/songs/${encodeURIComponent(current.id)}/lyrics`)
       .then((data) => {
         if (cancelled) return
@@ -335,8 +348,11 @@ export default function PlayerLyricsPanel({
     return () => {
       cancelled = true
     }
-  }, [current?.id, reload, externalReload])
+  }, [current?.id, current?.local, instrumentalProp, reload, externalReload])
 
+  const isTemporarySong = !current.local
+  const isInstrumental = Boolean(meta?.instrumental) || Boolean(instrumentalProp)
+  const hidesLyricModes = isTemporarySong || isInstrumental
   const requestState = meta?.request?.state ?? 'none'
   const progressLabel = requestProgressLabel(requestState, meta?.progress)
   const pollActive = pollingStates.has(requestState)
@@ -643,18 +659,22 @@ export default function PlayerLyricsPanel({
                     {t('放大')}
                   </button>
                 </div>
-                <button
-                  disabled={lyricsLoading}
-                  onClick={() => {
-                    setReload((n) => n + 1)
-                    setMenu(false)
-                  }}
-                >
-                  <ReloadOutlined />
-                  {t('重新加载歌词')}
-                </button>
-                {toggle('bilingual', t('显示翻译'), <TranslationOutlined />)}
-                {toggle('karaoke', t('逐字高亮'), <AudioOutlined />)}
+                {!hidesLyricModes ? (
+                  <>
+                    <button
+                      disabled={lyricsLoading}
+                      onClick={() => {
+                        setReload((n) => n + 1)
+                        setMenu(false)
+                      }}
+                    >
+                      <ReloadOutlined />
+                      {t('重新加载歌词')}
+                    </button>
+                    {toggle('bilingual', t('显示翻译'), <TranslationOutlined />)}
+                    {toggle('karaoke', t('逐字高亮'), <AudioOutlined />)}
+                  </>
+                ) : null}
                 <small>{t('来源：{0}', lyrics?.source || t('未知'))}</small>
               </div>
             }
@@ -689,7 +709,8 @@ export default function PlayerLyricsPanel({
           aria-label={t('关闭歌词')}
         />
       </header>
-      {meta?.translationRequest &&
+      {!hidesLyricModes &&
+      meta?.translationRequest &&
       translationRequestState !== 'none' &&
       translationRequestState !== 'completed' ? (
         <div className="lyrics-request">
@@ -698,7 +719,8 @@ export default function PlayerLyricsPanel({
           </Typography.Text>
         </div>
       ) : null}
-      {meta?.request &&
+      {!hidesLyricModes &&
+      meta?.request &&
       !(meta.authoritative || meta.origin === 'manual') &&
       (meta.request.canRequest || requestState !== 'none') ? (
         <div className="lyrics-request">
@@ -727,7 +749,7 @@ export default function PlayerLyricsPanel({
           ) : null}
         </div>
       ) : null}
-      {lyrics?.synced ? (
+      {!hidesLyricModes && lyrics?.synced ? (
         <div className="lyrics-offset">
           <Space size={8}>
             <Button
@@ -777,6 +799,17 @@ export default function PlayerLyricsPanel({
         className={lyrics && !lyrics.synced ? 'lyrics-scroll plain' : 'lyrics-scroll'}
         style={{ overflowY: 'auto', flex: 1, minHeight: 0 }}
       >
+        {isTemporarySong ? (
+          <div className="lyrics-state">
+            <CommentOutlined />
+            <Typography.Text strong>{t('收藏或加入播放列表后，将自动请求歌词')}</Typography.Text>
+          </div>
+        ) : isInstrumental ? (
+          <div className="lyrics-state instrumental">
+            <Typography.Text strong>{t('纯音乐，请欣赏')}</Typography.Text>
+          </div>
+        ) : (
+          <>
         {lyricsLoading ? (
           <Typography.Text type="secondary">{t('加载歌词…')}</Typography.Text>
         ) : null}
@@ -822,6 +855,8 @@ export default function PlayerLyricsPanel({
               </div>
             ))
           : null}
+          </>
+        )}
       </div>
     </section>
   )
