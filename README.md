@@ -9,9 +9,9 @@ Mingyu Server is a self-hosted music server built around a local library, with f
 ## Features
 
 - **Local library**: incremental scans, automatic organization, cover and lyric sidecars, metadata editing, locking
-- **Playback**: direct streaming or shared ffmpeg transcode cache, HTTP Range/ETag, signed media URLs, queue and history
+- **Playback**: direct local streaming, shared ffmpeg transcode cache, and a core-managed temporary playback cache for source tracks (probe, faststart remux/transcode when needed), HTTP Range/ETag, signed media URLs, queue and history
 - **First-party source plugins**: audio sources, lyrics and metadata are separate services configured in the admin UI
-- **Downloads**: source tracks added to favorites or playlists (or downloaded explicitly by an admin) are persisted into the library and indexed like local files; ordinary playback only streams temporarily
+- **Downloads**: source tracks added to favorites or playlists (or downloaded explicitly by an admin) are persisted into the library and indexed like local files; ordinary playback only uses the temporary core playback cache and is not added to the library
 - **Lyrics**: plugin providers plus an optional user-provided local database, matching, bilingual translation, word-level timing and high-precision generation
 - **AI helper**: OpenAI-compatible metadata cleanup, search ranking, private FM recommendations and lyric translation (configured in the admin UI)
 - **Accounts and APIs**: Passkey, TOTP, recovery codes, invite registration, client tokens and the `/api/v1` JSON API

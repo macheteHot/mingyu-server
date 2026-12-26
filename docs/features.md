@@ -48,10 +48,15 @@ Users and admins have separate sidebars; admins enter the admin area with
   metadata editing and locking.
 - Direct local streaming or shared ffmpeg transcode cache, HTTP Range/ETag and
   signed media URLs.
-- Ordinary playback of source tracks streams temporarily without persisting them.
-  Tracks are downloaded and persisted into the library when a user favorites or
-  adds them to a playlist (or when an administrator downloads explicitly), and
-  metadata cleanup runs only after the track is stored in the library.
+- Source tracks are played from a core-managed temporary playback cache
+  (`AppDataPath/cache/playback/`, TTL + capacity cleanup). The core downloads
+  the full `source.stream` body once, probes codec/container, applies faststart
+  remux or transcoding only when needed, and serves Range/Seek itself. Ordinary
+  playback does not add the track to the library or write library files.
+- Tracks are downloaded and persisted into the library when a user favorites or
+  adds them to a playlist (or when an administrator downloads explicitly),
+  reusing the cached original when present; metadata cleanup runs only after
+  the track is stored in the library.
 - Playlists, favorites, recent plays, queue state and now-playing reports are
   stored in SQLite.
 - `/api/v1/stats` exposes read-only library counts and live now-playing cards
@@ -86,8 +91,10 @@ of source plugins:
 - Each source can declare `url_patterns`. Pasted URLs are routed to the most
   specific matching plugin (generic `*` patterns are lowest priority), then to
   the configured source order. Direct audio links are handled as direct audio.
-- Source plugins that ship lyrics, thumbnails or byte-range streams are used
-  through the same plugin protocol.
+- Source plugins that ship lyrics, thumbnails or audio streams (`source.stream`)
+  are used through the same plugin protocol. Plugins only return upstream data;
+  caching, link metadata cache, format probing, faststart remux/transcoding,
+  Range/Seek and cache cleanup are owned by the core.
 
 ### Lyrics
 
