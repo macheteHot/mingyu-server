@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Alert,
   Button,
@@ -7,19 +7,13 @@ import {
   Flex,
   Input,
   Pagination,
-  QRCode,
   Segmented,
   Spin,
   Typography,
 } from 'antd'
-import {
-  CaretRightOutlined,
-  DownOutlined,
-  MobileOutlined,
-  ReloadOutlined,
-  UpOutlined,
-} from '@ant-design/icons'
+import { CaretRightOutlined, ReloadOutlined } from '@ant-design/icons'
 import { api } from './api'
+import AppHandoffCard, { useIsMobile } from './AppHandoff'
 import { useT } from './i18n'
 import { Credits, Like, entityPath, useMusic } from './Music'
 import { BatchPlay, QueueActions, usePlayer, type PlayerSong } from './player'
@@ -162,177 +156,6 @@ export function SmartList({ kind, title, more }: { kind: string; title: string; 
     </section>
   )
 }
-type AppHandoff = { code: string; serverUrl: string; expiresAt: string }
-type AppHandoffTokenList = { items?: unknown[] } | unknown[]
-
-function AppHandoffCard() {
-  const t = useT()
-  const [linked, setLinked] = useState<boolean | null>(null)
-  const [open, setOpen] = useState(false)
-  const [handoff, setHandoff] = useState<AppHandoff | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
-  const [now, setNow] = useState(() => Date.now())
-
-  const load = useCallback(async () => {
-    setLoading(true)
-    setError('')
-    try {
-      const res = await api<AppHandoff>('/api/v1/auth/app-handoff', {
-        method: 'POST',
-      })
-      setHandoff(res)
-      setNow(Date.now())
-    } catch (err) {
-      setHandoff(null)
-      setError(err instanceof Error ? err.message : t('生成登录二维码失败'))
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    let cancelled = false
-    api<AppHandoffTokenList>('/api/v1/me/tokens')
-      .then((data) => {
-        const items = Array.isArray(data) ? data : (data.items ?? [])
-        if (cancelled) return
-        setLinked(items.length > 0)
-        setOpen(items.length === 0)
-      })
-      .catch(() => {
-        if (cancelled) return
-        setLinked(false)
-        setOpen(true)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  useEffect(() => {
-    if (open && !handoff && !loading) void load()
-    // `loading` is intentionally omitted so a failed attempt does not loop.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, handoff, load])
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [])
-
-  if (linked === null) return null
-
-  const expiresAt = handoff ? Date.parse(handoff.expiresAt) : 0
-  const remaining = expiresAt ? Math.max(0, Math.ceil((expiresAt - now) / 1000)) : 0
-  const expired = !handoff || remaining <= 0
-  const link = handoff
-    ? `mingyu://login?server=${encodeURIComponent(handoff.serverUrl)}&code=${encodeURIComponent(handoff.code)}`
-    : ''
-
-  return (
-    <Card
-      style={{
-        marginBottom: 16,
-        borderColor: 'var(--border, #2a3542)',
-        background:
-          'radial-gradient(circle at 0% 0%, rgba(97,229,193,.10), transparent 46%), var(--panel, #141a23)',
-      }}
-      styles={{ body: { padding: open ? 20 : '12px 20px' } }}
-    >
-      <Flex align="center" justify="space-between" gap={12} wrap>
-        <Flex vertical gap={2}>
-          <Typography.Text strong style={{ fontSize: 16 }}>
-            {t('在鸣玉 App 中打开')}
-          </Typography.Text>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {linked
-              ? t('已连接客户端，需要扫码登录时展开')
-              : t('请使用 iPhone 相机扫描二维码，在鸣玉 App 中登录')}
-          </Typography.Text>
-        </Flex>
-        <Button
-          type="text"
-          icon={open ? <UpOutlined /> : <DownOutlined />}
-          onClick={() => setOpen((v) => !v)}
-        >
-          {open ? t('收起') : t('展开')}
-        </Button>
-      </Flex>
-      {open ? (
-        <Flex align="center" gap={20} wrap style={{ marginTop: 16 }}>
-          <div
-            className="qr-image"
-            style={{
-              flex: 'none',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            {expired ? (
-              <Typography.Text type="secondary" style={{ textAlign: 'center', padding: 12 }}>
-                {loading ? t('生成中…') : t('二维码已过期\n请刷新')}
-              </Typography.Text>
-            ) : (
-              <div style={{ position: 'relative', width: 160, height: 160 }}>
-                <QRCode
-                  value={link}
-                  size={160}
-                  errorLevel="H"
-                  bordered={false}
-                  color="#000000"
-                  bgColor="#ffffff"
-                />
-                <img
-                  src="/qr-logo.svg"
-                  alt=""
-                  style={{
-                    position: 'absolute',
-                    top: '50%',
-                    left: '50%',
-                    width: 40,
-                    height: 40,
-                    transform: 'translate(-50%, -50%)',
-                    pointerEvents: 'none',
-                  }}
-                />
-              </div>
-            )}
-          </div>
-          <Flex vertical gap={8} style={{ flex: 1, minWidth: 240 }}>
-            <Typography.Text>
-              {t('请使用 iPhone 相机扫描二维码，在鸣玉 App 中登录。')}
-            </Typography.Text>
-            <Typography.Text type="secondary">
-              {loading
-                ? t('正在生成登录二维码…')
-                : expired
-                  ? t('二维码已过期，请刷新后重新扫码')
-                  : t('二维码 {0} 秒内有效，仅可使用一次', remaining)}
-            </Typography.Text>
-            <Flex gap={8} wrap>
-              {expired ? (
-                <Button type="primary" icon={<MobileOutlined />} disabled>
-                  {t('打开 App')}
-                </Button>
-              ) : (
-                <Button type="primary" icon={<MobileOutlined />} href={link}>
-                  {t('打开 App')}
-                </Button>
-              )}
-              <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
-                {t('刷新二维码')}
-              </Button>
-            </Flex>
-            {error ? <Alert type="error" showIcon message={error} /> : null}
-          </Flex>
-        </Flex>
-      ) : null}
-    </Card>
-  )
-}
-
 function AlbumShelf({ title, albums }: { title: string; albums: V1Album[] }) {
   const t = useT()
   if (!albums.length) return null
@@ -361,6 +184,7 @@ function Home() {
   const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [stationBusy, setStationBusy] = useState('')
+  const mobile = useIsMobile()
 
   useEffect(() => {
     const controller = new AbortController()
@@ -475,7 +299,7 @@ function Home() {
           </Flex>
         </div>
       </div>
-      <AppHandoffCard />
+      {mobile ? <AppHandoffCard mobile /> : null}
       {error ? <Alert message={error} type="error" /> : null}
       {loading && !home ? (
         <Spin style={{ marginTop: 24 }} />

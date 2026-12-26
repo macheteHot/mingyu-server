@@ -17,6 +17,7 @@ import {
   SoundOutlined,
   TeamOutlined,
   ThunderboltOutlined,
+  TranslationOutlined,
   UnorderedListOutlined,
   UserOutlined,
 } from '@ant-design/icons'
@@ -28,15 +29,37 @@ import {
   Layout as AntLayout,
   Menu,
   Popconfirm,
+  Select,
   Typography,
   type MenuProps,
 } from 'antd'
 import Avatar from './Avatar'
+import AppHandoffCard from './AppHandoff'
 import { logout } from './logout'
-import { useT } from './i18n'
+import { useLang, useT, type Lang } from './i18n'
 import { palette } from './theme'
 import { ReadOnlyNotice } from './Music'
 import type { Me } from './types'
+
+function LanguageSelect() {
+  const t = useT()
+  const { lang, changeLang } = useLang()
+  return (
+    <div className="sider-lang">
+      <Select<Lang>
+        value={lang}
+        onChange={(value) => changeLang(value)}
+        prefix={<TranslationOutlined />}
+        options={[
+          { label: '中文', value: 'zh' },
+          { label: 'English', value: 'en' },
+        ]}
+        style={{ width: '100%' }}
+        aria-label={t('界面语言')}
+      />
+    </div>
+  )
+}
 
 export type Section =
   | 'overview'
@@ -187,11 +210,29 @@ export default function Layout({ me, section, onSelect, children }: Props) {
 
   const nav = (
     <div className="sider-inner">
-      <div className="brand">
+      <div
+        className="brand"
+        role="button"
+        tabIndex={0}
+        title={t('前往首页')}
+        onClick={() => select('overview')}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            select('overview')
+          }
+        }}
+      >
         <img className="brand-mark" src="/favicon.svg" alt="" />
         Mingyu
         {adminView ? <span className="admin-badge">{t('管理后台')}</span> : null}
       </div>
+
+      {!compact ? (
+        <div className="sider-handoff">
+          <AppHandoffCard mobile={false} />
+        </div>
+      ) : null}
 
       {adminView ? (
         <div className="admin-back-row">
@@ -248,6 +289,7 @@ export default function Layout({ me, section, onSelect, children }: Props) {
         selectedKeys={[section]}
         onClick={({ key }) => select(key as Section)}
       />
+      <LanguageSelect />
       <Popconfirm
         title={t('退出登录')}
         description={t('确定要退出当前账号吗？')}
@@ -303,8 +345,15 @@ export default function Layout({ me, section, onSelect, children }: Props) {
                 onClick={() => setDrawerOpen(true)}
                 aria-label={t('打开菜单')}
               />
-              <img className="brand-mark" src="/favicon.svg" alt="" />
-              <Typography.Text strong>{adminView ? t('管理后台') : 'Mingyu'}</Typography.Text>
+              <button
+                type="button"
+                className="mobile-brand"
+                title={t('前往首页')}
+                onClick={() => select('overview')}
+              >
+                <img className="brand-mark" src="/favicon.svg" alt="" />
+                <Typography.Text strong>{adminView ? t('管理后台') : 'Mingyu'}</Typography.Text>
+              </button>
             </Flex>
           ) : null}
           <div className={`page-head page-${section}`}>

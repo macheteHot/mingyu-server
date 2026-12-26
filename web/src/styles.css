@@ -105,6 +105,18 @@ body {
   font-weight: 600;
   letter-spacing: 0.01em;
   white-space: nowrap;
+  cursor: pointer;
+}
+.mobile-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }
 
 .brand-mark {
@@ -715,10 +727,26 @@ body {
   border-radius: 7px;
   object-fit: cover;
 }
+.sider-handoff {
+  flex-shrink: 0;
+  margin-bottom: 4px;
+}
+.sider-lang {
+  order: 2;
+  margin-top: auto;
+  flex-shrink: 0;
+}
+.sider-lang .ant-select {
+  padding-inline: 14px;
+}
+.sider-lang .ant-select-prefix {
+  margin-inline-end: 10px;
+  padding-inline-start: 2px;
+}
 .sider-inner > .ant-btn {
   order: 3;
   background: var(--panel);
-  margin-top: auto;
+  margin-top: 0;
   border: 1px solid var(--border);
   flex-shrink: 0;
 }
@@ -860,6 +888,17 @@ body {
 .mix-hero p {
   color: #d1e7e4;
   margin: 0 0 20px;
+}
+.mix-hero .ant-btn-default {
+  color: #f2fffb !important;
+  background: rgba(8, 28, 29, 0.62) !important;
+  border-color: rgba(134, 246, 223, 0.45) !important;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.18);
+}
+.mix-hero .ant-btn-default:hover {
+  color: #fff !important;
+  background: rgba(14, 45, 44, 0.85) !important;
+  border-color: #86f6df !important;
 }
 .mix-art {
   position: absolute;

@@ -6,6 +6,7 @@ export const en: Record<string, string> = {
   '换一批': 'New batch',
   '生成登录二维码失败': 'Failed to generate login QR code',
   '在鸣玉 App 中打开': 'Open in Mingyu App',
+  '登录到 App': 'Sign in to App',
   '请使用 iPhone 相机扫描二维码，在鸣玉 App 中登录':
     'Scan the QR code with your iPhone camera to sign in to the Mingyu App',
   '收起': 'Collapse',
