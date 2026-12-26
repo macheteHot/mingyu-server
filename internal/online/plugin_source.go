@@ -530,12 +530,13 @@ func (s *Service) ReloadPlugins(ctx context.Context) {
 		}
 		linkOnly := !m.Has(plugin.CapSourceSearch)
 		def := sourcecfg.Definition{
-			Name:     m.ID,
-			Label:    m.Label,
-			Prefix:   m.Prefix,
-			Aliases:  append([]string(nil), m.Aliases...),
-			LinkOnly: linkOnly,
-			Plugin:   true,
+			Name:        m.ID,
+			Label:       m.Label,
+			Prefix:      m.Prefix,
+			Aliases:     append([]string(nil), m.Aliases...),
+			URLPatterns: append([]string(nil), m.URLPatterns...),
+			LinkOnly:    linkOnly,
+			Plugin:      true,
 		}
 		rt.source = &pluginSource{
 			svc:      s,

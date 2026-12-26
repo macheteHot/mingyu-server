@@ -36,6 +36,7 @@ func fakePluginServer(t *testing.T) *httptest.Server {
 				plugin.CapSourceSearch, plugin.CapSourceMeta, plugin.CapSourceResolve,
 				plugin.CapSourceStream, plugin.CapSourceLyrics, plugin.CapSourceThumbnail,
 			},
+			URLPatterns: []string{"example.test", "*.alt.example.test"},
 			SettingsURL: "/ui",
 		})
 	})
@@ -136,6 +137,16 @@ func TestPluginSourceSearchResolveDownload(t *testing.T) {
 	}
 	if len(tracks) != 1 || tracks[0].Title != "夜曲" || tracks[0].Source != "fake" || tracks[0].Prefix != "fk" {
 		t.Fatalf("tracks = %+v", tracks)
+	}
+
+	// Pasting a URL routes to the plugin via manifest url_patterns.
+	prefix, ok := svc.matchURLSource(ctx, "https://music.example.test/watch?v=abc")
+	if !ok || prefix != "fk" {
+		t.Fatalf("matchURLSource = %q, %v; want fk, true", prefix, ok)
+	}
+	direct, ok := svc.directMatchURL(ctx, "https://music.example.test/watch?v=abc")
+	if !ok || len(direct) != 1 || direct[0].Source != "fake" || direct[0].Title != "夜曲" {
+		t.Fatalf("directMatchURL = %+v, %v", direct, ok)
 	}
 
 	// Resolve returns per-track headers, which the audio proxy must forward.
