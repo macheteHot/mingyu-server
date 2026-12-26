@@ -93,6 +93,20 @@ export const en: Record<string, string> = {
   '专辑（可选）': 'Album (optional)',
   '年份（可选）': 'Year (optional)',
 
+  '预览刮削结果': 'Preview cleanup result',
+  '确认刮削': 'Confirm cleanup',
+  '预览刮削失败': 'Failed to preview cleanup',
+  '请选择一个刮削结果': 'Select a cleanup result',
+  '模型清洗结果': 'Model cleanup result',
+  '元数据匹配结果': 'Metadata matches',
+  '没有匹配的元数据结果，将直接使用模型清洗结果。':
+    'No metadata matches; the model result will be used directly.',
+  '含封面': 'Has cover',
+  '仅使用模型清洗结果（不使用元数据）': 'Use the model cleanup result only (no metadata)',
+  '返回了多个匹配结果，请手动选择要使用的刮削结果。':
+    'Multiple matches were returned; select the cleanup result to use.',
+  '点击「预览刮削结果」后会先展示清洗结果和元数据匹配项，确认后才写入文件标签。':
+    'Clicking "Preview cleanup result" shows the model output and metadata matches first; file tags are written only after confirmation.',
   '强制刮削': 'Force clean',
   '请填写歌曲 ID': 'Song ID is required',
   '已强制刮削: {0} · {1}': 'Force cleaned: {0} · {1}',

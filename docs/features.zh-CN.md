@@ -88,8 +88,11 @@
 
 - 元数据来源优先级支持拖拽排序；关闭的来源排在下方且不参与排序
 - 没有可用或启用的元数据来源时跳过元数据补全，模型清洗仍正常工作
-- `POST /api/admin/ai/clean/track` 可按 `id` 同步强制刮削单曲（绕过锁定）；可附带
-  `title`、`artist`、`album`、`year` 字段覆盖模型结果并作为元数据补全依据
+- 强制刮削先预览再确认：`POST /api/admin/ai/clean/track/preview` 按 `id` 运行模型清洗并查询所有启用的元数据来源，
+  返回模型结果与全部匹配候选（可附带 `title`、`artist`、`album`、`year` 作为提示）；确认后调用
+  `POST /api/admin/ai/clean/track` 并传入预览 `token` 与 `selection`（`-1` 仅用模型结果，`>=0` 选用对应候选）
+  同步写入标签并绕过锁定
+- 元数据来源返回多个匹配时，管理页不会默认选中，必须由管理员手动选择后才能确认
 
 ### AI 模型
 

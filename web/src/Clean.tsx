@@ -11,6 +11,7 @@ import {
   InputNumber,
   Modal,
   Popconfirm,
+  Radio,
   Space,
   Switch,
   Table,
@@ -83,6 +84,30 @@ type ForceForm = {
   year: number
 }
 
+type ForceResult = {
+  title: string
+  artist: string
+  album: string
+  year: number
+}
+
+type ForceMetadataCandidate = {
+  source: string
+  sourceLabel: string
+  title: string
+  artist: string
+  album: string
+  year: number
+  coverUrl?: string
+}
+
+type ForcePreview = {
+  token: string
+  trackId: string
+  model: ForceResult
+  candidates: ForceMetadataCandidate[]
+}
+
 type CleanView = 'pending' | 'manual' | 'sources'
 
 const emptyForm: EditForm = { title: '', artist: '', album: '', year: 0 }
@@ -115,6 +140,11 @@ export default function Clean() {
   const [savingSources, setSavingSources] = useState(false)
   const [forceTarget, setForceTarget] = useState<CleanCandidate | null>(null)
   const [force, setForce] = useState<ForceForm>(emptyForce)
+  const [forceStage, setForceStage] = useState<'form' | 'preview'>('form')
+  const [forcePreview, setForcePreview] = useState<ForcePreview | null>(null)
+  const [forceChoice, setForceChoice] = useState<number | null>(null)
+  const [forceError, setForceError] = useState('')
+  const [previewing, setPreviewing] = useState(false)
   const [forcing, setForcing] = useState(false)
   const [dragSource, setDragSource] = useState<number | null>(null)
   const seq = useRef(0)
@@ -265,18 +295,70 @@ export default function Clean() {
   const openForce = (song: CleanCandidate) => {
     setForceTarget(song)
     setForce(emptyForce)
+    setForceStage('form')
+    setForcePreview(null)
+    setForceChoice(null)
+    setForceError('')
     setError('')
   }
 
   const closeForce = () => {
     setForceTarget(null)
     setForce(emptyForce)
+    setForceStage('form')
+    setForcePreview(null)
+    setForceChoice(null)
+    setForceError('')
+  }
+
+  const backToForceForm = () => {
+    setForceStage('form')
+    setForcePreview(null)
+    setForceChoice(null)
+    setForceError('')
+  }
+
+  const previewForce = async () => {
+    if (!forceTarget || previewing) return
+    setPreviewing(true)
+    setForceError('')
+    try {
+      const res = await api<{
+        ok: boolean
+        preview?: ForcePreview
+        error?: string
+      }>('/api/admin/ai/clean/track/preview', {
+        method: 'POST',
+        body: JSON.stringify({
+          id: forceTarget.id,
+          title: force.title.trim(),
+          artist: force.artist.trim(),
+          album: force.album.trim(),
+          year: force.year || 0,
+        }),
+      })
+      if (!res.ok || !res.preview) {
+        throw new Error(res.error || t('预览刮削失败'))
+      }
+      const candidates = res.preview.candidates || []
+      setForcePreview({ ...res.preview, candidates })
+      setForceChoice(candidates.length === 0 ? -1 : candidates.length === 1 ? 0 : null)
+      setForceStage('preview')
+    } catch (err) {
+      setForceError(err instanceof ApiError || err instanceof Error ? err.message : t('预览刮削失败'))
+    } finally {
+      setPreviewing(false)
+    }
   }
 
   const forceClean = async () => {
-    if (!forceTarget) return
+    if (!forceTarget || !forcePreview) return
+    if (forceChoice === null) {
+      setForceError(t('请选择一个刮削结果'))
+      return
+    }
     setForcing(true)
-    setError('')
+    setForceError('')
     try {
       const res = await api<{
         ok: boolean
@@ -286,10 +368,8 @@ export default function Clean() {
         method: 'POST',
         body: JSON.stringify({
           id: forceTarget.id,
-          title: force.title.trim(),
-          artist: force.artist.trim(),
-          album: force.album.trim(),
-          year: force.year || 0,
+          token: forcePreview.token,
+          selection: forceChoice,
         }),
       })
       if (!res.ok) {
@@ -306,7 +386,7 @@ export default function Clean() {
       void loadList()
       void loadStatus()
     } catch (err) {
-      setError(err instanceof ApiError || err instanceof Error ? err.message : t('强制刮削失败'))
+      setForceError(err instanceof ApiError || err instanceof Error ? err.message : t('强制刮削失败'))
     } finally {
       setForcing(false)
     }
@@ -791,10 +871,12 @@ export default function Clean() {
         title={forceTarget ? t('强制刮削: {0}', forceTarget.title) : t('强制刮削')}
         open={Boolean(forceTarget)}
         onCancel={closeForce}
-        onOk={() => void forceClean()}
-        confirmLoading={forcing}
-        okText={t('强制刮削')}
+        onOk={() => void (forceStage === 'form' ? previewForce() : forceClean())}
+        confirmLoading={previewing || forcing}
+        okText={forceStage === 'form' ? t('预览刮削结果') : t('确认刮削')}
+        okButtonProps={{ disabled: forceStage === 'preview' && forceChoice === null }}
         cancelText={t('取消')}
+        width={640}
         destroyOnHidden
       >
         {forceTarget ? (
@@ -802,45 +884,173 @@ export default function Clean() {
             {forceTarget.artist || '—'} · {forceTarget.title}
           </Typography.Paragraph>
         ) : null}
-        <Form layout="vertical">
-          <Form.Item label={t('歌曲名（可选）')}>
-            <Input
-              allowClear
-              value={force.title}
-              placeholder={forceTarget?.title ?? ''}
-              onChange={(event) => setForce({ ...force, title: event.target.value })}
+        {forceStage === 'form' ? (
+          <>
+            <Form layout="vertical">
+              <Form.Item label={t('歌曲名（可选）')}>
+                <Input
+                  allowClear
+                  value={force.title}
+                  placeholder={forceTarget?.title ?? ''}
+                  onChange={(event) => setForce({ ...force, title: event.target.value })}
+                />
+              </Form.Item>
+              <Form.Item label={t('歌手（可选）')}>
+                <Input
+                  allowClear
+                  value={force.artist}
+                  placeholder={forceTarget?.artist ?? ''}
+                  onChange={(event) => setForce({ ...force, artist: event.target.value })}
+                />
+              </Form.Item>
+              <Form.Item label={t('专辑（可选）')}>
+                <Input
+                  allowClear
+                  value={force.album}
+                  placeholder={forceTarget?.album ?? ''}
+                  onChange={(event) => setForce({ ...force, album: event.target.value })}
+                />
+              </Form.Item>
+              <Form.Item label={t('年份（可选）')}>
+                <InputNumber
+                  min={0}
+                  max={9999}
+                  value={force.year || null}
+                  placeholder={forceTarget?.year ? String(forceTarget.year) : undefined}
+                  onChange={(value) => setForce({ ...force, year: Number(value) || 0 })}
+                  style={{ width: '100%' }}
+                />
+              </Form.Item>
+            </Form>
+            <Typography.Paragraph type="secondary" style={{ margin: 0 }}>
+              {t('填写的歌曲名、歌手、专辑、年份会作为清洗和元数据补全依据，并覆盖模型对应字段；留空的字段沿用模型结果。')}
+            </Typography.Paragraph>
+            <Typography.Paragraph type="secondary" style={{ margin: '8px 0 0' }}>
+              {t('点击「预览刮削结果」后会先展示清洗结果和元数据匹配项，确认后才写入文件标签。')}
+            </Typography.Paragraph>
+          </>
+        ) : forcePreview ? (
+          <>
+            <Typography.Title level={5} style={{ marginTop: 0 }}>
+              {t('模型清洗结果')}
+            </Typography.Title>
+            <Descriptions
+              size="small"
+              column={1}
+              bordered
+              items={[
+                {
+                  key: 'title',
+                  label: t('歌名'),
+                  children: forcePreview.model.title || '—',
+                },
+                {
+                  key: 'artist',
+                  label: t('艺人'),
+                  children: forcePreview.model.artist || '—',
+                },
+                {
+                  key: 'album',
+                  label: t('专辑'),
+                  children: forcePreview.model.album || '—',
+                },
+                {
+                  key: 'year',
+                  label: t('年份'),
+                  children: forcePreview.model.year || '—',
+                },
+              ]}
             />
-          </Form.Item>
-          <Form.Item label={t('歌手（可选）')}>
-            <Input
-              allowClear
-              value={force.artist}
-              placeholder={forceTarget?.artist ?? ''}
-              onChange={(event) => setForce({ ...force, artist: event.target.value })}
-            />
-          </Form.Item>
-          <Form.Item label={t('专辑（可选）')}>
-            <Input
-              allowClear
-              value={force.album}
-              placeholder={forceTarget?.album ?? ''}
-              onChange={(event) => setForce({ ...force, album: event.target.value })}
-            />
-          </Form.Item>
-          <Form.Item label={t('年份（可选）')}>
-            <InputNumber
-              min={0}
-              max={9999}
-              value={force.year || null}
-              placeholder={forceTarget?.year ? String(forceTarget.year) : undefined}
-              onChange={(value) => setForce({ ...force, year: Number(value) || 0 })}
-              style={{ width: '100%' }}
-            />
-          </Form.Item>
-        </Form>
-        <Typography.Paragraph type="secondary" style={{ margin: 0 }}>
-          {t('填写的歌曲名、歌手、专辑、年份会作为清洗和元数据补全依据，并覆盖模型对应字段；留空的字段沿用模型结果。')}
-        </Typography.Paragraph>
+            <Typography.Title level={5} style={{ marginTop: 16 }}>
+              {t('元数据匹配结果')}
+            </Typography.Title>
+            {forcePreview.candidates.length === 0 ? (
+              <Alert
+                type="info"
+                showIcon
+                message={t('没有匹配的元数据结果，将直接使用模型清洗结果。')}
+              />
+            ) : (
+              <>
+                <Radio.Group
+                  value={forceChoice}
+                  onChange={(event) => setForceChoice(event.target.value as number)}
+                  style={{ width: '100%' }}
+                >
+                  <Flex vertical gap={8}>
+                    {forcePreview.candidates.map((candidate, index) => (
+                      <Radio
+                        key={`${candidate.source}:${index}`}
+                        value={index}
+                        style={{
+                          margin: 0,
+                          width: '100%',
+                          padding: '8px 10px',
+                          border:
+                            forceChoice === index
+                              ? '1px solid #1677ff'
+                              : '1px solid var(--border)',
+                          borderRadius: 8,
+                          alignItems: 'flex-start',
+                        }}
+                      >
+                        <Flex vertical gap={2} style={{ minWidth: 0 }}>
+                          <Space wrap size={6}>
+                            <Tag color="blue">
+                              {candidate.sourceLabel || candidate.source}
+                            </Tag>
+                            <Typography.Text strong>{candidate.title || '—'}</Typography.Text>
+                            {candidate.coverUrl ? <Tag>{t('含封面')}</Tag> : null}
+                          </Space>
+                          <Typography.Text type="secondary">
+                            {[
+                              candidate.artist,
+                              candidate.album,
+                              candidate.year ? String(candidate.year) : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ') || '—'}
+                          </Typography.Text>
+                        </Flex>
+                      </Radio>
+                    ))}
+                    <Radio
+                      value={-1}
+                      style={{
+                        margin: 0,
+                        width: '100%',
+                        padding: '8px 10px',
+                        border:
+                          forceChoice === -1
+                            ? '1px solid #1677ff'
+                            : '1px solid var(--border)',
+                        borderRadius: 8,
+                      }}
+                    >
+                      <Space wrap>
+                        <Tag>{t('模型')}</Tag>
+                        <Typography.Text>
+                          {t('仅使用模型清洗结果（不使用元数据）')}
+                        </Typography.Text>
+                      </Space>
+                    </Radio>
+                  </Flex>
+                </Radio.Group>
+                {forcePreview.candidates.length > 1 && forceChoice === null ? (
+                  <Typography.Paragraph type="warning" style={{ margin: '8px 0 0' }}>
+                    {t('返回了多个匹配结果，请手动选择要使用的刮削结果。')}
+                  </Typography.Paragraph>
+                ) : null}
+              </>
+            )}
+            <Button size="small" type="link" style={{ paddingLeft: 0 }} onClick={backToForceForm}>
+              {t('返回修改')}
+            </Button>
+          </>
+        ) : null}
+        {forceError ? (
+          <Alert type="error" showIcon message={forceError} style={{ marginTop: 12 }} />
+        ) : null}
       </Modal>
     </>
   )

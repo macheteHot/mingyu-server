@@ -314,7 +314,7 @@ func (s *Service) writeCleanTracks(ctx context.Context, tracks []store.Track, fo
 				s.log.Warn("clean: unknown id in model output", "id", r.ID)
 				continue
 			}
-			if _, err := s.applyClean(ctx, t, r, force); err != nil {
+			if _, err := s.applyClean(ctx, t, r, force, nil); err != nil {
 				s.log.Warn("clean failed", "id", t.ID, "err", err)
 				continue
 			}
@@ -327,8 +327,10 @@ func (s *Service) writeCleanTracks(ctx context.Context, tracks []store.Track, fo
 }
 
 // applyClean writes validated model output into one file and caches it. force
-// lets a manual cleanup overwrite a locked track.
-func (s *Service) applyClean(ctx context.Context, t store.Track, r ai.BatchResult, force bool) (ai.Result, error) {
+// lets a manual cleanup overwrite a locked track. selected nil means the normal
+// automatic metadata lookup; non-nil uses the exact preview candidate (or none
+// when its fields are empty) so a confirmed preview applies what was shown.
+func (s *Service) applyClean(ctx context.Context, t store.Track, r ai.BatchResult, force bool, selected *cleanMetadataChoice) (ai.Result, error) {
 	if t.Locked && !force {
 		return ai.Result{}, nil
 	}
@@ -353,7 +355,15 @@ func (s *Service) applyClean(ctx context.Context, t store.Track, r ai.BatchResul
 
 	var extra []string
 	coverURL, coverSource := "", ""
-	if md, sourceID, ok := s.metadataLookup(ctx, t, artist, title, album); ok {
+	if selected != nil {
+		if album == "" && strings.TrimSpace(selected.result.Album) != "" {
+			album = clampRunes(strings.TrimSpace(selected.result.Album), 200)
+		}
+		if year == 0 && selected.result.Year > 0 {
+			year = selected.result.Year
+		}
+		coverURL, coverSource = strings.TrimSpace(selected.result.CoverURL), selected.sourceID
+	} else if md, sourceID, ok := s.metadataLookup(ctx, t, artist, title, album); ok {
 		if album == "" && strings.TrimSpace(md.Album) != "" {
 			album = clampRunes(strings.TrimSpace(md.Album), 200)
 		}

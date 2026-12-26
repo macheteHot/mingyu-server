@@ -181,6 +181,62 @@ func (s *Service) metadataLookup(ctx context.Context, t store.Track, artist, tit
 	return plugin.MetadataResult{}, "", false
 }
 
+// metadataCandidates queries every enabled metadata source and returns all
+// matches in source priority order. Force-clean previews show these so the
+// admin can pick the right one when a source returns multiple matches.
+func (s *Service) metadataCandidates(ctx context.Context, t store.Track, artist, title, album string) []CleanMetadataCandidate {
+	out := []CleanMetadataCandidate{}
+	if s == nil || s.store == nil {
+		return out
+	}
+	artist = strings.TrimSpace(artist)
+	title = strings.TrimSpace(title)
+	album = strings.TrimSpace(album)
+	if title == "" && artist == "" && album == "" {
+		return out
+	}
+	for _, src := range s.enabledMetadataSources(ctx) {
+		rt := s.pluginRuntime(src.ID)
+		if rt == nil || rt.err != nil {
+			continue
+		}
+		callCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		results, err := pluginClientFor(callCtx, s, rt.cfg).MetadataSearch(callCtx, title, artist, album, int(t.Duration+0.5), 5)
+		cancel()
+		if err != nil {
+			continue
+		}
+		label := strings.TrimSpace(src.Label)
+		if label == "" {
+			label = src.ID
+		}
+		for _, r := range results {
+			ct := clampRunes(strings.TrimSpace(r.Title), 200)
+			ca := clampRunes(strings.TrimSpace(r.Artist), 200)
+			if ct == "" && ca == "" {
+				continue
+			}
+			cy := r.Year
+			if cy < 0 || cy > 2100 {
+				cy = 0
+			}
+			out = append(out, CleanMetadataCandidate{
+				Source:      src.ID,
+				SourceLabel: label,
+				Title:       ct,
+				Artist:      ca,
+				Album:       clampRunes(strings.TrimSpace(r.Album), 200),
+				Year:        cy,
+				CoverURL:    strings.TrimSpace(r.CoverURL),
+			})
+			if len(out) >= 30 {
+				return out
+			}
+		}
+	}
+	return out
+}
+
 // saveMetadataCover downloads a metadata plugin's cover URL and stores it as
 // the album cover unless the admin uploaded a custom cover.
 func (s *Service) saveMetadataCover(ctx context.Context, sourceID, albumID, rawURL string) {

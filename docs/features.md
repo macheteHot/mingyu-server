@@ -130,10 +130,15 @@ album, year and cover artwork.
   not participate in ordering.
 - If no metadata source is available/enabled, metadata enrichment is skipped
   and model cleanup still works.
-- `POST /api/admin/ai/clean/track` force-cleans one track synchronously by
-  `id` (bypassing the lock). Optional `title`, `artist`, `album` and `year`
-  fields override the model result for fields the admin already knows and are
-  used for metadata lookup.
+- Force-clean previews before writing: `POST /api/admin/ai/clean/track/preview`
+  runs model cleanup and queries every enabled metadata source by `id`, returning
+  the model result and all matching candidates. Optional `title`, `artist`,
+  `album` and `year` fields act as hints. Confirming calls
+  `POST /api/admin/ai/clean/track` with the preview `token` and `selection`
+  (`-1` for the model result only, `>=0` to choose a candidate), writing tags
+  synchronously and bypassing the lock.
+- When metadata sources return multiple matches, the admin page selects none by
+  default and requires a manual choice before confirmation.
 
 ### AI model
 

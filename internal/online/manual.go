@@ -2,12 +2,15 @@ package online
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/macheteHot/mingyu-server/internal/ai"
+	"github.com/macheteHot/mingyu-server/internal/plugin"
 )
 
 // CleanCandidate is one row of the manual cleanup page.
@@ -82,30 +85,279 @@ type CleanHints struct {
 	Year   int    `json:"year,omitempty"`
 }
 
-// CleanOne force-cleans one track from the admin page. A manual click may
-// overwrite a locked track, so force bypasses the lock that only protects the
-// background job.
-func (s *Service) CleanOne(ctx context.Context, id string) (ai.Result, error) {
-	return s.CleanOneWithHints(ctx, id, CleanHints{})
+// CleanResult is the metadata shown in the force-clean preview and written to
+// the track after confirmation.
+type CleanResult struct {
+	Title  string `json:"title"`
+	Artist string `json:"artist"`
+	Album  string `json:"album"`
+	Year   int    `json:"year"`
 }
 
-// CleanOneWithHints force-cleans one track with optional title/artist/album/year
-// overrides supplied by the admin API.
-func (s *Service) CleanOneWithHints(ctx context.Context, id string, hints CleanHints) (ai.Result, error) {
-	if s.ai == nil || !s.ai.Enabled(ctx) {
-		return ai.Result{}, errors.New("模型未启用")
+// CleanMetadataCandidate is one metadata.search result shown in the preview.
+type CleanMetadataCandidate struct {
+	Source      string `json:"source"`
+	SourceLabel string `json:"sourceLabel"`
+	Title       string `json:"title"`
+	Artist      string `json:"artist"`
+	Album       string `json:"album"`
+	Year        int    `json:"year"`
+	CoverURL    string `json:"coverUrl,omitempty"`
+}
+
+// CleanPreview is returned by PreviewClean before any file is modified. The
+// admin either confirms the model result (selection -1) or picks one of the
+// returned metadata candidates.
+type CleanPreview struct {
+	Token      string                   `json:"token"`
+	TrackID    string                   `json:"trackId"`
+	Model      CleanResult              `json:"model"`
+	Candidates []CleanMetadataCandidate `json:"candidates"`
+}
+
+type pendingCleanPreview struct {
+	trackID    string
+	model      ai.BatchResult
+	candidates []CleanMetadataCandidate
+	expires    time.Time
+}
+
+type cleanMetadataChoice struct {
+	result   plugin.MetadataResult
+	sourceID string
+}
+
+const cleanPreviewTTL = 10 * time.Minute
+
+var errCleanPreviewExpired = errors.New("预览已过期，请重新预览")
+
+func (s *Service) storePreview(p pendingCleanPreview) (string, error) {
+	raw := make([]byte, 18)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
 	}
+	token := hex.EncodeToString(raw)
+
+	s.previewMu.Lock()
+	defer s.previewMu.Unlock()
+	if s.previews == nil {
+		s.previews = map[string]pendingCleanPreview{}
+	}
+	now := time.Now()
+	for k, v := range s.previews {
+		if now.After(v.expires) {
+			delete(s.previews, k)
+		}
+	}
+	if len(s.previews) >= 200 {
+		var oldestKey string
+		var oldest time.Time
+		for k, v := range s.previews {
+			if oldestKey == "" || v.expires.Before(oldest) {
+				oldestKey, oldest = k, v.expires
+			}
+		}
+		delete(s.previews, oldestKey)
+	}
+	s.previews[token] = p
+	return token, nil
+}
+
+func (s *Service) takePreview(token string) (pendingCleanPreview, error) {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return pendingCleanPreview{}, errors.New("请先预览刮削结果")
+	}
+	s.previewMu.Lock()
+	defer s.previewMu.Unlock()
+	p, ok := s.previews[token]
+	if !ok {
+		return pendingCleanPreview{}, errCleanPreviewExpired
+	}
+	delete(s.previews, token)
+	if time.Now().After(p.expires) {
+		return pendingCleanPreview{}, errCleanPreviewExpired
+	}
+	return p, nil
+}
+
+// PreviewClean runs the model cleanup and metadata search for one track
+// without writing anything. The returned token must be passed back to
+// ApplyCleanPreview with the chosen candidate.
+func (s *Service) PreviewClean(ctx context.Context, id string, hints CleanHints) (CleanPreview, error) {
+	if s.ai == nil || !s.ai.Enabled(ctx) {
+		return CleanPreview{}, errors.New("模型未启用")
+	}
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return CleanPreview{}, errors.New("曲目不存在")
+	}
+	s.cleanMu.Lock()
+	running := s.cleanRunning
+	s.cleanMu.Unlock()
+	if running {
+		return CleanPreview{}, errors.New("刮削正在进行,请稍后")
+	}
+	track, err := s.store.Track(ctx, id)
+	if err != nil || track.FilePath == "" {
+		return CleanPreview{}, errors.New("曲目不存在")
+	}
+	t := *track
+
+	note := t.Note
+	if strings.TrimSpace(note) == "" {
+		note = fmt.Sprintf("原始标题: %s\n原始艺人: %s", t.Title, t.ArtistName)
+	}
+	if fresh, err := s.reindex(ctx, t); err == nil {
+		t = fresh
+	} else {
+		s.log.Warn("clean preview: reindex before model", "id", t.ID, "err", err)
+	}
+
+	inputTitle, inputArtist := t.Title, t.ArtistName
+	if v := strings.TrimSpace(hints.Title); v != "" {
+		inputTitle = v
+	}
+	if v := strings.TrimSpace(hints.Artist); v != "" {
+		inputArtist = v
+	}
+	results, err := s.ai.CleanBatch(ctx, []ai.BatchItem{{
+		ID:            t.ID,
+		Source:        t.OriginType,
+		Title:         inputTitle,
+		Artist:        inputArtist,
+		OriginalTitle: noteField(note, "原始标题"),
+		Uploader:      noteField(note, "原始艺人"),
+		Description:   clampRunes(noteField(note, "原始简介"), 800),
+		Duration:      int(t.Duration + 0.5),
+	}})
+	if err != nil {
+		return CleanPreview{}, err
+	}
+	model := ai.BatchResult{}
+	found := false
+	for _, r := range results {
+		if r.ID == t.ID {
+			model = applyCleanHints(r, hints)
+			found = true
+			break
+		}
+	}
+	if !found {
+		return CleanPreview{}, errors.New("模型没有返回这首曲目的结果")
+	}
+
+	title := clampRunes(strings.TrimSpace(model.Title), 200)
+	if title == "" {
+		return CleanPreview{}, errors.New("模型没有返回有效歌名")
+	}
+	artist := clampRunes(strings.TrimSpace(model.Artist), 200)
+	if artist == "" {
+		artist = t.ArtistName
+	} else if existing, ok := s.store.ArtistNameLike(ctx, artist); ok {
+		artist = existing
+	}
+	album := clampRunes(strings.TrimSpace(model.Album), 200)
+	year := model.Year
+	if year < 0 || year > 2100 {
+		year = 0
+	}
+	model.ID = t.ID
+	model.Title, model.Artist, model.Album, model.Year = title, artist, album, year
+
+	candidates := s.metadataCandidates(ctx, t, artist, title, album)
+	if candidates == nil {
+		candidates = []CleanMetadataCandidate{}
+	}
+	token, err := s.storePreview(pendingCleanPreview{
+		trackID:    t.ID,
+		model:      model,
+		candidates: candidates,
+		expires:    time.Now().Add(cleanPreviewTTL),
+	})
+	if err != nil {
+		return CleanPreview{}, err
+	}
+	return CleanPreview{
+		Token:      token,
+		TrackID:    t.ID,
+		Model:      CleanResult{Title: title, Artist: artist, Album: album, Year: year},
+		Candidates: candidates,
+	}, nil
+}
+
+// selectCleanPreviewResult merges the previewed model output with the chosen
+// metadata candidate. selection -1 means use the model result only.
+func selectCleanPreviewResult(p pendingCleanPreview, selection int) (ai.BatchResult, *cleanMetadataChoice, error) {
+	if selection < -1 || selection >= len(p.candidates) {
+		return ai.BatchResult{}, nil, errors.New("无效的刮削结果，请重新预览")
+	}
+	r := p.model
+	r.ID = p.trackID
+	if selection == -1 {
+		return r, &cleanMetadataChoice{}, nil
+	}
+	c := p.candidates[selection]
+	if v := strings.TrimSpace(c.Title); v != "" {
+		r.Title = v
+	}
+	if v := strings.TrimSpace(c.Artist); v != "" {
+		r.Artist = v
+	}
+	if v := strings.TrimSpace(c.Album); v != "" {
+		r.Album = v
+	}
+	if c.Year > 0 {
+		r.Year = c.Year
+	}
+	return r, &cleanMetadataChoice{
+		sourceID: c.Source,
+		result: plugin.MetadataResult{
+			Title:    c.Title,
+			Artist:   c.Artist,
+			Album:    c.Album,
+			Year:     c.Year,
+			CoverURL: c.CoverURL,
+		},
+	}, nil
+}
+
+// ApplyCleanPreview confirms a preview produced by PreviewClean. selection -1
+// applies only the model result; otherwise it picks one metadata candidate.
+func (s *Service) ApplyCleanPreview(ctx context.Context, id, token string, selection int) (ai.Result, error) {
+	id = strings.TrimSpace(id)
 	s.cleanMu.Lock()
 	if s.cleanRunning {
 		s.cleanMu.Unlock()
 		return ai.Result{}, errors.New("刮削正在进行,请稍后")
 	}
 	s.cleanRunning = true
+	s.cleanMu.Unlock()
+	abort := func() {
+		s.cleanMu.Lock()
+		s.cleanRunning = false
+		s.cleanMu.Unlock()
+	}
+	p, err := s.takePreview(token)
+	if err != nil {
+		abort()
+		return ai.Result{}, err
+	}
+	if p.trackID != id {
+		abort()
+		return ai.Result{}, errors.New("预览与曲目不匹配，请重新预览")
+	}
+	r, choice, err := selectCleanPreviewResult(p, selection)
+	if err != nil {
+		abort()
+		return ai.Result{}, err
+	}
+	s.cleanMu.Lock()
 	s.cleanTotal = 1
 	s.cleanDone = 0
 	s.cleanMu.Unlock()
 
-	res, err := s.cleanOne(ctx, id, hints)
+	res, err := s.applyCleanPreview(ctx, p.trackID, r, choice)
 
 	s.cleanMu.Lock()
 	s.cleanRunning = false
@@ -126,55 +378,24 @@ func (s *Service) CleanOneWithHints(ctx context.Context, id string, hints CleanH
 	return res, err
 }
 
-func (s *Service) cleanOne(ctx context.Context, id string, hints CleanHints) (ai.Result, error) {
+func (s *Service) applyCleanPreview(ctx context.Context, id string, r ai.BatchResult, choice *cleanMetadataChoice) (ai.Result, error) {
 	track, err := s.store.Track(ctx, id)
-	if err != nil {
+	if err != nil || track.FilePath == "" {
 		return ai.Result{}, errors.New("曲目不存在")
 	}
 	t := *track
-
-	note := t.Note
-	if strings.TrimSpace(note) == "" {
-		note = fmt.Sprintf("原始标题: %s\n原始艺人: %s", t.Title, t.ArtistName)
+	if strings.TrimSpace(t.Note) == "" {
+		note := fmt.Sprintf("原始标题: %s\n原始艺人: %s", t.Title, t.ArtistName)
 		if err := s.store.SetTrackNoteIfEmpty(ctx, t.ID, clampRunes(note, 2000)); err != nil {
 			s.log.Warn("clean: save note", "id", t.ID, "err", err)
 		}
 	}
-
 	if fresh, err := s.reindex(ctx, t); err == nil {
 		t = fresh
 	} else {
-		s.log.Warn("clean: reindex before model", "id", t.ID, "err", err)
+		s.log.Warn("clean: reindex before tags", "id", t.ID, "err", err)
 	}
-
-	title, artist := strings.TrimSpace(hints.Title), strings.TrimSpace(hints.Artist)
-	inputTitle, inputArtist := t.Title, t.ArtistName
-	if title != "" {
-		inputTitle = title
-	}
-	if artist != "" {
-		inputArtist = artist
-	}
-	results, err := s.ai.CleanBatch(ctx, []ai.BatchItem{{
-		ID:            t.ID,
-		Source:        t.OriginType,
-		Title:         inputTitle,
-		Artist:        inputArtist,
-		OriginalTitle: noteField(note, "原始标题"),
-		Uploader:      noteField(note, "原始艺人"),
-		Description:   clampRunes(noteField(note, "原始简介"), 800),
-		Duration:      int(t.Duration + 0.5),
-	}})
-	if err != nil {
-		return ai.Result{}, err
-	}
-	for _, r := range results {
-		if r.ID == t.ID {
-			r = applyCleanHints(r, hints)
-			return s.applyClean(ctx, t, r, true)
-		}
-	}
-	return ai.Result{}, errors.New("模型没有返回这首曲目的结果")
+	return s.applyClean(ctx, t, r, true, choice)
 }
 
 // applyCleanHints overlays admin-provided fields on the model result. Only

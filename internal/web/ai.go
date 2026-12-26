@@ -208,8 +208,9 @@ func (s *Server) handleCleanTracks(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, list)
 }
 
-// handleCleanTrack force-cleans one track and returns the model's result.
-func (s *Server) handleCleanTrack(w http.ResponseWriter, r *http.Request) {
+// handleCleanTrackPreview runs model cleanup and metadata search without
+// writing anything; the admin confirms the preview through handleCleanTrack.
+func (s *Server) handleCleanTrackPreview(w http.ResponseWriter, r *http.Request) {
 	if s.requireAdmin(w, r) == nil {
 		return
 	}
@@ -239,9 +240,51 @@ func (s *Server) handleCleanTrack(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
-	res, err := s.online.CleanOneWithHints(ctx, id, online.CleanHints{
+	preview, err := s.online.PreviewClean(ctx, id, online.CleanHints{
 		Title: body.Title, Artist: body.Artist, Album: body.Album, Year: body.Year,
 	})
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "preview": preview})
+}
+
+// handleCleanTrack confirms a preview produced by handleCleanTrackPreview and
+// writes the chosen result into the track tags.
+func (s *Server) handleCleanTrack(w http.ResponseWriter, r *http.Request) {
+	if s.requireAdmin(w, r) == nil {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+		return
+	}
+	if s.organizer.status().Running {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "整理进行中,稍后再刮削"})
+		return
+	}
+	var body struct {
+		ID        string `json:"id"`
+		Token     string `json:"token"`
+		Selection *int   `json:"selection"`
+	}
+	if err := jsonDecode(w, r, 8<<10, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+		return
+	}
+	id := strings.TrimSpace(body.ID)
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing track id"})
+		return
+	}
+	if strings.TrimSpace(body.Token) == "" || body.Selection == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "请先预览刮削结果"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	defer cancel()
+	res, err := s.online.ApplyCleanPreview(ctx, id, body.Token, *body.Selection)
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
 		return

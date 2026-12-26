@@ -187,6 +187,9 @@ type Service struct {
 	lastCleanCount int
 	lastCleanError string
 	onCleanDone    func()
+
+	previewMu sync.Mutex
+	previews  map[string]pendingCleanPreview
 }
 
 func New(cfg config.External, dataDir, libraryDir string, st *store.Store, aiSvc *ai.Service, sc *scanner.Scanner, lyrics *lyric.Service, log *slog.Logger) *Service {

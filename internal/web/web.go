@@ -145,6 +145,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleCleanTracks(w, r)
 	case r.URL.Path == "/api/admin/ai/clean/track":
 		s.handleCleanTrack(w, r)
+	case r.URL.Path == "/api/admin/ai/clean/track/preview":
+		s.handleCleanTrackPreview(w, r)
 	case r.URL.Path == "/api/admin/lyrics/model/models":
 		s.handleLyricModelList(w, r)
 	case r.URL.Path == "/api/admin/lyrics/model":
