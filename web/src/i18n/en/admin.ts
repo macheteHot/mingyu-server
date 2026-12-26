@@ -78,13 +78,16 @@ export const en: Record<string, string> = {
   '上次': 'Last run',
   '{0} · 刮削 {1} 首': '{0} · Cleaned {1} tracks',
   '按 ID 强制刮削': 'Force clean by ID',
-  '歌曲ID': 'Song ID',
+  '刮削曲目': 'Cleanup tracks',
+  '刮削来源与设置': 'Cleanup sources & settings',
+  '歌曲 ID': 'Song ID',
   '歌曲名（可选）': 'Title (optional)',
   '歌手（可选）': 'Artist (optional)',
   '专辑（可选）': 'Album (optional)',
   '年份（可选）': 'Year (optional)',
+
   '强制刮削': 'Force clean',
-  '请填写歌曲ID': 'Song ID is required',
+  '请填写歌曲 ID': 'Song ID is required',
   '已强制刮削: {0} · {1}': 'Force cleaned: {0} · {1}',
   '强制刮削失败': 'Force clean failed',
   '填写的歌曲名、歌手、专辑、年份会作为清洗和元数据补全依据，并覆盖模型对应字段；留空的字段沿用模型结果。':

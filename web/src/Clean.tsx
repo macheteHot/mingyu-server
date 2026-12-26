@@ -15,10 +15,11 @@ import {
   Space,
   Switch,
   Table,
+  Tabs,
   Tag,
   Typography,
 } from 'antd'
-import { DeleteOutlined, EditOutlined, HolderOutlined, PauseCircleOutlined, PlayCircleOutlined, ReloadOutlined } from '@ant-design/icons'
+import { DeleteOutlined, EditOutlined, HolderOutlined, PauseCircleOutlined, PlayCircleOutlined, ReloadOutlined, ThunderboltOutlined } from '@ant-design/icons'
 import { ApiError, api } from './api'
 import { BatchPlay, localSong, usePlayer } from './player'
 import { setQueryParams, useQueryNumber, useQueryParam } from './router'
@@ -84,6 +85,8 @@ export default function Clean() {
     { id: '', label: t('全部') },
   ]
   const [list, setList] = useState<CleanList | null>(null)
+  const [viewParam] = useQueryParam('view', 'library')
+  const view = viewParam === 'sources' ? 'sources' : 'library'
   const [tabParam] = useQueryParam('tab', 'pending')
   const tab: Tab = tabParam === 'all' ? '' : 'pending'
   const [page, setPage] = useQueryNumber('page', 1)
@@ -102,6 +105,7 @@ export default function Clean() {
   const [savingSources, setSavingSources] = useState(false)
   const [force, setForce] = useState({ id: '', title: '', artist: '', album: '', year: 0 })
   const [forcing, setForcing] = useState(false)
+  const [forceOpen, setForceOpen] = useState(false)
   const [dragSource, setDragSource] = useState<number | null>(null)
   const seq = useRef(0)
   const prevRunning = useRef(false)
@@ -273,6 +277,8 @@ export default function Clean() {
           res.result?.title || force.title,
         ),
       )
+      setForceOpen(false)
+      setForce({ id: '', title: '', artist: '', album: '', year: 0 })
       void loadList()
       void loadStatus()
     } catch (err) {
@@ -357,6 +363,21 @@ export default function Clean() {
 
   return (
     <>
+      <Card size="small" style={{ marginBottom: 16 }} styles={{ body: { padding: '0 16px' } }}>
+        <Tabs
+          activeKey={view}
+          onChange={(key) => setQueryParams({ view: key === 'library' ? null : key })}
+          items={[
+            { key: 'library', label: t('刮削曲目') },
+            { key: 'sources', label: t('刮削来源与设置') },
+          ]}
+          tabBarStyle={{ marginBottom: 0 }}
+        />
+      </Card>
+
+      {error ? <Alert type="error" showIcon message={error} style={{ marginBottom: 12 }} /> : null}
+
+      {view === 'sources' ? (
       <Card title={t('刮削设置')} style={{ marginBottom: 16 }}>
         <Flex gap={24} wrap align="flex-start">
           <div style={{ flex: '1 1 260px', minWidth: 240 }}>
@@ -453,7 +474,10 @@ export default function Clean() {
           </div>
         </Flex>
       </Card>
+      ) : null}
 
+      {view === 'library' ? (
+        <>
       <Card title={t('批量刮削')} style={{ marginBottom: 16 }}>
         <Descriptions
           column={1}
@@ -513,54 +537,6 @@ export default function Clean() {
           {t('「全部刮削」处理所有待刮削曲目;勾选表格可以只刮削选中的曲目。刮削会改写文件标签并锁定曲目。')}
         </Typography.Paragraph>
       </Card>
-
-      <Card title={t('按 ID 强制刮削')} style={{ marginBottom: 16 }}>
-        <Flex gap={8} wrap align="center">
-          <Input
-            allowClear
-            value={force.id}
-            placeholder={t('歌曲 ID')}
-            onChange={(event) => setForce({ ...force, id: event.target.value })}
-            style={{ width: 240 }}
-          />
-          <Input
-            allowClear
-            value={force.title}
-            placeholder={t('歌曲名（可选）')}
-            onChange={(event) => setForce({ ...force, title: event.target.value })}
-            style={{ width: 180 }}
-          />
-          <Input
-            allowClear
-            value={force.artist}
-            placeholder={t('歌手（可选）')}
-            onChange={(event) => setForce({ ...force, artist: event.target.value })}
-            style={{ width: 150 }}
-          />
-          <Input
-            allowClear
-            value={force.album}
-            placeholder={t('专辑（可选）')}
-            onChange={(event) => setForce({ ...force, album: event.target.value })}
-            style={{ width: 150 }}
-          />
-          <InputNumber
-            min={0}
-            max={9999}
-            value={force.year || null}
-            placeholder={t('年份（可选）')}
-            onChange={(value) => setForce({ ...force, year: Number(value) || 0 })}
-            style={{ width: 110 }}
-          />
-          <Button type="primary" loading={forcing} disabled={status?.running} onClick={() => void forceClean()}>
-            {t('强制刮削')}
-          </Button>
-        </Flex>
-        <Typography.Paragraph type="secondary" style={{ margin: '10px 0 0' }}>
-          {t('填写的歌曲名、歌手、专辑、年份会作为清洗和元数据补全依据，并覆盖模型对应字段；留空的字段沿用模型结果。')}
-        </Typography.Paragraph>
-      </Card>
-
       <Card>
         <Flex align="center" gap={12} wrap style={{ marginBottom: 12 }}>
           <Segmented
@@ -580,13 +556,14 @@ export default function Clean() {
           <Button icon={<ReloadOutlined />} onClick={() => void loadList()} loading={busy}>
             {t('刷新')}
           </Button>
+          <Button type="primary" ghost icon={<ThunderboltOutlined />} onClick={() => setForceOpen(true)} disabled={status?.running}>
+            {t('按 ID 强制刮削')}
+          </Button>
         </Flex>
 
         <Typography.Paragraph type="secondary">
           {t('「待刮削」是模型还没处理过的曲目;手动编辑保存后会锁定,并从待刮削里消失。')}
         </Typography.Paragraph>
-
-        {error ? <Alert type="error" showIcon message={error} style={{ marginBottom: 12 }} /> : null}
 
         <BatchPlay
           songs={list?.items.filter((s) => !selected.size || selected.has(s.id)).map(localSong)}
@@ -703,6 +680,8 @@ export default function Clean() {
           ]}
         />
       </Card>
+        </>
+      ) : null}
 
       <Modal
         title={t('编辑歌曲信息')}
@@ -748,6 +727,61 @@ export default function Clean() {
           <Typography.Text type="secondary">{t('这首已锁定,保存时会自动解锁并重新锁定。')}</Typography.Text>
         ) : null}
         {error ? <Alert type="error" showIcon message={error} style={{ marginTop: 12 }} /> : null}
+      </Modal>
+      <Modal
+        title={t('按 ID 强制刮削')}
+        open={forceOpen}
+        onCancel={() => setForceOpen(false)}
+        onOk={() => void forceClean()}
+        confirmLoading={forcing}
+        okText={t('强制刮削')}
+        cancelText={t('取消')}
+        destroyOnHidden
+      >
+        <Form layout="vertical">
+          <Form.Item label={t('歌曲 ID')} required>
+            <Input
+              autoFocus
+              allowClear
+              value={force.id}
+              placeholder="so-..."
+              onChange={(event) => setForce({ ...force, id: event.target.value })}
+            />
+          </Form.Item>
+          <Form.Item label={t('歌曲名（可选）')}>
+            <Input
+              allowClear
+              value={force.title}
+              onChange={(event) => setForce({ ...force, title: event.target.value })}
+            />
+          </Form.Item>
+          <Form.Item label={t('歌手（可选）')}>
+            <Input
+              allowClear
+              value={force.artist}
+              onChange={(event) => setForce({ ...force, artist: event.target.value })}
+            />
+          </Form.Item>
+          <Form.Item label={t('专辑（可选）')}>
+            <Input
+              allowClear
+              value={force.album}
+              onChange={(event) => setForce({ ...force, album: event.target.value })}
+            />
+          </Form.Item>
+          <Form.Item label={t('年份（可选）')}>
+            <InputNumber
+              min={0}
+              max={9999}
+              value={force.year || null}
+              onChange={(value) => setForce({ ...force, year: Number(value) || 0 })}
+              style={{ width: '100%' }}
+            />
+          </Form.Item>
+        </Form>
+        <Typography.Paragraph type="secondary" style={{ margin: 0 }}>
+          {t('填写的歌曲名、歌手、专辑、年份会作为清洗和元数据补全依据，并覆盖模型对应字段；留空的字段沿用模型结果。')}
+        </Typography.Paragraph>
       </Modal>
     </>
   )
