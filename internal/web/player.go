@@ -171,6 +171,7 @@ func (s *Server) handlePlayerSearch(w http.ResponseWriter, r *http.Request) {
 			ID:       t.Key(),
 			Title:    online.CleanTitle(t.Title),
 			Artist:   t.Uploader,
+			Cover:    s.onlineCoverRef(t.Prefix, t.ID),
 			Duration: t.Duration,
 			Source:   t.Source,
 		})

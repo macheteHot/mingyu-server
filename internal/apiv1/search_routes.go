@@ -426,7 +426,7 @@ func (s *Server) mapSearchTracks(ctx context.Context, userID string, ordered []o
 		case "local":
 			items = append(items, SearchResultItem{Kind: "song", Item: localSongs[sl.localIdx]})
 		case "online":
-			items = append(items, SearchResultItem{Kind: "song", Item: onlineSongDTO(sl.online)})
+			items = append(items, SearchResultItem{Kind: "song", Item: s.onlineSongDTO(sl.online)})
 		}
 	}
 	return items, nil
@@ -451,7 +451,7 @@ func hintItem(t online.Track) HintItem {
 
 // sourceSongDTO maps a virtual source result to the v1 Song shape. The id is
 // the virtual prefix:id ref accepted by playback/stream/download/song detail.
-func onlineSongDTO(t online.Track) Song {
+func (s *Server) onlineSongDTO(t online.Track) Song {
 	title := online.CleanTitle(t.Title)
 	if title == "" {
 		title = t.Title
@@ -459,6 +459,14 @@ func onlineSongDTO(t online.Track) Song {
 	albumArtist := ""
 	if t.Album != "" {
 		albumArtist = t.Uploader
+	}
+	coverArt := ""
+	if t.ID != "" {
+		coverPrefix := t.Prefix
+		if coverPrefix == "" {
+			coverPrefix = t.Source
+		}
+		coverArt = s.onlineCoverArtRef(coverPrefix, t.ID)
 	}
 	return Song{
 		ID:            t.Key(),
@@ -468,6 +476,7 @@ func onlineSongDTO(t online.Track) Song {
 		DisplayArtist: t.Uploader,
 		Album:         t.Album,
 		AlbumArtist:   albumArtist,
+		CoverArt:      coverArt,
 		Genres:        []GenreRef{},
 		Duration:      float64(t.Duration),
 		Suffix:        "m4a",
@@ -640,7 +649,7 @@ func (s *Server) shareSongs(ctx context.Context, userID string, tracks []online.
 		if t.Key() == "" {
 			continue
 		}
-		out = append(out, onlineSongDTO(t))
+		out = append(out, s.onlineSongDTO(t))
 	}
 	localSongs, err := s.SongList(ctx, userID, localTracks)
 	if err != nil {

@@ -6,7 +6,10 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/macheteHot/mingyu-server/internal/config"
@@ -326,7 +329,7 @@ func TestSearchMappingHelpers(t *testing.T) {
 	env := newTestEnv(t)
 
 	// Online DTO carries a virtual id, source name and non-downloadable flags.
-	song := onlineSongDTO(online.Track{
+	song := env.srv.onlineSongDTO(online.Track{
 		Source: "example", Prefix: "ex", ID: "abc123", Title: " 夜曲 ",
 		Uploader: "周杰伦", Album: "十一月的萧邦", Duration: 226,
 	})
@@ -336,7 +339,7 @@ func TestSearchMappingHelpers(t *testing.T) {
 		song.Suffix != "m4a" || song.ContentType != "audio/mp4" {
 		t.Fatalf("online song = %+v", song)
 	}
-	webSong := onlineSongDTO(online.Track{Source: "web", Prefix: "url", ID: "https://example.com/a.mp3", Title: "Direct"})
+	webSong := env.srv.onlineSongDTO(online.Track{Source: "web", Prefix: "url", ID: "https://example.com/a.mp3", Title: "Direct"})
 	if webSong.ID != "url:https://example.com/a.mp3" || webSong.Source != "web" || webSong.AlbumArtist != "" {
 		t.Fatalf("web song = %+v", webSong)
 	}
@@ -399,5 +402,46 @@ func TestSearchMappingHelpers(t *testing.T) {
 	if len(shareSongs) != 2 || shareSongs[0].ID != "so-1" || !shareSongs[0].Streamable ||
 		shareSongs[1].ID != "ex:vid2" || !shareSongs[1].Streamable {
 		t.Fatalf("share songs = %+v", shareSongs)
+	}
+}
+
+func TestSearchOnlineSongCoverCache(t *testing.T) {
+	env := newTestEnv(t)
+	startFakeSourcePlugin(t, env.store)
+	env.srv.online = online.New(config.External{Enabled: true},
+		env.dataDir, env.libraryRoot, env.store, nil, nil, nil, slog.Default())
+
+	rec := env.request(t, http.MethodGet, "/api/v1/search?query=Song&source=example", nil, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("online search = %d %s", rec.Code, rec.Body.String())
+	}
+	resp := decodeSearchResponse(t, rec)
+	var coverArt, songID string
+	for _, it := range resp.Items {
+		if it.Kind != "song" {
+			continue
+		}
+		var song Song
+		if err := json.Unmarshal(it.Item, &song); err != nil {
+			t.Fatal(err)
+		}
+		if song.Source == "example" {
+			songID, coverArt = song.ID, song.CoverArt
+			break
+		}
+	}
+	if songID != "ex:dQw4w9WgXcQ" || !strings.HasPrefix(coverArt, "oc-") {
+		t.Fatalf("online song id=%q coverArt=%q, want virtual id with online cover", songID, coverArt)
+	}
+
+	// The cover endpoint lazily fetches the plugin thumbnail into the core
+	// cover cache and serves it as JPEG.
+	rec = env.request(t, http.MethodGet, "/api/v1/covers/"+coverArt, nil, nil)
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/jpeg" ||
+		!strings.HasPrefix(rec.Body.String(), "\xff\xd8\xff") {
+		t.Fatalf("online cover = %d %q %v", rec.Code, rec.Body.String(), rec.Header())
+	}
+	if _, err := os.Stat(filepath.Join(env.coversDir, strings.Split(coverArt, "~")[0]+".jpg")); err != nil {
+		t.Fatalf("cover not cached in core covers dir: %v", err)
 	}
 }

@@ -7,3 +7,15 @@ import "github.com/macheteHot/mingyu-server/internal/libraryfs"
 func (s *Server) coverRef(id string) string {
 	return libraryfs.VersionedCoverID(libraryfs.CoversDir(s.cfg.AppDataPath()), id)
 }
+
+// onlineCoverRef returns the core cover cache id for a virtual source track.
+func (s *Server) onlineCoverRef(prefix, id string) string {
+	if s.online == nil || !s.online.Enabled() {
+		return ""
+	}
+	coverID := s.online.CoverRef(prefix, id)
+	if coverID == "" {
+		return ""
+	}
+	return s.coverRef(coverID)
+}

@@ -21,7 +21,7 @@ func startFakeSourcePlugin(t *testing.T, st *store.Store) *httptest.Server {
 		case "/v1/manifest":
 			_ = json.NewEncoder(w).Encode(plugin.Manifest{
 				APIVersion: 1, ID: "example", Label: "Example", Prefix: "ex", Aliases: []string{"y"},
-				Capabilities: []string{plugin.CapSourceSearch, plugin.CapSourceMeta, plugin.CapSourceStream},
+				Capabilities: []string{plugin.CapSourceSearch, plugin.CapSourceMeta, plugin.CapSourceStream, plugin.CapSourceThumbnail},
 			})
 		case "/v1/source/meta":
 			_ = json.NewEncoder(w).Encode(plugin.Track{ID: r.URL.Query().Get("id"), Title: "Song", Artist: "Artist", Duration: 120})
@@ -30,6 +30,9 @@ func startFakeSourcePlugin(t *testing.T, st *store.Store) *httptest.Server {
 		case "/v1/source/stream":
 			w.Header().Set("Content-Type", "audio/mp4")
 			_, _ = w.Write([]byte("FAKEAUDIO"))
+		case "/v1/source/thumbnail":
+			w.Header().Set("Content-Type", "image/jpeg")
+			_, _ = w.Write([]byte{0xFF, 0xD8, 0xFF, 0xE0, 'T', 'H', 'U', 'M', 'B'})
 		default:
 			http.NotFound(w, r)
 		}

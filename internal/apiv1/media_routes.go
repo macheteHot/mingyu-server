@@ -16,6 +16,7 @@ import (
 	"github.com/macheteHot/mingyu-server/internal/covergrid"
 	"github.com/macheteHot/mingyu-server/internal/libraryfs"
 	"github.com/macheteHot/mingyu-server/internal/media"
+	"github.com/macheteHot/mingyu-server/internal/online"
 	"github.com/macheteHot/mingyu-server/internal/store"
 	"github.com/macheteHot/mingyu-server/internal/transcode"
 )
@@ -721,9 +722,18 @@ func (s *Server) handleCover(w http.ResponseWriter, r *http.Request) {
 
 	path := filepath.Join(s.coversDir, baseID+".jpg")
 	if strings.HasPrefix(baseID, store.FMPreviewPrefix) && s.store != nil && s.online != nil && s.online.Enabled() {
-		if _, err := os.Stat(path); os.IsNotExist(err) {
+		if st, err := os.Stat(path); err != nil || st.Size() == 0 {
 			if t, e := s.store.FMPreview(r.Context(), baseID); e == nil {
-				_ = s.online.EnsureCover(r.Context(), t.Source, t.RemoteID, filepath.Join(s.coversDir, baseID))
+				if err := s.online.EnsureCoverJPEG(r.Context(), t.Source, t.RemoteID, path); err != nil && s.log != nil {
+					s.log.Warn("FM preview cover fetch failed", "id", baseID, "err", err)
+				}
+			}
+		}
+	}
+	if strings.HasPrefix(baseID, online.OnlineCoverPrefix) && s.online != nil && s.online.Enabled() {
+		if st, err := os.Stat(path); err != nil || st.Size() == 0 {
+			if err := s.online.EnsureOnlineCover(r.Context(), baseID, path); err != nil && s.log != nil {
+				s.log.Warn("online cover fetch failed", "id", baseID, "err", err)
 			}
 		}
 	}

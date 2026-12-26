@@ -561,7 +561,7 @@ func (s *Server) handleSongs(w http.ResponseWriter, r *http.Request) {
 }
 
 // libOnlineSong maps an online metadata lookup result to the v1 Song shape.
-func libOnlineSong(meta online.Track, prefix, sourceID string) Song {
+func (s *Server) libOnlineSong(meta online.Track, prefix, sourceID string) Song {
 	title := strings.TrimSpace(online.CleanTitle(meta.Title))
 	if title == "" {
 		title = strings.TrimSpace(meta.Title)
@@ -578,6 +578,13 @@ func libOnlineSong(meta online.Track, prefix, sourceID string) Song {
 			id = meta.ID
 		}
 	}
+	coverPrefix, coverID := meta.Prefix, meta.ID
+	if coverPrefix == "" {
+		coverPrefix = prefix
+	}
+	if coverID == "" {
+		coverID = sourceID
+	}
 	return Song{
 		ID:            id,
 		Title:         title,
@@ -585,6 +592,7 @@ func libOnlineSong(meta online.Track, prefix, sourceID string) Song {
 		Artist:        meta.Uploader,
 		DisplayArtist: meta.Uploader,
 		Album:         meta.Album,
+		CoverArt:      s.onlineCoverArtRef(coverPrefix, coverID),
 		Genres:        []GenreRef{},
 		Duration:      float64(meta.Duration),
 		Source:        source,
@@ -623,7 +631,7 @@ func (s *Server) handleSongDetail(w http.ResponseWriter, r *http.Request) {
 		if prefix, sourceID, ok := s.online.ParseRef(id); ok && prefix != online.HintPrefix {
 			if _, found := s.online.SourceName(prefix); found {
 				if meta, err := s.online.Meta(r.Context(), prefix, sourceID); err == nil {
-					writeJSON(w, http.StatusOK, libOnlineSong(meta, prefix, sourceID))
+					writeJSON(w, http.StatusOK, s.libOnlineSong(meta, prefix, sourceID))
 					return
 				}
 			}
