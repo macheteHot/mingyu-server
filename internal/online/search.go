@@ -291,6 +291,7 @@ func (s *Service) searchCandidates(ctx context.Context, rest, mode, user string,
 	// localize already deduplicated the results. Cache the initial answer
 	// before launching ranking so it cannot overwrite a fast model response.
 	all := append(online, hints...)
+	s.rememberTrackMetas(online)
 	s.cacheSearch(cacheKey, all, hints)
 	if !rank || len(online) == 0 || (mode == "all" && len(online) == 1) || s.ai == nil || !s.ai.Enabled(ctx) {
 		return s.withLoginHints(all, ready), nil

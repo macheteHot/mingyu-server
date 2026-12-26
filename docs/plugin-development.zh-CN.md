@@ -10,9 +10,11 @@
 - 请求 `GET /v1/manifest` 获取身份、能力、URL 规则
 - 强制要求 `GET /v1/health` 健康后才会启用插件
 - 只调用 manifest 声明的能力端点
-- 统一负责缓存、限流、冷却、下载落盘、入库索引、代理、删除和管理后台页面
+- 统一负责缓存（链接元数据、临时播放、转码、封面）、限流、冷却、下载落盘、入库索引、
+  Range/Seek 播放、代理、删除和管理后台页面
 
-插件只负责音源 IO 和把数据映射成协议结构，不与核心共享数据库或文件系统。
+插件只负责音源 IO 和把数据映射成协议结构，是无状态适配器：不装 ffmpeg、不清理缓存、
+不需要回调通知，也不与核心共享数据库或文件系统。
 
 ## 2. 最小检查清单
 
@@ -34,7 +36,7 @@
   "label": "My Source",
   "prefix": "ms",
   "aliases": ["mysrc"],
-  "capabilities": ["source.search", "source.meta", "source.resolve", "source.stream", "source.thumbnail"],
+  "capabilities": ["source.search", "source.meta", "source.stream", "source.thumbnail"],
   "url_patterns": ["example.com", "*.example.net"],
   "settings_url": "/ui"
 }
@@ -54,8 +56,7 @@
 |---|---|---|---|
 | `source.search` | `GET /v1/source/search?q=&limit=` | 可搜索源必需 | 返回 `{"tracks":[...]}` |
 | `source.meta` | `GET /v1/source/meta?id=` | 播放/链接解析必需 | 返回单个 `Track` |
-| `source.resolve` | `GET /v1/source/resolve?id=` | 可播放源必需 | 返回 `{url, headers?, expires_at?}` |
-| `source.stream` | `GET /v1/source/stream?id=` | 可选兜底 | 音频字节流，必须支持 `Range` |
+| `source.stream` | `GET /v1/source/stream?id=` | 可播放源必需 | 回传完整原始音频字节 |
 | `source.thumbnail` | `GET /v1/source/thumbnail?id=` | 可选 | 图片字节 |
 | `source.lyrics` | `GET /v1/source/lyrics?id=` | 可选 | `{content, format, synced}` |
 | `lyrics.search` | `GET /v1/lyrics/search?title=&artist=&album=&duration=&limit=` | 歌词插件必需 | 返回 `{"results":[LyricsResult]}` |
@@ -81,9 +82,9 @@
 
 - `id`、`title` 必填；`duration` 单位秒，真正未知才省略或填 0
   （核心会过滤时长为 0 的结果）
-- `id` 是不透明字符串，后续 `meta` / `resolve` / `stream` / `thumbnail` 都用它
-- 仅链接的源不声明 `source.search`，只声明 `source.meta` + `source.resolve`
-  （可选 `source.stream` / `source.thumbnail`）
+- `id` 是不透明字符串，应使用稳定的规范 ID，后续 `meta` / `stream` / `lyrics` / `thumbnail` 都用它
+- 仅链接的源不声明 `source.search`，只声明 `source.meta` + `source.stream`
+  （可选 `source.thumbnail`）
 
 ### source.search
 
@@ -93,28 +94,25 @@ GET /v1/source/search?q=关键词&limit=10
 
 返回不超过 `limit` 条，自行过滤无效或重复项。
 
-### source.meta / source.resolve
+### source.meta / source.stream
 
 ```http
 GET /v1/source/meta?id=track-123
-GET /v1/source/resolve?id=track-123
 ```
 
-resolve 返回：
+返回单个 `Track`。核心通过 `url_patterns` 路由粘贴链接时，`id` 是原始 URL：插件应在
+`source.meta` 内跟随重定向并完成二次解析，返回稳定的规范 `id` 与元数据。核心会缓存链接
+解析结果，后续 `stream` / `lyrics` / `thumbnail` 使用规范 `id`。
 
-```json
-{
-  "url": "https://cdn.example.net/audio.m4a",
-  "headers": {"X-Audio-Token": "..."},
-  "expires_at": "2026-12-26T12:00:00Z"
-}
+```http
+GET /v1/source/stream?id=track-123
 ```
 
-`headers` 会由核心在请求媒体地址时带上；`expires_at`（RFC 3339）用于控制核心缓存时长，省略则用默认短 TTL。
-
-### source.stream
-
-必须支持 `Range` 请求，返回 `200`/`206`/`416`，并带 `Content-Type`、`Content-Length`、`Accept-Ranges`。核心只在 resolve 地址不可直接播放时使用它。
+以流式 `200` 响应返回完整原始音频字节，并带合适的 `Content-Type`（`audio/mp4`、
+`audio/mpeg`、`audio/webm`、`audio/flac`、`audio/ogg` 等）。核心会把内容一次性下载到
+核心管理的临时播放缓存，再做探测，只在需要时重封装/转码，并由核心提供
+`Range`/`Seek`。插件不需要实现 `Range`、faststart、转码、缓存过期清理或入库。
+插件可以维护自己的上游授权状态，但不能依赖核心回调或缓存通知。
 
 ### source.thumbnail
 
@@ -150,7 +148,7 @@ Authorization: Bearer <token>
 
 ### 超时与取消
 
-核心会传请求上下文并设能力超时（search/meta/resolve 约 15s，metadata 约 10s，lyrics.generate 最长 10 分钟）。插件要响应请求取消，客户端断开后停止源请求。
+核心会传请求上下文并设能力超时（search/meta/lyrics 约 15s，metadata 约 10s，lyrics.generate 最长 10 分钟，stream 可运行到下载超时）。插件要响应请求取消，客户端断开或下载取消后停止源请求。
 
 ### 健康检查
 
@@ -208,7 +206,7 @@ const manifest = {
   id: 'example',
   label: 'Example',
   prefix: 'ex',
-  capabilities: ['source.search', 'source.meta', 'source.resolve'],
+  capabilities: ['source.search', 'source.meta', 'source.stream'],
   url_patterns: ['example.com'],
 }
 
@@ -239,17 +237,25 @@ const server = createServer(async (req, res) => {
     const track: Track = { id, title: 'Song title', artist: 'Artist', duration: 240 }
     return json(res, 200, track)
   }
-  if (method === 'GET' && pathname === '/v1/source/resolve') {
+  if (method === 'GET' && pathname === '/v1/source/stream') {
     const id = searchParams.get('id') ?? ''
     if (!id) return fail(res, 400, 'invalid_request', 'missing id')
-    return json(res, 200, {
-      url: `https://cdn.example.net/audio/${encodeURIComponent(id)}.m4a`,
-      expires_at: new Date(Date.now() + 300_000).toISOString(),
+    const upstream = await fetch(`https://cdn.example.net/audio/${encodeURIComponent(id)}`)
+    if (!upstream.ok || !upstream.body) {
+      return fail(res, 502, 'unavailable', 'upstream audio unavailable')
+    }
+    res.writeHead(200, {
+      'Content-Type': upstream.headers.get('content-type') ?? 'application/octet-stream',
     })
+    for await (const chunk of upstream.body as AsyncIterable<Uint8Array>) {
+      res.write(chunk)
+    }
+    res.end()
+    return
   }
 
-  // Register /v1/source/stream, /v1/source/thumbnail, lyrics and metadata
-  // handlers here when the manifest declares those capabilities.
+  // Register /v1/source/thumbnail, lyrics and metadata handlers here when the
+  // manifest declares those capabilities.
   return fail(res, 404, 'not_found', 'not found')
 })
 
@@ -258,7 +264,7 @@ server.listen(port, '127.0.0.1', () => {
 })
 ```
 
-`source.stream` 要支持流式写出；通过 `url_patterns` 路由时 `?id=` 可能是完整的 URL，注意正确编码和解码。
+`source.stream` 要流式写出，便于核心边收边落缓存；不需要支持 `Range`、faststart 或转码。通过 `url_patterns` 路由时 `?id=` 可能是完整的 URL，注意正确编码和解码。
 
 ## 9. 本地测试
 
@@ -273,7 +279,8 @@ curl -s -H "Authorization: Bearer test-token" \
 curl -s -H "Authorization: Bearer test-token" \
   "http://127.0.0.1:9100/v1/source/meta?id=track-123"
 curl -s -H "Authorization: Bearer test-token" \
-  "http://127.0.0.1:9100/v1/source/resolve?id=track-123"
+  -o /tmp/plugin-stream.bin \
+  "http://127.0.0.1:9100/v1/source/stream?id=track-123"
 ```
 
 然后打开管理后台 → 系统 → 插件，填写 `http://127.0.0.1:9100` 和 token，确认插件卡片显示正常并展示预期能力标签。如果是音源插件，到「音源」页启用并调整顺序。
@@ -281,7 +288,8 @@ curl -s -H "Authorization: Bearer test-token" \
 ## 10. 部署建议
 
 - 一个进程对应一个 manifest（一个 `id`/`prefix`）；多个插件请拆成多个进程或端口
-- 插件尽量保持无状态（或只用自己本地数据目录）；核心负责重试和缓存
+- 音频、封面、歌词与链接元数据都尽量保持无状态；重试、缓存与临时播放/转码文件清理由核心负责。
+  不要在插件容器安装 ffmpeg，也不要依赖核心回调通知
 - 只监听 loopback/内网，不要公网暴露；使用随机长 token 与后台共享
 - 日志记录足够排查上下文，但不要记录 token 或用户 cookie
 - 健康检查必须实现：所需凭据或授权缺失时可以保持 `/v1/health` 健康，在具体能力端点返回 `auth_required`，核心会显示提示而不是隐藏插件

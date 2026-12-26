@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -89,7 +90,7 @@ func (s *Service) startDownload(prefix, id string) *downloadJob {
 		return job
 	}
 	// Below the configured floor: play without persisting. Serve falls back to
-	// proxying the source URL (or a stream pipe), which writes nothing.
+	// reusing the temporary playback cache, which writes nothing to the library.
 	if s.diskLow() {
 		s.dlMu.Unlock()
 		return nil
@@ -225,7 +226,16 @@ func (s *Service) download(prefix, id string, job *downloadJob) (string, error) 
 	}
 	job.setDir(incoming)
 
-	if err := src.Download(ctx, id, incoming); err != nil {
+	// Reuse the temporary playback cache whenever possible. Playback fills it
+	// from source.stream on first listen, so saving the track to the library
+	// does not download it from the plugin a second time. The cache keeps its
+	// own copy until TTL/LRU cleanup.
+	rawPath, err := s.ensureCachedRaw(ctx, prefix, id)
+	if err != nil {
+		_ = os.RemoveAll(incoming)
+		return "", err
+	}
+	if err := copyCacheFile(rawPath, filepath.Join(incoming, filepath.Base(rawPath))); err != nil {
 		_ = os.RemoveAll(incoming)
 		return "", err
 	}
@@ -282,6 +292,7 @@ func (s *Service) download(prefix, id string, job *downloadJob) (string, error) 
 	if meta.Duration > 0 {
 		if got, probeErr := probeSeconds(ctx, produced); probeErr == nil && looksTruncated(got, float64(meta.Duration)) {
 			_ = os.RemoveAll(incoming)
+			s.dropCachedRaw(prefix, id)
 			return "", fmt.Errorf("下载内容不完整(%.0f 秒,原曲 %d 秒),已丢弃", got, meta.Duration)
 		}
 	}
@@ -461,6 +472,30 @@ func writeTags(ctx context.Context, path, artist, title, album string, year int,
 		return fmt.Errorf("%v %s", err, textutil.FirstLine(string(out)))
 	}
 	return os.Rename(tmp, path)
+}
+
+// copyCacheFile copies a cached raw audio file into the library staging area
+// without removing the cache entry, which may still be serving playback.
+func copyCacheFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		_ = os.Remove(dst)
+		return err
+	}
+	if err := out.Close(); err != nil {
+		_ = os.Remove(dst)
+		return err
+	}
+	return nil
 }
 
 func defaultIfBlank(s, def string) string {

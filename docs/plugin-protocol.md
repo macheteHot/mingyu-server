@@ -2,7 +2,7 @@
 
 The core is a neutral media server that talks to plugins only through HTTP and
 JSON. Plugins implement source, lyrics and metadata integrations (search,
-resolution, lyrics, metadata); the core owns library management, playback, caching, rate limits,
+streaming, lyrics, metadata); the core owns library management, playback, caching, rate limits,
 cooldowns, proxies, download persistence and scheduling. The core does not care
 what language a plugin uses or how it gets its data.
 
@@ -20,8 +20,7 @@ routes by capability, never by plugin name.
 |---|---|---|---|
 | `source.search` | `GET /v1/source/search` | for searchable sources | keyword search |
 | `source.meta` | `GET /v1/source/meta` | optional | metadata by id |
-| `source.resolve` | `GET /v1/source/resolve` | for playable sources | playable URL, headers, expiry |
-| `source.stream` | `GET /v1/source/stream` | optional | audio bytes fallback, must support Range |
+| `source.stream` | `GET /v1/source/stream` | for playable sources | returns full original audio bytes |
 | `source.lyrics` | `GET /v1/source/lyrics` | optional | lyrics shipped with the source |
 | `source.thumbnail` | `GET /v1/source/thumbnail` | optional | cover image bytes |
 
@@ -70,10 +69,14 @@ for pasted URLs or explicit `prefix:id` references.
 | `internal` | 500 | other error |
 
 - **Timeouts and cancellation**: the core applies per-capability timeouts
-  (search/resolve ~15s, meta/lyrics ~15s, metadata ~10s, generate up to 10min).
-  Plugins must honor request cancellation.
-- **Caching, rate limits, cooldowns, proxies, downloads**: owned by the core;
-  plugins do not need to implement them.
+  (search/meta/lyrics ~15s, metadata ~10s, generate up to 10min; stream can run
+  until the download timeout). Plugins must honor request cancellation and stop
+  upstream work when the request is cancelled.
+- **Stateless plugins**: caching, rate limits, cooldowns, proxies, link/meta
+  cache, temporary playback cache, format probing, faststart remux, transcoding,
+  Range/Seek, and library persistence are all owned by the core. Plugins only
+  return upstream data; they do not need ffmpeg, Range handling, cache expiry,
+  cleanup, or core callbacks.
 - **Field compatibility**: clients ignore unknown fields; adding fields is not
   a breaking change.
 
@@ -96,7 +99,6 @@ GET /v1/manifest
   "capabilities": [
     "source.search",
     "source.meta",
-    "source.resolve",
     "source.stream",
     "source.lyrics",
     "lyrics.search"
@@ -118,8 +120,10 @@ GET /v1/manifest
     order).
   - A matched URL is passed as the original URL in `id` to
     `GET /v1/source/meta?id=<url-encoded URL>`. The plugin returns a normalized
-    `Track` whose `id` may be a canonical id or the URL; later
-    resolve/stream/download calls use the returned `id`.
+    `Track` whose `id` should be a stable canonical id (or the URL if no better
+    id exists); later `meta`, `stream`, `lyrics` and `thumbnail` calls use the
+    returned `id`. The core caches link metadata so repeated pastes do not call
+    the plugin again.
   - Plugins declaring `url_patterns` must implement `source.meta`; plugins
     without `url_patterns` never receive URL routing.
 - The core fetches and caches the manifest when adding a plugin and at startup.
@@ -219,33 +223,21 @@ GET /v1/source/meta?id=track-123
 
 Returns one `Track`. When routed by `url_patterns`, `id` may be the raw URL.
 
-### 5.3 source.resolve
-
-```http
-GET /v1/source/resolve?id=track-123
-```
-
-```json
-{
-  "url": "https://cdn.example/audio.m4a",
-  "headers": {"X-Audio-Token": "..."},
-  "expires_at": "2026-12-26T12:00:00Z"
-}
-```
-
-`headers` and `expires_at` are optional; missing expiry uses the default TTL.
-
-### 5.4 source.stream
+### 5.3 source.stream
 
 ```http
 GET /v1/source/stream?id=track-123
-Range: bytes=0-1048575
 ```
 
-Returns audio bytes, must support Range (`200` / `206` / `416`) with
-`Content-Type`, `Content-Length` and `Accept-Ranges`.
+Returns the complete original audio bytes as a streaming `200` response body
+with a suitable `Content-Type` (for example `audio/mp4`, `audio/mpeg`,
+`audio/webm`, `audio/flac` or `audio/ogg`). The core downloads the full stream
+once into its temporary playback cache; plugins do not need to support `Range`,
+`Accept-Ranges`, resumable downloads, faststart, transcoding, or caching.
+`Content-Length` is optional. The core owns cancel/timeout behavior and stops
+reading when the download is aborted.
 
-### 5.5 source.lyrics
+### 5.4 source.lyrics
 
 ```http
 GET /v1/source/lyrics?id=track-123
@@ -255,7 +247,7 @@ GET /v1/source/lyrics?id=track-123
 {"content": "[00:01.00]...", "format": "lrc", "synced": true}
 ```
 
-### 5.6 source.thumbnail
+### 5.5 source.thumbnail
 
 ```http
 GET /v1/source/thumbnail?id=track-123
@@ -263,7 +255,7 @@ GET /v1/source/thumbnail?id=track-123
 
 Returns image bytes (`image/jpeg`, `image/png` or `image/webp`).
 
-### 5.7 lyrics.search
+### 5.6 lyrics.search
 
 ```http
 GET /v1/lyrics/search?title=Song&artist=Artist&album=Album&duration=226&limit=6
@@ -273,7 +265,7 @@ GET /v1/lyrics/search?title=Song&artist=Artist&album=Album&duration=226&limit=6
 {"results": [LyricsResult, ...]}
 ```
 
-### 5.8 lyrics.generate
+### 5.7 lyrics.generate
 
 ```http
 POST /v1/lyrics/generate
@@ -292,7 +284,7 @@ reference=<optional reference lyrics>
 Synchronous in v1 with a long timeout; an async job path can be added later
 without breaking compatibility.
 
-### 5.9 metadata.search
+### 5.8 metadata.search
 
 ```http
 GET /v1/metadata/search?title=Song&artist=Artist&album=Album&duration=226&limit=5
@@ -310,6 +302,11 @@ GET /v1/metadata/search?title=Song&artist=Artist&album=Album&duration=226&limit=
   cooldowns, never a 500 response.
 - Multi-backend fallback is a core concern; plugins do not know about each
   other.
-- Playback prefers the URL returned by `source.resolve`; `source.stream` is used
-  only when the resolved URL is not directly playable.
-- After a downloaded track is stored in the library, the core sends an optional
+- Playback, temporary previews and library downloads use `source.stream` only.
+  The core downloads the original bytes into a temporary cache, probes the
+  codec/container, applies faststart remux or transcoding only when needed, and
+  serves `Range`/`Seek`/`ETag` itself.
+- Saving a track to the library (favorite, playlist addition or explicit admin
+  download) reuses the cached original when present, writes tags and indexes
+  the library file. Temporary cache expiry, capacity cleanup and later metadata
+  scraping are entirely core responsibilities.

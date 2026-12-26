@@ -11,10 +11,13 @@ deployed separately from the core. The core:
 - fetches `GET /v1/manifest` to discover identity, capabilities and URL patterns
 - requires `GET /v1/health` to be healthy before enabling the plugin
 - calls only the endpoints declared in `capabilities`
-- owns caching, rate limiting, cooldowns, download persistence, library indexing,
-  proxy settings, deletion, and the admin UI
+- owns caching (link metadata, temporary playback, transcodes and covers), rate
+  limiting, cooldowns, download persistence, library indexing, Range/Seek
+  serving, proxy settings, deletion, and the admin UI
 
-Plugins only handle source I/O and map source data into the protocol shapes. Plugins never share a database or filesystem with the core.
+Plugins only handle source I/O and map source data into the protocol shapes.
+They are stateless adapters: no ffmpeg, no cache cleanup, no notifications or
+callbacks. Plugins never share a database or filesystem with the core.
 
 ## 2. Minimal checklist
 
@@ -38,7 +41,7 @@ Plugins only handle source I/O and map source data into the protocol shapes. Plu
   "label": "My Source",
   "prefix": "ms",
   "aliases": ["mysrc"],
-  "capabilities": ["source.search", "source.meta", "source.resolve", "source.stream", "source.thumbnail"],
+  "capabilities": ["source.search", "source.meta", "source.stream", "source.thumbnail"],
   "url_patterns": ["example.com", "*.example.net"],
   "settings_url": "/ui"
 }
@@ -60,8 +63,7 @@ Rules:
 |---|---|---|---|
 | `source.search` | `GET /v1/source/search?q=&limit=` | for searchable sources | returns `{"tracks":[...]}` |
 | `source.meta` | `GET /v1/source/meta?id=` | for playback/refs | returns one `Track` |
-| `source.resolve` | `GET /v1/source/resolve?id=` | for playable sources | returns `{url, headers?, expires_at?}` |
-| `source.stream` | `GET /v1/source/stream?id=` | optional fallback | audio bytes, must support `Range` |
+| `source.stream` | `GET /v1/source/stream?id=` | for playable sources | returns the complete original audio bytes |
 | `source.thumbnail` | `GET /v1/source/thumbnail?id=` | optional | image bytes |
 | `source.lyrics` | `GET /v1/source/lyrics?id=` | optional | `{content, format, synced}` |
 | `lyrics.search` | `GET /v1/lyrics/search?title=&artist=&album=&duration=&limit=` | lyrics plugin | returns `{"results":[LyricsResult]}` |
@@ -90,10 +92,10 @@ based on capabilities.
 - `id` and `title` are required. `duration` is in seconds; omit or use `0` only
   when duration is genuinely unknown (the core filters results that
   have no positive duration).
-- `id` is opaque. Use a stable ID that can later be passed to `meta`, `resolve`,
-  `stream` and `thumbnail`.
+- `id` is opaque. Use a stable canonical ID that can later be passed to `meta`,
+  `stream`, `lyrics` and `thumbnail`.
 - If a source is link-only, omit `source.search` and declare `source.meta` +
-  `source.resolve` (and optionally `source.stream`/`source.thumbnail`).
+  `source.stream` (and optionally `source.thumbnail`).
 
 ### source.search
 
@@ -103,32 +105,29 @@ GET /v1/source/search?q=keywords&limit=10
 
 Return at most `limit` results; filter invalid/duplicate entries yourself.
 
-### source.meta / source.resolve
+### source.meta / source.stream
 
 ```http
 GET /v1/source/meta?id=track-123
-GET /v1/source/resolve?id=track-123
 ```
 
-`resolve` response:
+Returns one `Track`. When the core routes a pasted URL via `url_patterns`, `id`
+is the raw URL: follow redirects and resolve it inside `source.meta`, then return
+a stable canonical `id` and metadata. The core caches this link result and uses
+the canonical `id` for later `stream` / `lyrics` / `thumbnail` calls.
 
-```json
-{
-  "url": "https://cdn.example.net/audio.m4a",
-  "headers": {"X-Audio-Token": "..."},
-  "expires_at": "2026-12-26T12:00:00Z"
-}
+```http
+GET /v1/source/stream?id=track-123
 ```
 
-`headers` are applied by the core when fetching the media URL. `expires_at`
-(RFC 3339) controls how long the core caches the resolved URL; without it the
-core uses a short default TTL.
-
-### source.stream
-
-Must honor `Range` requests and return `200`/`206`/`416` with
-`Content-Type`, `Content-Length` and `Accept-Ranges` where applicable. The core
-uses it only when the resolved URL cannot be played directly.
+Returns the complete original audio bytes as a streaming `200` response body
+with a suitable `Content-Type` (`audio/mp4`, `audio/mpeg`, `audio/webm`,
+`audio/flac`, `audio/ogg`, ...). The core downloads the body once into a
+core-owned temporary playback cache, probes it, remuxes/transcodes only when
+needed, and serves `Range`/`Seek` itself. Do not implement `Range`, faststart,
+transcoding, cache TTL/cleanup or library saving in the plugin. A plugin may
+have internal upstream state, but must not rely on core callbacks or cache
+notifications.
 
 ### source.thumbnail
 
@@ -169,9 +168,9 @@ diagnostics on the plugin side.
 ### Timeouts and cancellation
 
 The core passes a request context and applies per-capability timeouts (search /
-meta / resolve ~15s, metadata ~10s, chat not applicable, lyrics generation up to
-10 minutes). Respect cancellation of the incoming request and stop upstream
-work when the client disconnects.
+meta / lyrics ~15s, metadata ~10s, lyrics generation up to 10 minutes; stream
+can run until the download timeout). Respect cancellation of the incoming
+request and stop upstream work when the client disconnects.
 
 ### Health check
 
@@ -236,7 +235,7 @@ const manifest = {
   id: 'example',
   label: 'Example',
   prefix: 'ex',
-  capabilities: ['source.search', 'source.meta', 'source.resolve'],
+  capabilities: ['source.search', 'source.meta', 'source.stream'],
   url_patterns: ['example.com'],
 }
 
@@ -267,17 +266,25 @@ const server = createServer(async (req, res) => {
     const track: Track = { id, title: 'Song title', artist: 'Artist', duration: 240 }
     return json(res, 200, track)
   }
-  if (method === 'GET' && pathname === '/v1/source/resolve') {
+  if (method === 'GET' && pathname === '/v1/source/stream') {
     const id = searchParams.get('id') ?? ''
     if (!id) return fail(res, 400, 'invalid_request', 'missing id')
-    return json(res, 200, {
-      url: `https://cdn.example.net/audio/${encodeURIComponent(id)}.m4a`,
-      expires_at: new Date(Date.now() + 300_000).toISOString(),
+    const upstream = await fetch(`https://cdn.example.net/audio/${encodeURIComponent(id)}`)
+    if (!upstream.ok || !upstream.body) {
+      return fail(res, 502, 'unavailable', 'upstream audio unavailable')
+    }
+    res.writeHead(200, {
+      'Content-Type': upstream.headers.get('content-type') ?? 'application/octet-stream',
     })
+    for await (const chunk of upstream.body as AsyncIterable<Uint8Array>) {
+      res.write(chunk)
+    }
+    res.end()
+    return
   }
 
-  // Register /v1/source/stream, /v1/source/thumbnail, lyrics and metadata
-  // handlers here when the manifest declares those capabilities.
+  // Register /v1/source/thumbnail, lyrics and metadata handlers here when the
+  // manifest declares those capabilities.
   return fail(res, 404, 'not_found', 'not found')
 })
 
@@ -286,7 +293,7 @@ server.listen(port, '127.0.0.1', () => {
 })
 ```
 
-Use a streaming response for `source.stream`, and always URL-encode query values (`?id=` may be an entire URL when routed by `url_patterns`).
+Use a streaming response for `source.stream` so the core can save bytes as they arrive; you do not need `Range`, faststart or transcoding. Always URL-encode query values (`?id=` may be an entire URL when routed by `url_patterns`).
 
 ## 9. Local testing
 
@@ -301,7 +308,8 @@ curl -s -H "Authorization: Bearer test-token" \
 curl -s -H "Authorization: Bearer test-token" \
   "http://127.0.0.1:9100/v1/source/meta?id=track-123"
 curl -s -H "Authorization: Bearer test-token" \
-  "http://127.0.0.1:9100/v1/source/resolve?id=track-123"
+  -o /tmp/plugin-stream.bin \
+  "http://127.0.0.1:9100/v1/source/stream?id=track-123"
 ```
 
 Then open Mingyu admin → System → Plugins, add `http://127.0.0.1:9100` and the token,
@@ -312,8 +320,9 @@ it is a source plugin, enable it and set its order in Sources.
 
 - One process serves one manifest (one `id`/`prefix`). Run multiple services or
   separate ports for multiple plugin kinds.
-- Keep the service stateless (or use its own local data directory); the core
-  retries and caches requests.
+- Keep the service stateless for audio, covers, lyrics and link metadata; the
+  core retries, caches and cleans up playback/transcode files. Do not install
+  ffmpeg in the plugin or depend on core callbacks/notifications.
 - Bind the plugin to loopback/private network; do not expose it publicly. Use a
   long random bearer token shared with the admin UI.
 - Every service should log enough context for debugging but never log tokens or

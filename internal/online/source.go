@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/macheteHot/mingyu-server/internal/sourcecfg"
 )
@@ -38,32 +36,6 @@ type SongSearcher interface {
 // Lookup returns metadata for one id.
 type Lookup interface {
 	Meta(ctx context.Context, id string) (Track, error)
-}
-
-// Resolver returns a directly playable media URL.
-type Resolver interface {
-	Resolve(ctx context.Context, id string) (string, error)
-}
-
-// ResolveResult is a resolved media URL plus optional per-track request
-// headers and expiry. HTTP plugins can return both.
-// the URL.
-type ResolveResult struct {
-	URL       string
-	Headers   map[string]string
-	ExpiresAt time.Time
-}
-
-// ResolveInfoer is implemented by backends that return headers or expiry along
-// with the media URL.
-type ResolveInfoer interface {
-	ResolveInfo(ctx context.Context, id string) (ResolveResult, error)
-}
-
-// Streamer writes audio bytes through its own downloader. It is the fallback
-// when a resolved URL is rejected by the upstream CDN.
-type Streamer interface {
-	Pipe(ctx context.Context, w io.Writer, id string) error
 }
 
 // Downloader writes the track into dir. The directory is owned by the caller
@@ -156,45 +128,6 @@ func (c *Chain) Meta(ctx context.Context, id string) (Track, error) {
 		errs = append(errs, fmt.Errorf("%s: %w", b.Def().Name, err))
 	}
 	return Track{}, c.capabilityError("metadata lookup", errs)
-}
-
-func (c *Chain) Resolve(ctx context.Context, id string) (string, error) {
-	res, err := c.ResolveInfo(ctx, id)
-	return res.URL, err
-}
-
-func (c *Chain) ResolveInfo(ctx context.Context, id string) (ResolveResult, error) {
-	var errs []error
-	for _, b := range c.backends {
-		if r, ok := b.(ResolveInfoer); ok {
-			res, err := r.ResolveInfo(ctx, id)
-			if err == nil {
-				return res, nil
-			}
-			errs = append(errs, fmt.Errorf("%s: %w", b.Def().Name, err))
-			continue
-		}
-		r, ok := b.(Resolver)
-		if !ok {
-			continue
-		}
-		u, err := r.Resolve(ctx, id)
-		if err == nil {
-			return ResolveResult{URL: u}, nil
-		}
-		errs = append(errs, fmt.Errorf("%s: %w", b.Def().Name, err))
-	}
-	return ResolveResult{}, c.capabilityError("resolve", errs)
-}
-
-func (c *Chain) Pipe(ctx context.Context, w io.Writer, id string) error {
-	for _, b := range c.backends {
-		s, ok := b.(Streamer)
-		if ok {
-			return s.Pipe(ctx, w, id)
-		}
-	}
-	return c.capabilityError("stream", nil)
 }
 
 func (c *Chain) Download(ctx context.Context, id, dir string) error {

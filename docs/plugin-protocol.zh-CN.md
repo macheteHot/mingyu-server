@@ -1,7 +1,7 @@
 # 插件协议 v1
 
 核心是一个中立的媒体服务端，只通过 HTTP 与 JSON 和插件通信。插件负责音源、歌词与
-元数据集成（搜索、解析、歌词、元数据）；核心负责曲库管理、播放、缓存、限流、冷却、代理、下载落盘与调度。
+元数据集成（搜索、音频流回传、歌词、元数据）；核心负责曲库管理、播放、缓存、限流、冷却、代理、下载落盘与调度。
 核心不关心插件使用什么语言、如何获取数据。
 
 AI 不属于插件协议：它是核心内置能力，由部署者配置 OpenAI 兼容接口。
@@ -16,8 +16,7 @@ AI 不属于插件协议：它是核心内置能力，由部署者配置 OpenAI 
 |---|---|---|---|
 | `source.search` | `GET /v1/source/search` | 可搜索音源必需 | 关键词搜索 |
 | `source.meta` | `GET /v1/source/meta` | 可选 | 按 id 获取元数据 |
-| `source.resolve` | `GET /v1/source/resolve` | 可播放音源必需 | 返回可播放 URL、请求头和过期时间 |
-| `source.stream` | `GET /v1/source/stream` | 可选 | 音频字节流兜底，必须支持 Range |
+| `source.stream` | `GET /v1/source/stream` | 可播放音源必需 | 回传完整原始音频字节 |
 | `source.lyrics` | `GET /v1/source/lyrics` | 可选 | 音源自带歌词 |
 | `source.thumbnail` | `GET /v1/source/thumbnail` | 可选 | 封面图片字节 |
 
@@ -63,9 +62,12 @@ AI 不属于插件协议：它是核心内置能力，由部署者配置 OpenAI 
 | `unsupported` | 501 | 不支持的操作 |
 | `internal` | 500 | 其他错误 |
 
-- **超时与取消**：核心按能力设置超时（search/resolve 约 15 秒，meta/lyrics 约 15 秒，
-  metadata 约 10 秒，generate 最长 10 分钟）。插件必须响应请求取消。
-- **缓存、限流、冷却、代理、下载**：由核心统一负责；插件无需实现。
+- **超时与取消**：核心按能力设置超时（search/meta/lyrics 约 15 秒，
+  metadata 约 10 秒，generate 最长 10 分钟，stream 可运行到下载超时）。插件必须响应请求取消，
+  请求取消后停止上游工作。
+- **插件保持无状态**：缓存、限流、冷却、代理、链接解析缓存、临时播放缓存、格式探测、
+  faststart 重封装、转码、Range/Seek 与入库持久化全部由核心负责。插件只回传上游数据，
+  不需要 ffmpeg、Range 处理、缓存过期清理或任何核心回调通知。
 - **字段兼容**：客户端忽略未知字段；新增字段不属于破坏性变更。
 
 ## 3. 发现与生命周期
@@ -87,7 +89,6 @@ GET /v1/manifest
   "capabilities": [
     "source.search",
     "source.meta",
-    "source.resolve",
     "source.stream",
     "source.lyrics",
     "lyrics.search"
@@ -104,8 +105,9 @@ GET /v1/manifest
   - 多个插件匹配时，更具体的主机模式优先；相同时按已配置的音源顺序（默认音源优先，
     然后按定义顺序）。
   - 匹配到的 URL 会作为原始 URL 通过 `id` 传给 `GET /v1/source/meta?id=<URL编码后的URL>`。
-    插件返回规范化的 `Track`，其中 `id` 可以是规范 ID 或 URL；后续 resolve/stream/download
-    使用返回的 `id`。
+    插件返回规范化的 `Track`，其中 `id` 应是稳定的规范 ID（没有更好的 ID 时才用 URL）；
+    后续 `meta`、`stream`、`lyrics`、`thumbnail` 都使用返回的 `id`。核心会缓存链接解析结果，
+    同一链接再次粘贴时不会重复请求插件。
   - 声明 `url_patterns` 的插件必须实现 `source.meta`；未声明 `url_patterns` 的插件不会
     收到 URL 路由。
 - 核心在添加插件和启动时拉取并缓存 manifest。未知能力名称会被忽略。
@@ -201,33 +203,18 @@ GET /v1/source/meta?id=track-123
 
 返回单个 `Track`。当由 `url_patterns` 路由时，`id` 可能为原始 URL。
 
-### 5.3 source.resolve
-
-```http
-GET /v1/source/resolve?id=track-123
-```
-
-```json
-{
-  "url": "https://cdn.example/audio.m4a",
-  "headers": {"X-Audio-Token": "..."},
-  "expires_at": "2026-12-26T12:00:00Z"
-}
-```
-
-`headers` 与 `expires_at` 可选；未提供过期时间时使用默认 TTL。
-
-### 5.4 source.stream
+### 5.3 source.stream
 
 ```http
 GET /v1/source/stream?id=track-123
-Range: bytes=0-1048575
 ```
 
-返回音频字节，必须支持 Range（`200` / `206` / `416`），并返回
-`Content-Type`、`Content-Length` 与 `Accept-Ranges`。
+以 `200` 流式响应返回完整的原始音频字节，并带合适的 `Content-Type`（例如
+`audio/mp4`、`audio/mpeg`、`audio/webm`、`audio/flac`、`audio/ogg`）。核心会把完整流
+一次性下载到自己的临时播放缓存；插件不需要支持 `Range`、`Accept-Ranges`、断点续传、
+faststart、转码或缓存。`Content-Length` 可选。取消/超时和中断读取由核心控制。
 
-### 5.5 source.lyrics
+### 5.4 source.lyrics
 
 ```http
 GET /v1/source/lyrics?id=track-123
@@ -237,7 +224,7 @@ GET /v1/source/lyrics?id=track-123
 {"content": "[00:01.00]...", "format": "lrc", "synced": true}
 ```
 
-### 5.6 source.thumbnail
+### 5.5 source.thumbnail
 
 ```http
 GET /v1/source/thumbnail?id=track-123
@@ -245,7 +232,7 @@ GET /v1/source/thumbnail?id=track-123
 
 返回图片字节（`image/jpeg`、`image/png` 或 `image/webp`）。
 
-### 5.7 lyrics.search
+### 5.6 lyrics.search
 
 ```http
 GET /v1/lyrics/search?title=Song&artist=Artist&album=Album&duration=226&limit=6
@@ -255,7 +242,7 @@ GET /v1/lyrics/search?title=Song&artist=Artist&album=Album&duration=226&limit=6
 {"results": [LyricsResult, ...]}
 ```
 
-### 5.8 lyrics.generate
+### 5.7 lyrics.generate
 
 ```http
 POST /v1/lyrics/generate
@@ -273,7 +260,7 @@ reference=<optional reference lyrics>
 
 v1 中为同步调用，使用较长超时；后续可在不破坏兼容性的前提下增加异步任务路径。
 
-### 5.9 metadata.search
+### 5.8 metadata.search
 
 ```http
 GET /v1/metadata/search?title=Song&artist=Artist&album=Album&duration=226&limit=5
@@ -289,5 +276,8 @@ GET /v1/metadata/search?title=Song&artist=Artist&album=Album&duration=226&limit=
   `not_found`。
 - 插件错误、限流和离线状态会转换为提示与冷却，不会返回 500。
 - 多后端回退由核心负责；插件之间互不感知。
-- 播放优先使用 `source.resolve` 返回的 URL；仅当解析出的 URL 无法直接播放时才使用
-  `source.stream`。
+- 播放、临时试听与入库下载都只使用 `source.stream`。核心把原始字节下载到临时播放缓存，
+  探测编码与容器，只在需要时执行 faststart 重封装或转码，并由核心自己提供
+  `Range`/`Seek`/`ETag`。
+- 收藏、加入歌单或管理员显式下载时，若临时缓存中已有原始文件则直接复用，不再请求插件；
+  之后写入标签并入库。临时缓存过期、容量清理以及入库后的元数据刮削都由核心负责。

@@ -9,8 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/macheteHot/mingyu-server/internal/config"
 	"github.com/macheteHot/mingyu-server/internal/plugin"
@@ -18,8 +18,9 @@ import (
 	"github.com/macheteHot/mingyu-server/internal/store"
 )
 
-func fakePluginServer(t *testing.T) *httptest.Server {
+func fakePluginServer(t *testing.T) (*httptest.Server, *atomic.Int64) {
 	t.Helper()
+	var streamHits atomic.Int64
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/manifest", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer secret" {
@@ -33,7 +34,7 @@ func fakePluginServer(t *testing.T) *httptest.Server {
 			Prefix:     "fk",
 			Aliases:    []string{"fake"},
 			Capabilities: []string{
-				plugin.CapSourceSearch, plugin.CapSourceMeta, plugin.CapSourceResolve,
+				plugin.CapSourceSearch, plugin.CapSourceMeta,
 				plugin.CapSourceStream, plugin.CapSourceLyrics, plugin.CapSourceThumbnail,
 			},
 			URLPatterns: []string{"example.test", "*.alt.example.test"},
@@ -59,22 +60,8 @@ func fakePluginServer(t *testing.T) *httptest.Server {
 			PageURL: "https://example.test/song1",
 		})
 	})
-	mux.HandleFunc("/v1/source/resolve", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(plugin.ResolveResult{
-			URL:       "http://" + r.Host + "/audio/" + r.URL.Query().Get("id"),
-			Headers:   map[string]string{"Referer": "https://example.test/"},
-			ExpiresAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
-		})
-	})
-	mux.HandleFunc("/audio/", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Referer") != "https://example.test/" {
-			http.Error(w, "missing referer", http.StatusForbidden)
-			return
-		}
-		w.Header().Set("Content-Type", "audio/mpeg")
-		_, _ = io.WriteString(w, "FAKEAUDIO-"+strings.TrimPrefix(r.URL.Path, "/audio/"))
-	})
 	mux.HandleFunc("/v1/source/stream", func(w http.ResponseWriter, r *http.Request) {
+		streamHits.Add(1)
 		w.Header().Set("Content-Type", "audio/webm")
 		_, _ = io.WriteString(w, "STREAMED")
 	})
@@ -93,7 +80,7 @@ func fakePluginServer(t *testing.T) *httptest.Server {
 		w.Header().Set("Content-Type", "text/html")
 		_, _ = io.WriteString(w, "<h1>plugin settings</h1>")
 	})
-	return httptest.NewServer(mux)
+	return httptest.NewServer(mux), &streamHits
 }
 
 func newPluginTestService(t *testing.T, srv *httptest.Server) *Service {
@@ -122,8 +109,8 @@ func newPluginTestServiceAt(t *testing.T, baseURL string) *Service {
 	return svc
 }
 
-func TestPluginSourceSearchResolveDownload(t *testing.T) {
-	srv := fakePluginServer(t)
+func TestPluginSourceSearchStreamCacheDownload(t *testing.T) {
+	srv, streamHits := fakePluginServer(t)
 	defer srv.Close()
 	svc := newPluginTestService(t, srv)
 	ctx := context.Background()
@@ -149,17 +136,37 @@ func TestPluginSourceSearchResolveDownload(t *testing.T) {
 		t.Fatalf("directMatchURL = %+v, %v", direct, ok)
 	}
 
-	// Resolve returns per-track headers, which the audio proxy must forward.
-	req := httptest.NewRequest(http.MethodGet, "/stream", nil)
-	rec := httptest.NewRecorder()
-	if err := svc.serveProxy(rec, req, "fk", "song1"); err != nil {
-		t.Fatal(err)
+	// Temporary playback pulls the full stream into the core cache and serves
+	// it locally. A second request reuses the cache without calling the plugin.
+	serve := func(rangeHeader string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/stream", nil)
+		if rangeHeader != "" {
+			req.Header.Set("Range", rangeHeader)
+		}
+		rec := httptest.NewRecorder()
+		if err := svc.Serve(rec, req, "fk", "song1"); err != nil {
+			t.Fatal(err)
+		}
+		return rec
 	}
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "FAKEAUDIO-song1") {
-		t.Fatalf("proxy response = %d %q", rec.Code, rec.Body.String())
+	rec := serve("")
+	if rec.Code != http.StatusOK || rec.Body.String() != "STREAMED" {
+		t.Fatalf("playback response = %d %q", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "audio/webm") {
+		t.Fatalf("playback content type = %q", ct)
+	}
+	rec = serve("bytes=0-2")
+	if rec.Code != http.StatusPartialContent || rec.Body.String() != "STR" {
+		t.Fatalf("range response = %d %q", rec.Code, rec.Body.String())
+	}
+	if got := streamHits.Load(); got != 1 {
+		t.Fatalf("source.stream calls after two plays = %d, want 1", got)
 	}
 
-	// Download persistence through source.resolve.
+	// Saving to the library reuses the cached original instead of hitting
+	// source.stream again.
 	job := newDownloadJob()
 	dest, err := svc.download("fk", "song1", job)
 	if err != nil {
@@ -169,18 +176,21 @@ func TestPluginSourceSearchResolveDownload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(data) != "FAKEAUDIO-song1" {
+	if string(data) != "STREAMED" {
 		t.Fatalf("download content = %q", data)
+	}
+	if got := streamHits.Load(); got != 1 {
+		t.Fatalf("source.stream calls after download = %d, want 1", got)
 	}
 }
 
 func TestPluginSourceStreamFallbackAndAdmin(t *testing.T) {
-	srv := fakePluginServer(t)
+	srv, _ := fakePluginServer(t)
 	defer srv.Close()
 	svc := newPluginTestService(t, srv)
 	ctx := context.Background()
 
-	// Direct Downloader fallback to source.stream when resolve is unavailable.
+	// Direct Downloader uses source.stream.
 	src := &pluginSource{
 		svc: svc,
 		def: sourcecfg.Definition{Name: "fake", Label: "Fake", Prefix: "fk", Plugin: true},
@@ -229,7 +239,7 @@ func TestPluginSourceStreamFallbackAndAdmin(t *testing.T) {
 }
 
 func TestPluginBaseURLPathPrefix(t *testing.T) {
-	base := fakePluginServer(t)
+	base, _ := fakePluginServer(t)
 	defer base.Close()
 	const prefix = "/mingyu"
 	prefixed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

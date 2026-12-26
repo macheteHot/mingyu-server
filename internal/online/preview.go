@@ -1,106 +1,17 @@
 package online
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
-	"time"
 
-	"github.com/macheteHot/mingyu-server/internal/media"
 	"github.com/macheteHot/mingyu-server/internal/sourcecfg"
 	"github.com/macheteHot/mingyu-server/internal/store"
 )
 
-// No preview bytes ever reach the scanner. Cache only complete responses,
-// allowing arbitrary Range requests on replay. Keep at most four in memory.
-type previewAudio struct {
-	data []byte
-	mime string
-	at   time.Time
-}
-
-type previewWriter struct {
-	http.ResponseWriter
-	status   int
-	buf      bytes.Buffer
-	overflow bool
-}
-
-func (w *previewWriter) WriteHeader(status int) {
-	w.status = status
-	w.ResponseWriter.WriteHeader(status)
-}
-func (w *previewWriter) Write(p []byte) (int, error) {
-	n, err := w.ResponseWriter.Write(p)
-	if w.buf.Len()+n > 12<<20 {
-		w.overflow = true
-	}
-	if !w.overflow {
-		w.buf.Write(p[:n])
-	}
-	return n, err
-}
-
 func (s *Service) ServeFM(w http.ResponseWriter, r *http.Request, t store.FMSong) error {
-	if !s.Enabled() {
-		return errors.New("sources disabled")
-	}
-	s.previewMu.Lock()
-	cached := s.previews[t.ID]
-	s.previewMu.Unlock()
-	if cached != nil {
-		w.Header().Set("Content-Type", cached.mime)
-		w.Header().Set("Accept-Ranges", "bytes")
-		w.Header().Set("ETag", media.BytesETag(t.ID, cached.data))
-		http.ServeContent(w, r, t.ID, cached.at, bytes.NewReader(cached.data))
-		return nil
-	}
-	requested := r.Header.Get("Range")
-	if r.Method == http.MethodHead || (requested != "" && requested != "bytes=0-") {
-		return s.serveProxy(w, r, t.Prefix, t.RemoteID)
-	}
-	select {
-	case s.previewSlots <- struct{}{}:
-		defer func() { <-s.previewSlots }()
-	default:
-		return s.serveProxy(w, r, t.Prefix, t.RemoteID)
-	}
-	pw := &previewWriter{ResponseWriter: w}
-	if err := s.serveProxy(pw, r, t.Prefix, t.RemoteID); err != nil {
-		return err
-	}
-	length := strconv.Itoa(pw.buf.Len())
-	if pw.overflow || pw.buf.Len() == 0 || length != w.Header().Get("Content-Length") {
-		return nil
-	}
-	if pw.status != http.StatusOK && (pw.status != http.StatusPartialContent || w.Header().Get("Content-Range") != "bytes 0-"+strconv.Itoa(pw.buf.Len()-1)+"/"+length) {
-		return nil
-	}
-	audio := &previewAudio{pw.buf.Bytes(), w.Header().Get("Content-Type"), time.Now()}
-	s.previewMu.Lock()
-	defer s.previewMu.Unlock()
-	if len(s.previews) >= 4 {
-		oldest := ""
-		for id, a := range s.previews {
-			if oldest == "" || a.at.Before(s.previews[oldest].at) {
-				oldest = id
-			}
-		}
-		delete(s.previews, oldest)
-	}
-	s.previews[t.ID] = audio
-	at := audio.at
-	time.AfterFunc(10*time.Minute, func() {
-		s.previewMu.Lock()
-		defer s.previewMu.Unlock()
-		if a := s.previews[t.ID]; a != nil && a.at == at {
-			delete(s.previews, t.ID)
-		}
-	})
-	return nil
+	return s.Serve(w, r, t.Prefix, t.RemoteID)
 }
 
 func (s *Service) FMDownloading(t store.FMSong) bool {

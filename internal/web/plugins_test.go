@@ -22,7 +22,7 @@ func TestPluginAdminAndSettingsProxy(t *testing.T) {
 		case "/mingyu/v1/manifest":
 			_ = json.NewEncoder(w).Encode(plugin.Manifest{
 				APIVersion: 1, ID: "fake", Label: "Fake", Prefix: "fk",
-				Capabilities: []string{plugin.CapSourceSearch, plugin.CapSourceResolve},
+				Capabilities: []string{plugin.CapSourceSearch, plugin.CapSourceStream},
 				SettingsURL:  "/ui",
 			})
 		case "/mingyu/ui/":

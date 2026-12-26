@@ -166,96 +166,13 @@ func (p *pluginSource) Meta(ctx context.Context, id string) (Track, error) {
 	return p.toTrack(t), nil
 }
 
-func (p *pluginSource) ResolveInfo(ctx context.Context, id string) (ResolveResult, error) {
-	if !p.manifest.Has(plugin.CapSourceResolve) {
-		return ResolveResult{}, fmt.Errorf("plugin: unsupported: %s has no source.resolve", p.def.Name)
-	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	res, err := p.client(ctx).Resolve(ctx, id)
-	if err != nil {
-		return ResolveResult{}, err
-	}
-	out := ResolveResult{URL: res.URL, Headers: res.Headers}
-	if res.ExpiresAt != "" {
-		if t, err := time.Parse(time.RFC3339, res.ExpiresAt); err == nil {
-			out.ExpiresAt = t
-		}
-	}
-	return out, nil
-}
-
-func (p *pluginSource) Resolve(ctx context.Context, id string) (string, error) {
-	res, err := p.ResolveInfo(ctx, id)
-	return res.URL, err
-}
-
-func (p *pluginSource) Pipe(ctx context.Context, w io.Writer, id string) error {
+func (p *pluginSource) Download(ctx context.Context, id, dir string) error {
 	if !p.manifest.Has(plugin.CapSourceStream) {
 		return fmt.Errorf("plugin: unsupported: %s has no source.stream", p.def.Name)
 	}
-	resp, err := p.client(ctx).OpenStream(ctx, id, "")
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	_, err = io.Copy(w, resp.Body)
-	return err
-}
-
-func (p *pluginSource) Download(ctx context.Context, id, dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	var resolveErr error
-	if p.manifest.Has(plugin.CapSourceResolve) {
-		if err := p.downloadResolved(ctx, id, dir); err == nil {
-			return nil
-		} else {
-			resolveErr = err
-		}
-	}
-	if p.manifest.Has(plugin.CapSourceStream) {
-		if err := p.downloadStream(ctx, id, dir); err == nil {
-			return nil
-		} else if resolveErr != nil {
-			return errors.Join(resolveErr, err)
-		} else {
-			return err
-		}
-	}
-	if resolveErr != nil {
-		return resolveErr
-	}
-	return fmt.Errorf("plugin: unsupported: %s has no source.resolve or source.stream", p.def.Name)
-}
-
-func (p *pluginSource) downloadResolved(ctx context.Context, id, dir string) error {
-	res, err := p.ResolveInfo(ctx, id)
-	if err != nil {
-		return err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, res.URL, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("User-Agent", userAgent)
-	for k, v := range res.Headers {
-		req.Header.Set(k, v)
-	}
-	resp, err := p.svc.httpClientForSource(ctx, p.def.Name, 0).Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("resolved audio returned HTTP %d", resp.StatusCode)
-	}
-	ext := audioExt(resp.Header.Get("Content-Type"), res.URL)
-	return writeDownloadedFile(resp.Body, dir, ext)
-}
-
-func (p *pluginSource) downloadStream(ctx context.Context, id, dir string) error {
 	resp, err := p.client(ctx).OpenStream(ctx, id, "")
 	if err != nil {
 		return err
@@ -298,6 +215,18 @@ func audioExt(contentType, rawURL string) string {
 		return ".wav"
 	case "audio/mp4", "audio/aac", "video/mp4":
 		return ".m4a"
+	case "audio/aiff", "audio/x-aiff":
+		return ".aiff"
+	case "audio/dsf", "audio/x-dsf":
+		return ".dsf"
+	case "audio/dff", "audio/x-dff", "audio/x-dsd":
+		return ".dff"
+	case "audio/ape", "audio/x-ape":
+		return ".ape"
+	case "audio/wma", "audio/x-wma", "audio/x-ms-wma":
+		return ".wma"
+	case "audio/opus":
+		return ".opus"
 	}
 	if u, err := url.Parse(rawURL); err == nil {
 		if ext := strings.ToLower(filepath.Ext(u.Path)); media.IsAudio(ext) {

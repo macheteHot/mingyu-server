@@ -293,8 +293,8 @@ func (s *Service) fmOnlineMatch(ctx context.Context, uid string, rec ai.Recommen
 	return store.FMSong{}, options
 }
 
-// fmPlayable verifies that the source can still resolve playable audio before a
-// track is exposed as a recommendation. Unavailable entries sometimes remain in
+// fmPlayable verifies that the source still has usable metadata before a track
+// is exposed as a recommendation. Unavailable entries sometimes remain in
 // search results, and a recommendation nobody can play is worse than skipping it.
 func (s *Service) fmPlayable(ctx context.Context, key string) bool {
 	prefix, id, ok := strings.Cut(key, ":")
@@ -303,7 +303,7 @@ func (s *Service) fmPlayable(ctx context.Context, key string) bool {
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	if _, err := s.resolveURL(probeCtx, prefix, id, true); err != nil {
+	if _, err := s.Meta(probeCtx, prefix, id); err != nil {
 		s.log.Warn("FM candidate unavailable", "source", prefix, "id", id, "err", textutil.FirstLine(err.Error()))
 		return false
 	}

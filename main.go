@@ -343,6 +343,7 @@ func run() error {
 	go scheduleScan(ctx, sc, log)
 	go scheduleLyrics(ctx, lyr, log)
 	go on.RunFM(ctx)
+	go on.RunPlaybackCache(ctx)
 	go lyr.RunHighPrecision(ctx, lyricGen)
 	lyr.Start(ctx)
 

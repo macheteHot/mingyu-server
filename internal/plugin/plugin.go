@@ -23,7 +23,6 @@ import (
 const (
 	CapSourceSearch    = "source.search"
 	CapSourceMeta      = "source.meta"
-	CapSourceResolve   = "source.resolve"
 	CapSourceStream    = "source.stream"
 	CapSourceLyrics    = "source.lyrics"
 	CapSourceThumbnail = "source.thumbnail"
@@ -68,12 +67,6 @@ type Track struct {
 	CoverURL    string `json:"cover_url"`
 	PageURL     string `json:"page_url"`
 	Description string `json:"description"`
-}
-
-type ResolveResult struct {
-	URL       string            `json:"url"`
-	Headers   map[string]string `json:"headers"`
-	ExpiresAt string            `json:"expires_at"`
 }
 
 type LyricsResult struct {
@@ -304,17 +297,6 @@ func (c *Client) Meta(ctx context.Context, id string) (Track, error) {
 	var out Track
 	if err := c.getJSON(ctx, "/v1/source/meta", url.Values{"id": {id}}, &out); err != nil {
 		return Track{}, err
-	}
-	return out, nil
-}
-
-func (c *Client) Resolve(ctx context.Context, id string) (ResolveResult, error) {
-	var out ResolveResult
-	if err := c.getJSON(ctx, "/v1/source/resolve", url.Values{"id": {id}}, &out); err != nil {
-		return ResolveResult{}, err
-	}
-	if strings.TrimSpace(out.URL) == "" {
-		return ResolveResult{}, errors.New("plugin resolve returned empty url")
 	}
 	return out, nil
 }

@@ -65,71 +65,27 @@ func (s *Service) Meta(ctx context.Context, prefix, id string) (Track, error) {
 	if err != nil {
 		return Track{}, err
 	}
+	now := time.Now()
 	s.trackMu.Lock()
-	s.trackCache[key] = trackEntry{at: time.Now(), t: t}
+	s.trackCache[key] = trackEntry{at: now, t: t}
+	if t.ID != "" && t.ID != id {
+		s.trackCache[prefix+":"+t.ID] = trackEntry{at: now, t: t}
+	}
 	s.trackMu.Unlock()
 	return t, nil
 }
 
-func (s *Service) Resolve(ctx context.Context, prefix, id string) (string, error) {
-	return s.resolveURL(ctx, prefix, id, false)
-}
-
-// resolveURL returns a playable URL. fresh skips the cache, which is needed
-// when a cached URL was rejected and we want a freshly signed one.
-func (s *Service) resolveURL(ctx context.Context, prefix, id string, fresh bool) (string, error) {
-	info, err := s.resolveInfo(ctx, prefix, id, fresh)
-	return info.url, err
-}
-
-func (s *Service) resolveInfo(ctx context.Context, prefix, id string, fresh bool) (resolveEntry, error) {
-	src := s.sourceByPrefix(prefix)
-	if src == nil {
-		return resolveEntry{}, fmt.Errorf("unknown source")
-	}
-	key := prefix + ":" + id
-	if !fresh {
-		s.resolveMu.Lock()
-		if e, ok := s.resolveCache[key]; ok && s.resolveEntryValid(e) {
-			s.resolveMu.Unlock()
-			return e, nil
+// rememberTrackMetas seeds the metadata cache from search results so a later
+// favorite/download does not ask the plugin for source.meta again. Full plugin
+// metadata (cover URL, page URL) is remembered separately by pluginSource.
+func (s *Service) rememberTrackMetas(tracks []Track) {
+	now := time.Now()
+	s.trackMu.Lock()
+	defer s.trackMu.Unlock()
+	for _, t := range tracks {
+		if t.ID == "" || t.Prefix == "" || t.Prefix == HintPrefix || t.Source == "local" || t.Source == HintSource {
+			continue
 		}
-		s.resolveMu.Unlock()
+		s.trackCache[t.Prefix+":"+t.ID] = trackEntry{at: now, t: t}
 	}
-
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	res, err := src.ResolveInfo(ctx, id)
-	if err != nil {
-		return resolveEntry{}, err
-	}
-	entry := resolveEntry{at: time.Now(), url: res.URL, headers: res.Headers, expiresAt: res.ExpiresAt}
-	s.resolveMu.Lock()
-	s.resolveCache[key] = entry
-	s.resolveMu.Unlock()
-	return entry, nil
-}
-
-func (s *Service) resolveEntryValid(e resolveEntry) bool {
-	ttl := resolveTTL
-	if !e.expiresAt.IsZero() {
-		left := time.Until(e.expiresAt)
-		if left <= 0 {
-			return false
-		}
-		if left < ttl {
-			ttl = left - 5*time.Second
-			if ttl < time.Second {
-				ttl = time.Second
-			}
-		}
-	}
-	return time.Since(e.at) < ttl
-}
-
-// dropResolve forgets a cached URL that the upstream refused.
-func (s *Service) dropResolve(prefix, id string) {
-	s.resolveMu.Lock()
-	delete(s.resolveCache, prefix+":"+id)
-	s.resolveMu.Unlock()
 }

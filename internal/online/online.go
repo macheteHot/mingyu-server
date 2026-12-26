@@ -1,5 +1,5 @@
-// Package online talks to plugin sources: search, resolve, download, and the
-// Range-forcing stream proxy.
+// Package online talks to plugin sources: search, metadata, temporary playback
+// cache, download persistence, and the core-owned media pipeline.
 package online
 
 import (
@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -29,9 +30,8 @@ var (
 )
 
 const (
-	searchTTL  = 10 * time.Minute
-	resolveTTL = 4 * time.Minute
-	trackTTL   = 6 * time.Hour
+	searchTTL = 10 * time.Minute
+	trackTTL  = 6 * time.Hour
 
 	// rankCap bounds how many candidates go to the model. A larger list makes
 	// the model slow enough to time out, which loses both ordering and renames.
@@ -78,13 +78,6 @@ func (t Track) Key() string {
 type searchEntry struct {
 	at     time.Time
 	tracks []Track
-}
-
-type resolveEntry struct {
-	at        time.Time
-	url       string
-	headers   map[string]string
-	expiresAt time.Time
 }
 
 type trackEntry struct {
@@ -140,20 +133,17 @@ func (j *downloadJob) result() (string, error) {
 }
 
 type Service struct {
-	fmRunning    sync.Map
-	fmSlot       chan struct{}
-	previewMu    sync.Mutex
-	previews     map[string]*previewAudio
-	previewSlots chan struct{}
-	cfg          config.External
-	dataDir      string
-	libraryDir   string
-	minFree      int64
-	log          *slog.Logger
-	scanner      *scanner.Scanner
-	ai           *ai.Service
-	store        *store.Store
-	lyrics       *lyric.Service
+	fmRunning  sync.Map
+	fmSlot     chan struct{}
+	cfg        config.External
+	dataDir    string
+	libraryDir string
+	minFree    int64
+	log        *slog.Logger
+	scanner    *scanner.Scanner
+	ai         *ai.Service
+	store      *store.Store
+	lyrics     *lyric.Service
 
 	sources  map[string]*Chain
 	byPrefix map[string]*Chain
@@ -161,17 +151,19 @@ type Service struct {
 	pluginMu       sync.RWMutex
 	pluginRuntimes map[string]*pluginRuntime
 
-	searchMu     sync.Mutex
-	searchCache  map[string]searchEntry
-	resolveMu    sync.Mutex
-	resolveCache map[string]resolveEntry
-	trackMu      sync.Mutex
-	trackCache   map[string]trackEntry
-	shareMu      sync.Mutex
-	shareCache   map[string]shareCacheEntry
-	dlMu         sync.Mutex
-	jobs         map[string]*downloadJob
-	dlSem        chan struct{}
+	searchMu    sync.Mutex
+	searchCache map[string]searchEntry
+	trackMu     sync.Mutex
+	trackCache  map[string]trackEntry
+	shareMu     sync.Mutex
+	shareCache  map[string]shareCacheEntry
+	dlMu        sync.Mutex
+	jobs        map[string]*downloadJob
+	dlSem       chan struct{}
+	cacheDir    string
+	cacheMu     sync.Mutex
+	cacheJobs   map[string]*playbackCacheJob
+	prepareJobs map[string]*playbackPrepareJob
 
 	cooldownMu sync.Mutex
 	cooldown   map[string]time.Time
@@ -207,8 +199,6 @@ func New(cfg config.External, dataDir, libraryDir string, st *store.Store, aiSvc
 		dlSem:          make(chan struct{}, concurrency),
 		cfg:            cfg,
 		fmSlot:         make(chan struct{}, 1),
-		previews:       make(map[string]*previewAudio),
-		previewSlots:   make(chan struct{}, 2),
 		dataDir:        dataDir,
 		libraryDir:     libraryDir,
 		minFree:        minFree,
@@ -221,10 +211,12 @@ func New(cfg config.External, dataDir, libraryDir string, st *store.Store, aiSvc
 		byPrefix:       map[string]*Chain{},
 		pluginRuntimes: map[string]*pluginRuntime{},
 		searchCache:    map[string]searchEntry{},
-		resolveCache:   map[string]resolveEntry{},
 		trackCache:     map[string]trackEntry{},
 		shareCache:     map[string]shareCacheEntry{},
 		jobs:           map[string]*downloadJob{},
+		cacheDir:       filepath.Join(dataDir, "cache"),
+		cacheJobs:      map[string]*playbackCacheJob{},
+		prepareJobs:    map[string]*playbackPrepareJob{},
 		cooldown:       map[string]time.Time{},
 		throttle:       newSearchThrottle(),
 		rankPending:    map[string]bool{},
@@ -255,7 +247,7 @@ func (s *Service) proxyForSource(ctx context.Context, name string) string {
 }
 
 // httpClientForSource builds a client that routes this source's direct HTTP
-// requests (audio proxy, thumbnails, cover downloads) through its proxy.
+// requests (thumbnails, cover downloads) through its proxy.
 func (s *Service) httpClientForSource(ctx context.Context, name string, timeout time.Duration) *http.Client {
 	return netproxy.ClientOrEnv(s.proxyForSource(ctx, name), timeout)
 }

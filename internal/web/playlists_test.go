@@ -420,10 +420,13 @@ func installExampleTestPlugin(t *testing.T, st *store.Store) {
 		case "/v1/manifest":
 			_ = json.NewEncoder(w).Encode(plugin.Manifest{
 				APIVersion: 1, ID: "example", Label: "Example", Prefix: "ex",
-				Capabilities: []string{plugin.CapSourceMeta, plugin.CapSourceResolve},
+				Capabilities: []string{plugin.CapSourceMeta, plugin.CapSourceStream},
 			})
 		case "/v1/source/meta":
 			_ = json.NewEncoder(w).Encode(plugin.Track{ID: r.URL.Query().Get("id"), Title: "Song", Artist: "Artist", Duration: 120})
+		case "/v1/source/stream":
+			w.Header().Set("Content-Type", "audio/mp4")
+			_, _ = io.WriteString(w, "FAKEAUDIO")
 		default:
 			http.NotFound(w, r)
 		}
