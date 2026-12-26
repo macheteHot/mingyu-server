@@ -290,6 +290,7 @@ bitrate fits the requested cap.
 | `GET` | `/api/v1/search/sources` | Search | authenticated | Source capabilities and status |
 | `POST` | `/api/v1/share/resolve` | Search | authenticated | Resolve a shared link or text to playable songs |
 | `GET` | `/api/v1/songs/{id}/lyrics` | Lyrics | authenticated | All lyric layers for a song |
+| `PUT` | `/api/v1/songs/{id}/lyrics/instrumental` | Lyrics | authenticated | Vote whether a song is pure music |
 | `PUT` | `/api/v1/songs/{id}/lyrics/offset` | Lyrics | authenticated | Set the caller's lyric offset |
 | `GET` | `/api/v1/songs/{id}/lyrics/request` | Lyrics | authenticated | High-precision lyric request progress |
 | `POST` | `/api/v1/songs/{id}/lyrics/request` | Lyrics | authenticated | Request high-precision lyrics |
@@ -2470,6 +2471,43 @@ Returns the source lyric layer and, when the requested language differs from the
 | 404 | Song not found | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 500 | Could not load lyrics | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 
+#### `PUT /api/v1/songs/{id}/lyrics/instrumental`
+
+- **Operation ID:** `putSongLyricsInstrumentalVote`
+- **Tag:** Lyrics
+- **Auth:** authenticated: bearer token, `X-API-Key`, or same-origin session cookie
+
+**Summary:** Vote whether a song is pure music
+
+Stores the authenticated user's vote on whether the song is instrumental (pure music) or not. The caller's own vote takes precedence for them; users without a vote follow the strict majority of all votes, falling back to the admin override and stored lyric state when there is no majority. Repeated calls replace the caller's single vote. Works without existing lyrics.
+
+**Path parameters**
+
+| Name | Type | Required | Description |
+|---|---|---|---|
+| `id` | `string` | yes | Local song id or downloaded virtual online ref |
+
+**Request body** (`application/json`, required)
+
+Schema: [`LyricInstrumentalRequest`](#lyricinstrumentalrequest)
+
+| Field | Type | Required | Nullable |
+|---|---|---|---|
+| `decision` | `string` | no | no |
+| `instrumental` | `boolean` | no | yes |
+
+**Responses**
+
+| Status | Description | Body | Headers |
+|---|---|---|---|
+| 200 | Caller's stored instrumental vote | [`LyricInstrumentalResponse`](#lyricinstrumentalresponse) (`application/json`) | — |
+| 400 | Invalid JSON body | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 401 | Missing or invalid token | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 404 | Song not found | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 422 | Missing or invalid instrumental value | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 503 | Lyrics service unavailable | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+
 #### `PUT /api/v1/songs/{id}/lyrics/offset`
 
 - **Operation ID:** `putSongLyricsOffset`
@@ -3298,6 +3336,19 @@ Empty collections encode as `[]`.
 | `index` | `integer (int64)` | yes | no |
 | `startMs` | `integer (int64)` | yes | no |
 | `text` | `string` | yes | no |
+
+### LyricInstrumentalRequest
+
+| Field | Type | Required | Nullable |
+|---|---|---|---|
+| `decision` | `string` | no | no |
+| `instrumental` | `boolean` | no | yes |
+
+### LyricInstrumentalResponse
+
+| Field | Type | Required | Nullable |
+|---|---|---|---|
+| `instrumental` | `boolean` | yes | no |
 
 ### LyricLayer
 

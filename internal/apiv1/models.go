@@ -480,6 +480,19 @@ type LyricOffsetResponse struct {
 	OffsetMs int64 `json:"offsetMs"`
 }
 
+// LyricInstrumentalRequest stores the caller's vote on whether a song is pure
+// music. Clients should send {"instrumental": true|false}; decision accepts
+// "instrumental" or "not_instrumental" as an equivalent form.
+type LyricInstrumentalRequest struct {
+	Instrumental *bool  `json:"instrumental,omitempty"`
+	Decision     string `json:"decision,omitempty"`
+}
+
+// LyricInstrumentalResponse reports the value stored by the caller's vote.
+type LyricInstrumentalResponse struct {
+	Instrumental bool `json:"instrumental"`
+}
+
 type LyricLayer struct {
 	Kind     string         `json:"kind"`
 	Lang     string         `json:"lang"`
@@ -611,6 +624,17 @@ func (s *Server) SongList(ctx context.Context, userID string, tracks []store.Tra
 			dto.LastPlayedAt = &v
 		}
 		out = append(out, dto)
+	}
+	if s.lyrics != nil && len(out) > 0 {
+		fallback := make(map[string]bool, len(tracks))
+		for i, t := range tracks {
+			fallback[t.ID] = out[i].Instrumental
+		}
+		if states, err := s.lyrics.EffectiveInstrumentalMap(ctx, userID, fallback); err == nil {
+			for i := range out {
+				out[i].Instrumental = states[tracks[i].ID]
+			}
+		}
 	}
 	return out, nil
 }

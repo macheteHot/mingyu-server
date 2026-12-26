@@ -329,6 +329,8 @@ var errorMessagesZH = map[string]string{
 	"Smart playlist not found":                                                              "智能歌单不存在",
 	"Song id is required":                                                                   "缺少歌曲 ID",
 	"Song not found":                                                                        "歌曲不存在",
+	"instrumental is required (true/false)":                                                 "缺少 instrumental 参数（true/false）",
+	"Could not save instrumental vote":                                                      "无法保存纯音乐投票",
 	"Temporary songs cannot request high-precision lyrics; save the song to the library first": "临时歌曲不能请求高精度歌词，请先加入收藏或播放列表",
 	"Station not found": "电台不存在",
 	"Store unavailable": "存储服务不可用",

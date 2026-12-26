@@ -113,7 +113,10 @@ Lyrics sources include `lyrics.search` plugins and, when present, the optional
 local LRCLIB SQLite dump at `AppDataPath/lrclib.sqlite3` shown as a local
 source. The core only reads the user-provided dump file; it does not bundle,
 download or redistribute it. Matching, deduplication, translation queues,
-versioning, offsets and manual edits remain in the core.
+versioning, offsets and manual edits remain in the core. Clients can also vote
+whether a track is pure music through `PUT /api/v1/songs/{id}/lyrics/instrumental`:
+each user sees their own vote, while non-voters follow the strict majority (with
+the admin override and stored lyric state as fallback on ties).
 
 ### Metadata cleanup
 

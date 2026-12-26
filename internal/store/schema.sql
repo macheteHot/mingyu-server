@@ -640,6 +640,18 @@ CREATE TABLE IF NOT EXISTS lyric_instrumental_override (
     updated_at text not null default ''
 );
 
+-- table lyric_instrumental_vote
+CREATE TABLE IF NOT EXISTS lyric_instrumental_vote (
+    track_id    text not null references track(id) on delete cascade,
+    user_id     text not null references user(id) on delete cascade,
+    instrumental integer not null default 0,
+    updated_at  text not null default '',
+    primary key (track_id, user_id)
+);
+
+-- index lyric_instrumental_vote_user
+CREATE INDEX IF NOT EXISTS lyric_instrumental_vote_user on lyric_instrumental_vote (user_id);
+
 -- table lyric_generation_usage
 CREATE TABLE IF NOT EXISTS lyric_generation_usage (
 		day               text primary key,

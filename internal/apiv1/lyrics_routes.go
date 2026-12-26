@@ -130,6 +130,28 @@ func lyricsRoutes() []RouteSpec {
 				{Status: http.StatusServiceUnavailable, Type: ErrorResponse{}, Description: "Lyrics service unavailable"},
 			},
 		},
+		{
+			Method:      http.MethodPut,
+			Pattern:     "/api/v1/songs/{id}/lyrics/instrumental",
+			Summary:     "Vote whether a song is pure music",
+			Description: "Stores the authenticated user's vote on whether the song is instrumental (pure music) or not. The caller's own vote takes precedence for them; users without a vote follow the strict majority of all votes, falling back to the admin override and stored lyric state when there is no majority. Repeated calls replace the caller's single vote. Works without existing lyrics.",
+			Tag:         TagLyrics,
+			Auth:        AuthUser,
+			Handler:     (*Server).handleSongLyricsInstrumentalVote,
+			PathParams: []ParamSpec{
+				{Name: "id", Type: "string", Description: "Local song id or downloaded virtual online ref", Required: true},
+			},
+			RequestType: LyricInstrumentalRequest{},
+			ResponseTypes: []ResponseSpec{
+				{Status: http.StatusOK, Type: LyricInstrumentalResponse{}, Description: "Caller's stored instrumental vote"},
+				{Status: http.StatusBadRequest, Type: ErrorResponse{}, Description: "Invalid JSON body"},
+				{Status: http.StatusUnauthorized, Type: ErrorResponse{}, Description: "Missing or invalid token"},
+				{Status: http.StatusForbidden, Type: ErrorResponse{}, Description: "Cross-site cookie-authenticated request rejected"},
+				{Status: http.StatusNotFound, Type: ErrorResponse{}, Description: "Song not found"},
+				{Status: http.StatusUnprocessableEntity, Type: ErrorResponse{}, Description: "Missing or invalid instrumental value"},
+				{Status: http.StatusServiceUnavailable, Type: ErrorResponse{}, Description: "Lyrics service unavailable"},
+			},
+		},
 	}
 }
 
@@ -165,6 +187,24 @@ func (s *Server) handleSongLyrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	effectiveInstrumental := stored != nil && stored.Source == lyric.SourceInstrumental
+	if s.lyrics != nil {
+		if value, voteErr := s.lyrics.EffectiveInstrumentalFor(ctx, track.ID, user.ID); voteErr == nil {
+			effectiveInstrumental = value
+		} else if s.log != nil {
+			s.log.Warn("apiv1 effective instrumental", "track", track.ID, "user", user.ID, "err", voteErr)
+		}
+	}
+	if effectiveInstrumental {
+		if stored == nil || stored.Source != lyric.SourceInstrumental {
+			stored = &store.Lyric{TrackID: track.ID, Source: lyric.SourceInstrumental, Content: lyric.InstrumentalLRC, Synced: true}
+		}
+	} else if stored != nil && stored.Source == lyric.SourceInstrumental {
+		// The community effectively voted this track as non-instrumental; do not
+		// show the pure-music placeholder as real lyrics.
+		stored = nil
+	}
+
 	var content, wordTiming string
 	var offsetMs int64
 	if stored != nil {
@@ -185,7 +225,7 @@ func (s *Server) handleSongLyrics(w http.ResponseWriter, r *http.Request) {
 	}
 
 	hasLyrics := stored != nil && strings.TrimSpace(stored.Content) != ""
-	instrumental := stored != nil && stored.Source == lyric.SourceInstrumental
+	instrumental := effectiveInstrumental
 	resp := LyricsResponse{
 		SongID:       track.ID,
 		Layers:       []LyricLayer{},
@@ -470,6 +510,57 @@ func lyricCanRequest(origin, state string) bool {
 	}
 }
 
+func (s *Server) handleSongLyricsInstrumentalVote(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	if s.lyrics == nil {
+		writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable, "Lyrics service unavailable", nil)
+		return
+	}
+	track, ok := s.resolveTrack(r.Context(), r.PathValue("id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, CodeNotFound, "Song not found", nil)
+		return
+	}
+	var req LyricInstrumentalRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, "Invalid JSON body", nil)
+		return
+	}
+	value, valid := instrumentalVoteValue(req)
+	if !valid {
+		writeError(w, http.StatusUnprocessableEntity, CodeValidationFailed, "instrumental is required (true/false)", nil)
+		return
+	}
+	if err := s.lyrics.SetUserInstrumental(r.Context(), track.ID, user.ID, value); err != nil {
+		if s.log != nil {
+			s.log.Warn("apiv1 set instrumental vote", "track", track.ID, "user", user.ID, "err", err)
+		}
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, CodeNotFound, "Song not found", nil)
+			return
+		}
+		writeError(w, http.StatusInternalServerError, CodeInternalError, "Could not save instrumental vote", nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, LyricInstrumentalResponse{Instrumental: value})
+}
+
+func instrumentalVoteValue(req LyricInstrumentalRequest) (bool, bool) {
+	if req.Instrumental != nil {
+		return *req.Instrumental, true
+	}
+	switch strings.ToLower(strings.TrimSpace(req.Decision)) {
+	case "instrumental":
+		return true, true
+	case "not_instrumental", "not-instrumental", "non_instrumental", "non-instrumental":
+		return false, true
+	}
+	return false, false
+}
+
 func (s *Server) handleSongLyricsOffset(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.requireUser(w, r)
 	if !ok {
@@ -524,6 +615,7 @@ func lyricsETag(trackID, content, wordTiming string, offsetMs int64, resp Lyrics
 	add(wordTiming)
 	add(strconv.FormatInt(offsetMs, 10))
 	add(resp.Origin)
+	add(strconv.FormatBool(resp.Instrumental))
 	add(strconv.FormatBool(resp.Authoritative))
 	add(resp.Version)
 	add(resp.Lang)

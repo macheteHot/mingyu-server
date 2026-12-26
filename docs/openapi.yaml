@@ -935,6 +935,22 @@ components:
         - text
         - cues
       type: object
+    LyricInstrumentalRequest:
+      properties:
+        decision:
+          type: string
+        instrumental:
+          type:
+            - boolean
+            - "null"
+      type: object
+    LyricInstrumentalResponse:
+      properties:
+        instrumental:
+          type: boolean
+      required:
+        - instrumental
+      type: object
     LyricLayer:
       properties:
         cueLines:
@@ -6545,6 +6561,73 @@ paths:
         - apiKeyAuth: []
         - cookieAuth: []
       summary: All lyric layers for a song
+      tags:
+        - Lyrics
+  /api/v1/songs/{id}/lyrics/instrumental:
+    put:
+      description: Stores the authenticated user's vote on whether the song is instrumental (pure music) or not. The caller's own vote takes precedence for them; users without a vote follow the strict majority of all votes, falling back to the admin override and stored lyric state when there is no majority. Repeated calls replace the caller's single vote. Works without existing lyrics.
+      operationId: putSongLyricsInstrumentalVote
+      parameters:
+        - description: Local song id or downloaded virtual online ref
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LyricInstrumentalRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LyricInstrumentalResponse'
+          description: Caller's stored instrumental vote
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Invalid JSON body
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Missing or invalid token
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Cross-site cookie-authenticated request rejected
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Song not found
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Missing or invalid instrumental value
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Lyrics service unavailable
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
+        - cookieAuth: []
+      summary: Vote whether a song is pure music
       tags:
         - Lyrics
   /api/v1/songs/{id}/lyrics/offset:
