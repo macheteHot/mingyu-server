@@ -72,10 +72,26 @@ func (s *Service) CleanCandidates(ctx context.Context, query, status string, pag
 	return CleanList{Items: items, Total: total, Page: page, PerPage: perPage}, nil
 }
 
+// CleanHints lets an admin force-clean supply authoritative metadata fields
+// when the current library tags are wrong or incomplete. Empty fields keep the
+// track's existing values/model result.
+type CleanHints struct {
+	Title  string `json:"title,omitempty"`
+	Artist string `json:"artist,omitempty"`
+	Album  string `json:"album,omitempty"`
+	Year   int    `json:"year,omitempty"`
+}
+
 // CleanOne force-cleans one track from the admin page. A manual click may
 // overwrite a locked track, so force bypasses the lock that only protects the
 // background job.
 func (s *Service) CleanOne(ctx context.Context, id string) (ai.Result, error) {
+	return s.CleanOneWithHints(ctx, id, CleanHints{})
+}
+
+// CleanOneWithHints force-cleans one track with optional title/artist/album/year
+// overrides supplied by the admin API.
+func (s *Service) CleanOneWithHints(ctx context.Context, id string, hints CleanHints) (ai.Result, error) {
 	if s.ai == nil || !s.ai.Enabled(ctx) {
 		return ai.Result{}, errors.New("模型未启用")
 	}
@@ -89,7 +105,7 @@ func (s *Service) CleanOne(ctx context.Context, id string) (ai.Result, error) {
 	s.cleanDone = 0
 	s.cleanMu.Unlock()
 
-	res, err := s.cleanOne(ctx, id)
+	res, err := s.cleanOne(ctx, id, hints)
 
 	s.cleanMu.Lock()
 	s.cleanRunning = false
@@ -110,7 +126,7 @@ func (s *Service) CleanOne(ctx context.Context, id string) (ai.Result, error) {
 	return res, err
 }
 
-func (s *Service) cleanOne(ctx context.Context, id string) (ai.Result, error) {
+func (s *Service) cleanOne(ctx context.Context, id string, hints CleanHints) (ai.Result, error) {
 	track, err := s.store.Track(ctx, id)
 	if err != nil {
 		return ai.Result{}, errors.New("曲目不存在")
@@ -131,11 +147,19 @@ func (s *Service) cleanOne(ctx context.Context, id string) (ai.Result, error) {
 		s.log.Warn("clean: reindex before model", "id", t.ID, "err", err)
 	}
 
+	title, artist := strings.TrimSpace(hints.Title), strings.TrimSpace(hints.Artist)
+	inputTitle, inputArtist := t.Title, t.ArtistName
+	if title != "" {
+		inputTitle = title
+	}
+	if artist != "" {
+		inputArtist = artist
+	}
 	results, err := s.ai.CleanBatch(ctx, []ai.BatchItem{{
 		ID:            t.ID,
 		Source:        t.OriginType,
-		Title:         t.Title,
-		Artist:        t.ArtistName,
+		Title:         inputTitle,
+		Artist:        inputArtist,
 		OriginalTitle: noteField(note, "原始标题"),
 		Uploader:      noteField(note, "原始艺人"),
 		Description:   clampRunes(noteField(note, "原始简介"), 800),
@@ -146,8 +170,28 @@ func (s *Service) cleanOne(ctx context.Context, id string) (ai.Result, error) {
 	}
 	for _, r := range results {
 		if r.ID == t.ID {
+			r = applyCleanHints(r, hints)
 			return s.applyClean(ctx, t, r, true)
 		}
 	}
 	return ai.Result{}, errors.New("模型没有返回这首曲目的结果")
+}
+
+// applyCleanHints overlays admin-provided fields on the model result. Only
+// non-empty hints replace the model output, so callers can supply just the
+// fields they know are correct.
+func applyCleanHints(r ai.BatchResult, hints CleanHints) ai.BatchResult {
+	if v := strings.TrimSpace(hints.Title); v != "" {
+		r.Title = v
+	}
+	if v := strings.TrimSpace(hints.Artist); v != "" {
+		r.Artist = v
+	}
+	if v := strings.TrimSpace(hints.Album); v != "" {
+		r.Album = v
+	}
+	if hints.Year > 0 {
+		r.Year = hints.Year
+	}
+	return r
 }

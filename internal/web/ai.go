@@ -222,7 +222,11 @@ func (s *Server) handleCleanTrack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		ID string `json:"id"`
+		ID     string `json:"id"`
+		Title  string `json:"title"`
+		Artist string `json:"artist"`
+		Album  string `json:"album"`
+		Year   int    `json:"year"`
 	}
 	if err := jsonDecode(w, r, 8<<10, &body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
@@ -235,7 +239,9 @@ func (s *Server) handleCleanTrack(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
-	res, err := s.online.CleanOne(ctx, id)
+	res, err := s.online.CleanOneWithHints(ctx, id, online.CleanHints{
+		Title: body.Title, Artist: body.Artist, Album: body.Album, Year: body.Year,
+	})
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
 		return
