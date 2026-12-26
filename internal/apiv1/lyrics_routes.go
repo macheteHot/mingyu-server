@@ -46,7 +46,7 @@ func lyricsRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/songs/{id}/lyrics",
 			Summary:     "All lyric layers for a song",
-			Description: "Returns the source lyric layer and, when the requested language differs from the source language and a translation exists, one matching translation layer with line timing and word cue timing. The target language comes from the `lang` query parameter (BCP-47-ish, e.g. zh-Hans, en, ja) or the Accept-Language header, falling back to zh-Hans. When the requested language equals the source language only the source layer is returned with translationState=none and no translation work is queued. Missing translations return the source layer with translationState=pending and create/merge a translation queue task: standard users wait for admin approval unless their account disables lyric approval (`translationRequest.state=waiting_approval`), while admins and approval-free users queue immediately (`queued` or `waiting_model`). Approved tasks are processed by the background translation worker; ready results are returned on the next request. Main layers use lang \"und\"; translation layers use the requested normalized language. offsetMs is the caller's effective offset (their own calibration vote, else the shared consensus); line and cue timestamps stay on the base clock and clients add offsetMs. singers lists performers/groups with id, name and role (lead/other/chorus/harmony); each lyric line with attribution carries singerId and speaker labels are stripped from text and cue text. Real performer names are preserved; generic placeholder labels (Singer A, Chorus, Harmony and legacy Chinese placeholders) return an empty name. Roles are derived from line counts (most lines is lead) with explicit Chorus/Harmony labels keeping their roles; generated solo lyrics without labels fall back to the track artist as lead, while untagged scraped/manual lyrics have singers []. Also reports lyric origin (scraped/generated/manual), source language, authoritative status, version, translation origin, translationState (translated/none/pending) and the caller's high-precision request state with canRequest. layers is [] when no lyrics exist. Supports ETag and If-None-Match (304); the ETag includes lyric metadata, target language, singer attribution and request state.",
+			Description: "Returns the source lyric layer and, when the requested language differs from the source language and a translation exists, one matching translation layer with line timing and word cue timing. The target language comes from the `lang` query parameter (BCP-47-ish, e.g. zh-Hans, en, ja) or the Accept-Language header, falling back to zh-Hans. When the requested language equals the source language only the source layer is returned with translationState=none and no translation work is queued. Missing translations return the source layer with translationState=pending and create/merge a translation queue task: standard users wait for admin approval unless their account disables lyric approval (`translationRequest.state=waiting_approval`), while admins and approval-free users queue immediately (`queued` or `waiting_model`). Approved tasks are processed by the background translation worker; ready results are returned on the next request. Main layers use lang \"und\"; translation layers use the requested normalized language. offsetMs is the caller's effective offset (their own calibration vote, else the shared consensus); line and cue timestamps stay on the base clock and clients add offsetMs. singers lists performers/groups with id, name and role (lead/other/chorus/harmony); each lyric line with attribution carries singerId and speaker labels are stripped from text and cue text. Real performer names are preserved; generic placeholder labels (Singer A, Chorus, Harmony and legacy Chinese placeholders) return an empty name. Roles are derived from line counts (most lines is lead) with explicit Chorus/Harmony labels keeping their roles; generated solo lyrics without labels fall back to the track artist as lead, while untagged scraped/manual lyrics have singers []. Also reports lyric origin (scraped/generated/manual), source language, authoritative status, version, translation origin, translationState (translated/none/pending) instrumental is true when the stored lyric is the fixed pure-music marker, and the caller's high-precision request state with canRequest. layers is [] when no lyrics exist. Supports ETag and If-None-Match (304); the ETag includes lyric metadata, target language, singer attribution and request state.",
 			Tag:         TagLyrics,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleSongLyrics,
@@ -185,10 +185,12 @@ func (s *Server) handleSongLyrics(w http.ResponseWriter, r *http.Request) {
 	}
 
 	hasLyrics := stored != nil && strings.TrimSpace(stored.Content) != ""
+	instrumental := stored != nil && stored.Source == lyric.SourceInstrumental
 	resp := LyricsResponse{
-		SongID:  track.ID,
-		Layers:  []LyricLayer{},
-		Singers: []LyricSinger{},
+		SongID:       track.ID,
+		Layers:       []LyricLayer{},
+		Singers:      []LyricSinger{},
+		Instrumental: instrumental,
 		Request: LyricRequestInfo{
 			State:      lyricRequestStateNone,
 			CanRequest: true,
@@ -280,6 +282,9 @@ func (s *Server) handleSongLyrics(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		resp.Request = buildLyricRequestInfo(resp.Origin, outcome, requestedByMe)
+	}
+	if instrumental {
+		resp.Request.CanRequest = false
 	}
 
 	etag := lyricsETag(track.ID, content, wordTiming, offsetMs, resp)

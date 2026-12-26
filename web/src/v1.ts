@@ -37,6 +37,7 @@ export type V1Song = {
   channels: number
   source: string
   temporary?: boolean
+  instrumental?: boolean
   streamable: boolean
   downloadable: boolean
   starred: boolean
@@ -287,6 +288,7 @@ export type V1LyricsResponse = {
   layers: V1LyricLayer[]
   singers?: V1LyricSinger[]
   origin?: LyricOrigin
+  instrumental: boolean
   authoritative: boolean
   version?: string
   translationOrigin?: string

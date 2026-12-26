@@ -55,6 +55,19 @@ func (s *Service) ApplyText(ctx context.Context, trackID, content, source, remot
 	return s.st.ClearLyricOffsets(ctx, trackID)
 }
 
+// ApplyInstrumental stores the fixed pure-music lyric as an authoritative
+// manual version. The instrumental source flag is what clients and the admin
+// UI use to recognize instrumental tracks.
+func (s *Service) ApplyInstrumental(ctx context.Context, trackID, adminID string) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	if err := s.saveLyricMetaLocked(ctx, trackID, InstrumentalLRC, SourceInstrumental, "",
+		store.LyricOriginManual, "", adminID, "标记为纯音乐", false); err != nil {
+		return err
+	}
+	return s.st.ClearLyricOffsets(ctx, trackID)
+}
+
 // ApplyManual stores an admin-authored lyric as the authoritative manual
 // version and clears old calibration votes.
 func (s *Service) ApplyManual(ctx context.Context, trackID, content, adminID string, note ...string) error {

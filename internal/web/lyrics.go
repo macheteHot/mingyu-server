@@ -28,6 +28,7 @@ type lyricRow struct {
 	Source           string   `json:"source"`
 	State            string   `json:"state"`
 	LyricSource      string   `json:"lyricSource"`
+	Instrumental     bool     `json:"instrumental"`
 	Synced           bool     `json:"synced"`
 	Translated       bool     `json:"translated"`
 	Bilingual        bool     `json:"bilingual"`
@@ -39,20 +40,24 @@ type lyricRow struct {
 func (s *Server) toLyricRow(t store.Track, stored store.Lyric, ok bool) lyricRow {
 	row := lyricRow{
 		ArtistID: t.ArtistID, AlbumID: t.AlbumID,
-		ID:          t.ID,
-		Title:       t.Title,
-		Artist:      t.ArtistName,
-		Album:       t.AlbumName,
-		Duration:    int(t.Duration + 0.5),
-		Source:      t.OriginType,
-		State:       t.LyricState,
-		LyricSource: t.LyricSource,
-		Locked:      t.Locked,
+		ID:           t.ID,
+		Title:        t.Title,
+		Artist:       t.ArtistName,
+		Album:        t.AlbumName,
+		Duration:     int(t.Duration + 0.5),
+		Source:       t.OriginType,
+		State:        t.LyricState,
+		LyricSource:  t.LyricSource,
+		Instrumental: t.LyricSource == lyric.SourceInstrumental,
+		Locked:       t.Locked,
 	}
 	if t.HasCover {
 		row.Cover = s.coverRef(t.AlbumID)
 	}
 	if ok {
+		if stored.Source == lyric.SourceInstrumental {
+			row.Instrumental = true
+		}
 		row.Synced = stored.Synced
 		row.WordSynced = stored.WordTiming != ""
 		row.Translated = stored.Translated

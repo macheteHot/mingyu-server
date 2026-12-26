@@ -54,6 +54,14 @@ export const en: Record<string, string> = {
   清除: 'Clear',
   '已清除歌词: {0} · {1}': 'Lyrics cleared: {0} · {1}',
   清除失败: 'Failed to clear',
+  标记为纯音乐: 'Mark as instrumental',
+  取消纯音乐: 'Unmark instrumental',
+  '将清除纯音乐歌词，恢复普通歌词匹配。':
+    'Clear the instrumental marker and restore normal lyric matching.',
+  '将歌词替换为纯音乐提示，并禁止高精度歌词请求。':
+    'Replace lyrics with the instrumental notice and disable high-precision lyric requests.',
+  '已标记为纯音乐: {0} · {1}': 'Marked as instrumental: {0} · {1}',
+  '已取消纯音乐: {0} · {1}': 'Instrumental marker removed: {0} · {1}',
   播放: 'Play',
   '播放 {0}': 'Play {0}',
   歌名: 'Title',

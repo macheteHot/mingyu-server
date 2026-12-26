@@ -3,6 +3,7 @@ package apiv1
 import (
 	"context"
 
+	"github.com/macheteHot/mingyu-server/internal/lyric"
 	"github.com/macheteHot/mingyu-server/internal/store"
 )
 
@@ -119,6 +120,7 @@ type Song struct {
 	Channels      int        `json:"channels"`
 	Source        string     `json:"source"`
 	Temporary     bool       `json:"temporary"`
+	Instrumental  bool       `json:"instrumental"`
 	Streamable    bool       `json:"streamable"`
 	Downloadable  bool       `json:"downloadable"`
 	Starred       bool       `json:"starred"`
@@ -397,6 +399,7 @@ type LyricsResponse struct {
 	Layers             []LyricLayer      `json:"layers"`
 	Singers            []LyricSinger     `json:"singers"`
 	Origin             string            `json:"origin,omitempty"` // scraped/generated/manual; empty when no lyrics
+	Instrumental       bool              `json:"instrumental"`
 	Authoritative      bool              `json:"authoritative"`
 	Version            string            `json:"version,omitempty"`
 	TranslationOrigin  string            `json:"translationOrigin,omitempty"`
@@ -570,6 +573,7 @@ func (s *Server) SongDTO(t store.Track, starredAt string) Song {
 		BitDepth:      bitDepth,
 		Channels:      t.Channels,
 		Source:        "local",
+		Instrumental:  t.LyricSource == lyric.SourceInstrumental,
 		Streamable:    playable,
 		Downloadable:  playable,
 		Starred:       starred,
