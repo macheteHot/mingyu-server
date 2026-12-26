@@ -368,6 +368,26 @@ function QueuePanel({ p, close }: { p: Playback; close?: () => void }) {
     </section>
   )
 }
+// A small original single-note SVG: an outline note for marking pure music
+// and the same note with a diagonal slash for removing the mark.
+function InstrumentalNoteIcon({ marked }: { marked: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M10.2 18.2V4.8c2.7.6 4.8 2.2 5.9 4.4v3.3c-1.3-2.2-3.3-3.5-5.9-4" />
+      <ellipse cx="7.4" cy="18.2" rx="3.1" ry="2.3" transform="rotate(-18 7.4 18.2)" />
+      {marked ? <path d="M4.5 4.5l15 15" /> : null}
+    </svg>
+  )
+}
+
 export function PlayerProvider({
   children,
   admin,
@@ -899,11 +919,7 @@ export function PlayerProvider({
                       disabled={savingInstrumental}
                       onClick={() => void voteInstrumental(!instrumental)}
                     >
-                      <svg viewBox="0 0 24 24" fill={instrumental ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <path d="M9 18V5l12-2v13" />
-                        <circle cx="6" cy="18" r="3" />
-                        <circle cx="18" cy="16" r="3" />
-                      </svg>
+                      <InstrumentalNoteIcon marked={instrumental} />
                     </button>
                   </Tooltip>
                 ) : null}
