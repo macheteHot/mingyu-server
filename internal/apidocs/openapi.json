@@ -2988,6 +2988,9 @@
           "suffix": {
             "type": "string"
           },
+          "temporary": {
+            "type": "boolean"
+          },
           "title": {
             "type": "string"
           },
@@ -3026,6 +3029,7 @@
           "bitDepth",
           "channels",
           "source",
+          "temporary",
           "streamable",
           "downloadable",
           "starred",

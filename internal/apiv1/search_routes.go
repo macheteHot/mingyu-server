@@ -482,6 +482,7 @@ func (s *Server) onlineSongDTO(t online.Track) Song {
 		Suffix:        "m4a",
 		ContentType:   "audio/mp4",
 		Source:        onlineTrackSourceName(t),
+		Temporary:     true,
 		Streamable:    true,
 		Downloadable:  false,
 		Starred:       false,

@@ -3855,6 +3855,7 @@ Empty collections encode as `[]`.
 | `starredAt` | `string` | yes | yes |
 | `streamable` | `boolean` | yes | no |
 | `suffix` | `string` | yes | no |
+| `temporary` | `boolean` | yes | no |
 | `title` | `string` | yes | no |
 | `track` | `integer (int64)` | yes | no |
 | `year` | `integer (int64)` | yes | no |

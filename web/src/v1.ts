@@ -36,6 +36,7 @@ export type V1Song = {
   bitDepth: number | null
   channels: number
   source: string
+  temporary?: boolean
   streamable: boolean
   downloadable: boolean
   starred: boolean

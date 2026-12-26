@@ -596,6 +596,7 @@ func (s *Server) libOnlineSong(meta online.Track, prefix, sourceID string) Song 
 		Genres:        []GenreRef{},
 		Duration:      float64(meta.Duration),
 		Source:        source,
+		Temporary:     true,
 		Streamable:    true,
 		Downloadable:  false,
 	}

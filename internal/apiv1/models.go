@@ -118,6 +118,7 @@ type Song struct {
 	BitDepth      *int       `json:"bitDepth"`
 	Channels      int        `json:"channels"`
 	Source        string     `json:"source"`
+	Temporary     bool       `json:"temporary"`
 	Streamable    bool       `json:"streamable"`
 	Downloadable  bool       `json:"downloadable"`
 	Starred       bool       `json:"starred"`

@@ -102,7 +102,7 @@ func TestSearchLocalGETAndPOST(t *testing.T) {
 				if err := json.Unmarshal(it.Item, &song); err != nil {
 					t.Fatal(err)
 				}
-				if song.Source != "local" || !song.Streamable || !song.Downloadable {
+				if song.Source != "local" || song.Temporary || !song.Streamable || !song.Downloadable {
 					t.Fatalf("song = %+v", song)
 				}
 				seen[song.ID] = true
@@ -335,12 +335,12 @@ func TestSearchMappingHelpers(t *testing.T) {
 	})
 	if song.ID != "ex:abc123" || song.Title != "夜曲" || song.Source != "example" ||
 		song.Artist != "周杰伦" || song.Album != "十一月的萧邦" || song.AlbumArtist != "周杰伦" ||
-		song.Duration != 226 || !song.Streamable || song.Downloadable ||
+		song.Duration != 226 || !song.Temporary || !song.Streamable || song.Downloadable ||
 		song.Suffix != "m4a" || song.ContentType != "audio/mp4" {
 		t.Fatalf("online song = %+v", song)
 	}
 	webSong := env.srv.onlineSongDTO(online.Track{Source: "web", Prefix: "url", ID: "https://example.com/a.mp3", Title: "Direct"})
-	if webSong.ID != "url:https://example.com/a.mp3" || webSong.Source != "web" || webSong.AlbumArtist != "" {
+	if webSong.ID != "url:https://example.com/a.mp3" || webSong.Source != "web" || webSong.AlbumArtist != "" || !webSong.Temporary {
 		t.Fatalf("web song = %+v", webSong)
 	}
 
@@ -426,12 +426,26 @@ func TestSearchOnlineSongCoverCache(t *testing.T) {
 			t.Fatal(err)
 		}
 		if song.Source == "example" {
+			if !song.Temporary {
+				t.Fatalf("online search song temporary=false: %+v", song)
+			}
 			songID, coverArt = song.ID, song.CoverArt
 			break
 		}
 	}
 	if songID != "ex:dQw4w9WgXcQ" || !strings.HasPrefix(coverArt, "oc-") {
 		t.Fatalf("online song id=%q coverArt=%q, want virtual id with online cover", songID, coverArt)
+	}
+	detailRec := env.request(t, http.MethodGet, "/api/v1/songs/"+songID, nil, nil)
+	if detailRec.Code != http.StatusOK {
+		t.Fatalf("online song detail = %d %s", detailRec.Code, detailRec.Body.String())
+	}
+	var detail Song
+	if err := json.Unmarshal(detailRec.Body.Bytes(), &detail); err != nil {
+		t.Fatal(err)
+	}
+	if detail.ID != songID || !detail.Temporary || detail.CoverArt == "" || detail.LyricRequest != nil {
+		t.Fatalf("online song detail = %+v", detail)
 	}
 
 	// The cover endpoint lazily fetches the plugin thumbnail into the core
