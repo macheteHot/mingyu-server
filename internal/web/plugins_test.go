@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/macheteHot/mingyu-server/internal/config"
@@ -73,5 +74,40 @@ func TestPluginAdminAndSettingsProxy(t *testing.T) {
 	rec = rig.do(t, http.MethodDelete, "/api/admin/plugins/fake", nil, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("delete plugin = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestPluginRefreshReloadsManifest(t *testing.T) {
+	var caps atomic.Value
+	caps.Store([]string{plugin.CapSourceSearch})
+	pluginSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/health":
+			_, _ = io.WriteString(w, `{"ok":true}`)
+		case "/v1/manifest":
+			_ = json.NewEncoder(w).Encode(plugin.Manifest{
+				APIVersion: 1, ID: "fake", Label: "Fake", Prefix: "fk",
+				Capabilities: caps.Load().([]string),
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer pluginSrv.Close()
+
+	rig := newPlaylistTestRig(t)
+	rig.srv.online = online.New(config.External{Enabled: true}, rig.data, t.TempDir(), rig.store, nil, nil, nil, rig.srv.log)
+	rec := rig.do(t, http.MethodPost, "/api/admin/plugins",
+		bytes.NewBufferString(`{"baseUrl":"`+pluginSrv.URL+`","enabled":true}`), "application/json")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("install plugin = %d %s", rec.Code, rec.Body.String())
+	}
+	caps.Store([]string{plugin.CapSourceSearch, plugin.CapMetadataSearch})
+	rec = rig.do(t, http.MethodPost, "/api/admin/plugins/refresh", nil, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("refresh plugins = %d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"metadata.search"`) {
+		t.Fatalf("refresh response did not include new capability: %s", rec.Body.String())
 	}
 }

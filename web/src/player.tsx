@@ -122,13 +122,6 @@ export function QueueActions({ song, remove }: { song: PlayerSong; remove?: () =
       if (origin) window.open(origin, '_blank', 'noopener,noreferrer')
       else music.inspect(song)
     }
-    if (key === 'edit')
-      navigate(
-        '/library?tab=songs&songsQ=' +
-          encodeURIComponent(song.id) +
-          '&edit=' +
-          encodeURIComponent(song.id),
-      )
   }
   return (
     <span onClick={(e) => e.stopPropagation()}>
@@ -166,7 +159,6 @@ export function QueueActions({ song, remove }: { song: PlayerSong; remove?: () =
             { key: 'lyrics', label: t('查看歌词') },
             { key: 'copy', label: t('复制歌曲 ID') },
             ...(origin ? [{ key: 'origin', label: t('打开原始链接') }] : []),
-            ...(music.admin && song.local ? [{ key: 'edit', label: t('编辑歌曲信息') }] : []),
           ],
           onClick: ({ key, domEvent }) => {
             domEvent.stopPropagation()
@@ -431,11 +423,9 @@ function InstrumentalNoteIcon({ marked }: { marked: boolean }) {
 
 export function PlayerProvider({
   children,
-  admin,
   username,
 }: {
   children: ReactNode
-  admin: boolean
   username: string
 }) {
   const t = useT()
@@ -939,16 +929,6 @@ export function PlayerProvider({
                       value,
                     }))}
                   />
-                  {admin && (
-                    <Button
-                      onClick={() => {
-                        expand(false)
-                        show('lyrics')
-                      }}
-                    >
-                      {t('校准歌词时间轴')}
-                    </Button>
-                  )}
                   {output?.webkitShowPlaybackTargetPicker && (
                     <Button onClick={() => output.webkitShowPlaybackTargetPicker?.()}>
                       {t('隔空播放')}

@@ -102,6 +102,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleTokenItem(w, r)
 	case r.URL.Path == "/api/admin/plugins":
 		s.handlePlugins(w, r)
+	case r.URL.Path == "/api/admin/plugins/refresh":
+		s.handlePluginsRefresh(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/admin/plugins/"):
 		s.handlePlugin(w, r)
 	case strings.HasPrefix(r.URL.Path, "/plugins/"):
@@ -120,8 +122,24 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleLibraryCover(w, r)
 	case r.URL.Path == "/api/admin/library/covers":
 		s.handleLibraryCovers(w, r)
+	case r.URL.Path == "/api/admin/library/album":
+		s.handleAlbumInfo(w, r)
+	case r.URL.Path == "/api/admin/library/album/merge":
+		s.handleAlbumMerge(w, r)
+	case r.URL.Path == "/api/admin/library/album/cover/search":
+		s.handleAlbumCoverSearch(w, r)
+	case r.URL.Path == "/api/admin/library/album/cover/candidate":
+		s.handleAlbumCoverCandidate(w, r)
+	case r.URL.Path == "/api/admin/library/album/cover/apply":
+		s.handleAlbumCoverApply(w, r)
 	case r.URL.Path == "/api/admin/library/album/cover":
 		s.handleAlbumCover(w, r)
+	case r.URL.Path == "/api/admin/library/artist/avatar/search":
+		s.handleArtistAvatarSearch(w, r)
+	case r.URL.Path == "/api/admin/library/artist/avatar/candidate":
+		s.handleArtistAvatarCandidate(w, r)
+	case r.URL.Path == "/api/admin/library/artist/avatar":
+		s.handleArtistAvatarApply(w, r)
 	case r.URL.Path == "/api/admin/library/artist/cover":
 		s.handleArtistCover(w, r)
 	case r.URL.Path == "/api/admin/library/organize":

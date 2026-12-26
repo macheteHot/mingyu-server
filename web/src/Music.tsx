@@ -23,9 +23,8 @@ import {
   type V1Song,
 } from './v1'
 
-// Kept temporarily for other Web pages that still import it; the Web user
-// listening pages now call /api/v1/me/listening directly.
-export const musicPath = '/api/v1/me/listening?kind='
+// Admin music helpers used by library maintenance actions (profile/info edits).
+export const musicPath = '/api/admin/player/music?kind='
 function errorText(err: unknown, fallback = t('操作失败')) {
   return err instanceof Error && err.message ? err.message : fallback
 }
@@ -98,7 +97,6 @@ export function Credits({ song }: { song: PlayerSong }) {
 type State = { stars: Record<string, string> }
 type Music = {
   stateError: boolean
-  admin: boolean
   demoMode: boolean
   username: string
   liked: (id: string) => boolean
@@ -313,7 +311,6 @@ export function MusicProvider({ me, children }: { me: Me; children: ReactNode })
   return (
     <Context.Provider
       value={{
-        admin: me.isAdmin,
         demoMode: me.demoMode,
         username: me.username,
         stateError,

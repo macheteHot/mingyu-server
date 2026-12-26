@@ -40,10 +40,15 @@ func TestWebMusic(t *testing.T) {
 	}
 	check(r.store.RefreshAlbumStats(ctx))
 	const music = "player/music?kind="
-	request("PUT", music+"profile&id=ar-a", `{"aliases":"别名","bio":"简介"}`, 204, nil)
+	request("PUT", music+"profile&id=ar-a", `{"name":"Beta","aliases":"别名","bio":"简介"}`, 204, nil)
+	stored, err := r.store.Artist(ctx, "ar-a")
+	check(err)
+	if stored.Name != "Beta" || stored.SortName != "Beta" {
+		t.Fatalf("renamed artist = %+v", stored)
+	}
 	var browse browseResponse
 	request("GET", "library/browse?kind=artists&q=别名", "", 200, &browse)
-	if browse.Total != 1 {
+	if browse.Total != 1 || browse.Artists[0].Name != "Beta" {
 		t.Fatalf("alias: %+v", browse)
 	}
 	request("GET", "library/browse?kind=songs&quality=lossless&source=local&format=flac&sort=popular", "", 200, &browse)

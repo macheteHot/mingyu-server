@@ -102,10 +102,20 @@ func (s *Server) handleMusic(w http.ResponseWriter, r *http.Request) {
 			if s.requireAdmin(w, r) == nil {
 				return
 			}
-			var body struct{ Bio, Aliases string }
+			var body struct{ Name, Bio, Aliases string }
 			if jsonDecode(w, r, 16<<10, &body) != nil {
 				fail(400, "请检查歌手资料")
 				return
+			}
+			if name := strings.TrimSpace(body.Name); name != "" {
+				if len([]rune(name)) > 200 {
+					fail(400, "歌手名过长")
+					return
+				}
+				if err := s.store.SetArtistName(ctx, id, name); err != nil {
+					fail(404, "未找到歌手")
+					return
+				}
 			}
 			if err := s.store.SaveArtistProfile(ctx, id, strings.TrimSpace(body.Bio), strings.TrimSpace(body.Aliases)); err != nil {
 				fail(400, "未能保存歌手资料")

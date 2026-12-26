@@ -36,6 +36,12 @@ AI 不属于插件协议：它是核心内置能力，由部署者配置 OpenAI 
 |---|---|---|
 | `metadata.search` | `GET /v1/metadata/search` | 用于刮削入库的元数据与封面查询 |
 
+### 1.4 歌手头像 `artist.avatar`
+
+| 能力 | 端点 | 是否必需 | 说明 |
+|---|---|---|---|
+| `artist.avatar` | `GET /v1/artist/avatar` | 可选 | 按歌手名查询头像图片字节 |
+
 ## 2. 通用约定
 
 - **传输**：HTTP/1.1 或 HTTP/2，UTF-8 JSON；`/v1` 路径前缀即协议版本。
@@ -63,8 +69,8 @@ AI 不属于插件协议：它是核心内置能力，由部署者配置 OpenAI 
 | `internal` | 500 | 其他错误 |
 
 - **超时与取消**：核心按能力设置超时（search/meta/lyrics 约 15 秒，
-  metadata 约 10 秒，generate 最长 10 分钟，stream 可运行到下载超时）。插件必须响应请求取消，
-  请求取消后停止上游工作。
+  metadata 约 10 秒，artist.avatar 约 10 秒，generate 最长 10 分钟，stream 可运行到下载超时）。
+  插件必须响应请求取消，请求取消后停止上游工作。
 - **插件保持无状态**：缓存、限流、冷却、代理、链接解析缓存、临时播放缓存、格式探测、
   faststart 重封装、转码、Range/Seek 与入库持久化全部由核心负责。插件只回传上游数据，
   不需要 ffmpeg、Range 处理、缓存过期清理或任何核心回调通知。
@@ -290,12 +296,27 @@ GET /v1/metadata/search?title=Song&artist=Artist&album=Album&duration=226&limit=
 {"results": [MetadataResult, ...]}
 ```
 
+### 5.9 artist.avatar
+
+```http
+GET /v1/artist/avatar?name=Artist%20Name&aliases=Alias1,Alias2
+```
+
+- `name` 必填，是核心侧的歌手名称；`aliases` 可选，逗号分隔的别名（核心会 URL 编码）。
+- 成功时直接返回图片字节，并带 `Content-Type: image/jpeg`、`image/png` 或 `image/webp`。
+- 图片应为正方形，边长至少 64 像素、最大不超过 2048 像素；核心会把非 JPEG 图片转换为 JPEG
+  后缓存和提供封面接口。
+- 插件需要自行请求上游并回传图片字节，不要返回图片 URL。
+- 找不到高置信度匹配时返回 `404` + `not_found`，不要返回不确定的图片。
+
 ## 6. 核心行为
 
 - `capabilities` 决定路由与管理后台展示；运行时核心仍会优雅处理 `unsupported` /
   `not_found`。
 - 插件错误、限流和离线状态会转换为提示与冷却，不会返回 500。
 - 多后端回退由核心负责；插件之间互不感知。
+- 歌手头像由声明 `artist.avatar` 的插件提供：核心负责并发查询、候选预览、冷却、JPEG 转换与写入，
+  自动回填不会覆盖管理员手动上传的头像，也不会对找不到的歌手频繁重试。
 - 播放、临时试听与入库下载都只使用 `source.stream`。核心把原始字节下载到临时播放缓存，
   探测编码与容器，只在需要时执行 faststart 重封装或转码，并由核心自己提供
   `Range`/`Seek`/`ETag`。

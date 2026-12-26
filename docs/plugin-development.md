@@ -69,6 +69,7 @@ Rules:
 | `lyrics.search` | `GET /v1/lyrics/search?title=&artist=&album=&duration=&limit=` | lyrics plugin | returns `{"results":[LyricsResult]}` |
 | `lyrics.generate` | `POST /v1/lyrics/generate` | optional | multipart `audio`, `title`, `artist`, `reference?`; returns `{content, format, synced}` |
 | `metadata.search` | `GET /v1/metadata/search?title=&artist=&album=&duration=&limit=` | metadata plugin | returns `{"results":[MetadataResult]}` |
+| `artist.avatar` | `GET /v1/artist/avatar?name=&aliases=` | optional | returns artist portrait image bytes |
 
 A plugin can combine multiple capabilities in one service (for example a source
 that also returns its own lyrics). The UI lists available sources for each role
@@ -133,6 +134,18 @@ notifications.
 
 Return image bytes (`image/jpeg`, `image/png` or `image/webp`).
 
+### artist.avatar
+
+```http
+GET /v1/artist/avatar?name=Artist%20Name&aliases=Alias1,Alias2
+```
+
+- `name` is required; `aliases` is optional and comma-separated
+- On success return image bytes (`image/jpeg`, `image/png` or `image/webp`); square images with each side 64-2048 px are recommended
+- Fetch the image from upstream yourself; do not return an image URL
+- Return `404` + `not_found` when there is no confident match
+- The core queries all plugins declaring this capability concurrently, previews candidates, converts to JPEG and writes the chosen portrait
+
 ### Authentication
 
 ```http
@@ -168,9 +181,9 @@ diagnostics on the plugin side.
 ### Timeouts and cancellation
 
 The core passes a request context and applies per-capability timeouts (search /
-meta / lyrics ~15s, metadata ~10s, lyrics generation up to 10 minutes; stream
-can run until the download timeout). Respect cancellation of the incoming
-request and stop upstream work when the client disconnects.
+meta / lyrics ~15s, metadata ~10s, artist.avatar ~10s, lyrics generation up to
+10 minutes; stream can run until the download timeout). Respect cancellation of
+the incoming request and stop upstream work when the client disconnects.
 
 ### Health check
 

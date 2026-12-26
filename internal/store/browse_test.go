@@ -72,3 +72,47 @@ func TestSongPageSortsColumns(t *testing.T) {
 		})
 	}
 }
+
+func TestArtistAndAlbumPageDeferredPagination(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	lib := seedLibrary(t, s)
+	seedAlbum(t, s, "al-z", "Zed", "Zebra")
+	seedAlbum(t, s, "al-a", "Amy", "Alpha")
+	seedAlbum(t, s, "al-m", "Mike", "Mango")
+	base := Track{
+		LibraryID: int(lib), ContentType: "audio/mp4", DownloadState: "done",
+		Title: "x", SortTitle: "x", Duration: 60, Suffix: "flac",
+	}
+	for i, id := range []string{"al-z", "al-a", "al-m"} {
+		tr := base
+		tr.ID = "so-" + id
+		tr.AlbumID = id
+		tr.ArtistID = "ar-" + map[string]string{"al-z": "Zed", "al-a": "Amy", "al-m": "Mike"}[id]
+		tr.FilePath = id + ".flac"
+		tr.CreatedAt = []string{"2020-01-01T00:00:00Z", "2022-01-01T00:00:00Z", "2021-01-01T00:00:00Z"}[i]
+		seedTrack(t, s, tr)
+	}
+	if err := s.RefreshAlbumStats(ctx); err != nil {
+		t.Fatalf("refresh stats: %v", err)
+	}
+
+	artists, total, err := s.ArtistPage(ctx, "", "name", 1, 1)
+	if err != nil || total != 3 || len(artists) != 1 || artists[0].Name != "Mike" ||
+		artists[0].SongCount != 1 || artists[0].AlbumCount != 1 {
+		t.Fatalf("ArtistPage(name,1,1) = %+v total=%d err=%v", artists, total, err)
+	}
+	artists, _, err = s.ArtistPage(ctx, "", "added", 2, 1)
+	if err != nil || len(artists) != 2 || artists[0].Name != "Mike" || artists[1].Name != "Zed" {
+		t.Fatalf("ArtistPage(added,2,1) = %+v err=%v", artists, err)
+	}
+
+	albums, total, err := s.AlbumPage(ctx, "", "", "name", 1, 1)
+	if err != nil || total != 3 || len(albums) != 1 || albums[0].Name != "Mango" {
+		t.Fatalf("AlbumPage(name,1,1) = %+v total=%d err=%v", albums, total, err)
+	}
+	albums, _, err = s.AlbumPage(ctx, "", "", "added", 2, 1)
+	if err != nil || len(albums) != 2 || albums[0].Name != "Mango" || albums[1].Name != "Zebra" {
+		t.Fatalf("AlbumPage(added,2,1) = %+v err=%v", albums, err)
+	}
+}

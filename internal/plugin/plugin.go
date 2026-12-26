@@ -29,6 +29,7 @@ const (
 	CapLyricsSearch    = "lyrics.search"
 	CapLyricsGenerate  = "lyrics.generate"
 	CapMetadataSearch  = "metadata.search"
+	CapArtistAvatar    = "artist.avatar"
 )
 
 type Config struct {
@@ -345,6 +346,29 @@ func (c *Client) SourceLyrics(ctx context.Context, id string) (LyricsResult, err
 
 func (c *Client) Thumbnail(ctx context.Context, id string) (*http.Response, error) {
 	req, err := c.newRequest(ctx, http.MethodGet, "/v1/source/thumbnail", url.Values{"id": {id}}, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Del("Accept")
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		defer resp.Body.Close()
+		return nil, decodeError(resp)
+	}
+	return resp, nil
+}
+
+// ArtistAvatar asks an artist.avatar plugin for an artist portrait. name is
+// required; aliases are optional alternate names sent comma-separated.
+func (c *Client) ArtistAvatar(ctx context.Context, name string, aliases []string) (*http.Response, error) {
+	v := url.Values{"name": {name}}
+	if len(aliases) > 0 {
+		v.Set("aliases", strings.Join(aliases, ","))
+	}
+	req, err := c.newRequest(ctx, http.MethodGet, "/v1/artist/avatar", v, nil)
 	if err != nil {
 		return nil, err
 	}

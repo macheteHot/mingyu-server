@@ -14,14 +14,17 @@ type ArtistStat struct {
 	SongCount  int
 }
 
-const artistStatsSQL = `select a.id, a.name, a.sort_name, a.created_at,
+const artistStatsSelect = `select a.id, a.name, a.sort_name, a.created_at,
   coalesce(nullif(a.cover_art_id,''),(select al.cover_art_id from album al
     where al.artist_id = a.id and al.song_count > 0 and al.cover_art_id <> ''
     order by al.year, al.name collate nocase limit 1), ''),
   (select count(*) from album al where al.artist_id = a.id and al.song_count > 0),
   (select count(*) from track t where t.artist_id = a.id and t.missing = 0),
-  coalesce(ap.bio,''),coalesce(ap.aliases,'')
- from artist a left join artist_profile ap on ap.artist_id=a.id where `
+  coalesce(ap.bio,''),coalesce(ap.aliases,'')`
+
+const artistStatsFrom = ` from artist a left join artist_profile ap on ap.artist_id=a.id`
+
+const artistStatsSQL = artistStatsSelect + artistStatsFrom + ` where `
 
 func (s *Store) ArtistStats(ctx context.Context, id string) (ArtistStat, error) {
 	var a ArtistStat
@@ -46,10 +49,22 @@ func (s *Store) ArtistPage(ctx context.Context, query, sortBy string, limit, off
 		return nil, 0, err
 	}
 
+	// Select the page ids first, then compute the correlated stats only for
+	// those rows. A plain OFFSET over artistStatsSQL evaluated every per-artist
+	// subquery for all skipped rows, making later pages progressively slower.
+	pageSelect := `select a.id, a.sort_name, a.name`
+	pageOrder := `a.sort_name collate nocase, a.name collate nocase`
+	outerOrder := `p.sort_name collate nocase, p.name collate nocase`
+	if sortBy == "added" {
+		pageSelect += `, (select max(t.created_at) from track t where t.artist_id = a.id and t.missing = 0) as added_at`
+		pageOrder = `added_at desc, a.name collate nocase`
+		outerOrder = `p.added_at desc, p.name collate nocase`
+	}
 	rows, err := s.db.QueryContext(ctx,
-		artistStatsSQL+where+`
-		 order by `+artistOrder(sortBy)+`
-		 limit ? offset ?`, append(args, limit, offset)...)
+		`with page as (`+pageSelect+` from artist a where `+where+`
+		 order by `+pageOrder+` limit ? offset ?)
+		 `+artistStatsSelect+artistStatsFrom+` join page p on p.id = a.id
+		 order by `+outerOrder, append(args, limit, offset)...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -65,16 +80,6 @@ func (s *Store) ArtistPage(ctx context.Context, query, sortBy string, limit, off
 		out = append(out, a)
 	}
 	return out, total, rows.Err()
-}
-
-// artistOrder sorts artists by name, or by the newest track they were added
-// with when the admin asks for "recently added".
-func artistOrder(sortBy string) string {
-	if sortBy == "added" {
-		return `(select max(t.created_at) from track t where t.artist_id = a.id and t.missing = 0) desc,
-			a.name collate nocase`
-	}
-	return `a.sort_name collate nocase, a.name collate nocase`
 }
 
 // AlbumPage returns a page of albums with visible tracks.
@@ -98,18 +103,26 @@ func (s *Store) AlbumPage(ctx context.Context, query, artistID, sortBy string, l
 		return nil, 0, err
 	}
 
-	order := `al.name collate nocase, al.id`
+	// Limit the ordered album ids first and join the artist only for the page
+	// rows; deep OFFSET then avoids repeating work for every skipped album.
+	pageSelect := `select al.id, al.name, al.year`
+	pageOrder := `al.name collate nocase, al.id`
+	outerOrder := `p.name collate nocase, p.id`
 	if sortBy == "release" {
-		order = `al.year desc,al.name collate nocase,al.id`
+		pageOrder = `al.year desc, al.name collate nocase, al.id`
+		outerOrder = `p.year desc, p.name collate nocase, p.id`
 	}
 	if sortBy == "added" {
-		order = `(select max(t.created_at) from track t where t.album_id = al.id and t.missing = 0) desc,
-			al.name collate nocase`
+		pageSelect += `, (select max(t.created_at) from track t where t.album_id = al.id and t.missing = 0) as added_at`
+		pageOrder = `added_at desc, al.name collate nocase, al.id`
+		outerOrder = `p.added_at desc, p.name collate nocase, p.id`
 	}
 	rows, err := s.db.QueryContext(ctx,
-		`select `+albumColumns+albumJoins+` where `+where+`
-		 order by `+order+`
-		 limit ? offset ?`, append(args, limit, offset)...)
+		`with page as (`+pageSelect+` from album al where `+where+`
+		 order by `+pageOrder+` limit ? offset ?)
+		 select `+albumColumns+` from page p join album al on al.id = p.id
+		 left join artist ar on ar.id = al.artist_id
+		 order by `+outerOrder, append(args, limit, offset)...)
 	if err != nil {
 		return nil, 0, err
 	}

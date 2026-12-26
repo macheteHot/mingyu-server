@@ -20,6 +20,9 @@ const Rebind = lazy(() => import('./Rebind'))
 const Clean = lazy(() => import('./Clean'))
 const Library = lazy(() => import('./Library'))
 const LibraryAdmin = lazy(() => import('./LibraryAdmin'))
+const AdminArtists = lazy(() => import('./AdminArtists'))
+const AdminAlbums = lazy(() => import('./AdminAlbums'))
+const AdminSongs = lazy(() => import('./AdminSongs'))
 const Lyrics = lazy(() => import('./Lyrics'))
 const Playlists = lazy(() => import('./Playlists'))
 const FM = lazy(() => import('./FM'))
@@ -149,7 +152,7 @@ export default function App() {
 
   return (
     <MusicProvider key={me.username} me={me}>
-      <PlayerProvider username={me.username} admin={me.isAdmin}>
+      <PlayerProvider username={me.username}>
         <Layout me={me} section={section} onSelect={go}>
           <Suspense
             fallback={
@@ -164,8 +167,11 @@ export default function App() {
             {section === 'dashboard' && me.isAdmin ? <Overview onNavigate={go} admin /> : null}
             {section === 'help' ? <Help me={me} onNavigate={go} /> : null}
             {section === 'search' ? <Search /> : null}
-            {section === 'library' ? <Library me={me} /> : null}
+            {section === 'library' ? <Library /> : null}
             {section === 'libraryAdmin' && me.isAdmin ? <LibraryAdmin /> : null}
+            {section === 'artistsAdmin' && me.isAdmin ? <AdminArtists /> : null}
+            {section === 'albumsAdmin' && me.isAdmin ? <AdminAlbums /> : null}
+            {section === 'songsAdmin' && me.isAdmin ? <AdminSongs /> : null}
             {section === 'playlists' ? <Playlists /> : null}
             {section === 'fm' ? <FM /> : null}
             {section === 'profile' ? <Profile me={me} onUpdated={refresh} /> : null}

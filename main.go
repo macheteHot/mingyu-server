@@ -344,6 +344,7 @@ func run() error {
 	go scheduleLyrics(ctx, lyr, log)
 	go on.RunFM(ctx)
 	go on.RunPlaybackCache(ctx)
+	go on.RunArtistCovers(ctx)
 	go lyr.RunHighPrecision(ctx, lyricGen)
 	lyr.Start(ctx)
 

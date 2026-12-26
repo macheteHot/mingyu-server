@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, App, Button, Card, Flex, Input, Space, Switch, Tag, Typography } from 'antd'
+import { ReloadOutlined } from '@ant-design/icons'
 import { ApiError, api } from './api'
 import { useT } from './i18n'
+import { capabilityLabel } from './pluginCapabilities'
 
 type PluginInfo = {
   id: string
@@ -30,6 +32,7 @@ export default function Plugins() {
   const [busy, setBusy] = useState(false)
   const [checking, setChecking] = useState('')
   const [toggling, setToggling] = useState('')
+  const [refreshing, setRefreshing] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -108,6 +111,22 @@ export default function Plugins() {
     }
   }
 
+  const refreshPlugins = async () => {
+    setRefreshing(true)
+    setError('')
+    try {
+      const res = await api<{ plugins: PluginInfo[] }>('/api/admin/plugins/refresh', {
+        method: 'POST',
+      })
+      setPlugins(res.plugins || [])
+      message.success(t('已刷新插件'))
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t('刷新插件失败'))
+    } finally {
+      setRefreshing(false)
+    }
+  }
+
   const checkPlugin = async (id: string) => {
     setChecking(id)
     setError('')
@@ -127,7 +146,18 @@ export default function Plugins() {
   }
 
   return (
-    <Card title={t('插件管理')}>
+    <Card
+      title={t('插件管理')}
+      extra={
+        <Button
+          icon={<ReloadOutlined />}
+          loading={refreshing}
+          onClick={() => void refreshPlugins()}
+        >
+          {t('刷新')}
+        </Button>
+      }
+    >
       <Typography.Paragraph type="secondary" style={{ marginTop: 0 }}>
         {t('插件是独立的 HTTP 服务，可提供音源、歌词、元数据等能力。地址可带路径前缀（例如 https://example.com/mingyu），不要包含 /v1；核心会自动调用 <地址>/v1/manifest、/v1/health 和 /v1/source 等接口。')}
       </Typography.Paragraph>
@@ -152,7 +182,9 @@ export default function Plugins() {
                   </Tag>
                   {p.enabled ? null : <Tag>{t('已停用')}</Tag>}
                   {p.capabilities.map((c) => (
-                    <Tag key={c}>{c}</Tag>
+                    <Tag key={c} title={c}>
+                      {capabilityLabel(c)}
+                    </Tag>
                   ))}
                   {p.urlPatterns?.map((u) => (
                     <Tag key={`url:${u}`} color="purple">

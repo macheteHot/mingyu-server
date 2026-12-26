@@ -47,6 +47,25 @@ func (s *Server) handlePlugins(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handlePluginsRefresh re-fetches every configured plugin's manifest and
+// health so capability changes take effect without restarting the core.
+func (s *Server) handlePluginsRefresh(w http.ResponseWriter, r *http.Request) {
+	if s.requireAdmin(w, r) == nil {
+		return
+	}
+	if s.online == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "online service unavailable"})
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+		return
+	}
+	s.online.ReloadPlugins(r.Context())
+	s.reloadLyricPlugins(r)
+	writeJSON(w, http.StatusOK, map[string]any{"plugins": s.online.PluginInfos()})
+}
+
 // handlePlugin deletes one plugin. Path: /api/admin/plugins/{id}
 func (s *Server) handlePlugin(w http.ResponseWriter, r *http.Request) {
 	if s.requireAdmin(w, r) == nil {

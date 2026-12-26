@@ -40,6 +40,12 @@ for pasted URLs or explicit `prefix:id` references.
 |---|---|---|
 | `metadata.search` | `GET /v1/metadata/search` | metadata and cover lookup for library enrichment |
 
+### 1.4 Artist avatar `artist.avatar`
+
+| Capability | Endpoint | Required | Description |
+|---|---|---|---|
+| `artist.avatar` | `GET /v1/artist/avatar` | optional | artist portrait image bytes by name |
+
 ## 2. General Conventions
 
 - **Transport**: HTTP/1.1 or HTTP/2, UTF-8 JSON. The `/v1` path prefix is the
@@ -69,9 +75,9 @@ for pasted URLs or explicit `prefix:id` references.
 | `internal` | 500 | other error |
 
 - **Timeouts and cancellation**: the core applies per-capability timeouts
-  (search/meta/lyrics ~15s, metadata ~10s, generate up to 10min; stream can run
-  until the download timeout). Plugins must honor request cancellation and stop
-  upstream work when the request is cancelled.
+  (search/meta/lyrics ~15s, metadata ~10s, artist.avatar ~10s, generate up to
+  10min; stream can run until the download timeout). Plugins must honor request
+  cancellation and stop upstream work when the request is cancelled.
 - **Stateless plugins**: caching, rate limits, cooldowns, proxies, link/meta
   cache, temporary playback cache, format probing, faststart remux, transcoding,
   Range/Seek, and library persistence are all owned by the core. Plugins only
@@ -320,6 +326,24 @@ GET /v1/metadata/search?title=Song&artist=Artist&album=Album&duration=226&limit=
 {"results": [MetadataResult, ...]}
 ```
 
+### 5.9 artist.avatar
+
+```http
+GET /v1/artist/avatar?name=Artist%20Name&aliases=Alias1,Alias2
+```
+
+- `name` is required and carries the core-side artist name; `aliases` is an
+  optional comma-separated list of alternate names (the core URL-encodes it).
+- On success return image bytes directly with `Content-Type: image/jpeg`,
+  `image/png` or `image/webp`.
+- Images should be square with each side at least 64 pixels and at most 2048
+  pixels. The core converts non-JPEG images to JPEG and caches them for cover
+  serving.
+- Plugins must fetch the image from upstream themselves and return bytes; do
+  not return an image URL.
+- Return `404` + `not_found` when there is no confident match instead of an
+  uncertain image.
+
 ## 6. Core Behavior
 
 - `capabilities` drives routing and admin display; the core still handles
@@ -328,6 +352,10 @@ GET /v1/metadata/search?title=Song&artist=Artist&album=Album&duration=226&limit=
   cooldowns, never a 500 response.
 - Multi-backend fallback is a core concern; plugins do not know about each
   other.
+- Artist portraits come from plugins declaring `artist.avatar`: the core owns
+  concurrent lookups, candidate previews, cooldowns, JPEG conversion and
+  writes. Automatic backfill never overwrites an admin-uploaded portrait and
+  does not retry missing artists frequently.
 - Playback, temporary previews and library downloads use `source.stream` only.
   The core downloads the original bytes into a temporary cache, probes the
   codec/container, applies faststart remux or transcoding only when needed, and

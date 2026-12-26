@@ -507,6 +507,7 @@ func (s *Service) ReloadPlugins(ctx context.Context) {
 		}
 	}
 	s.pluginRuntimes = runtimes
+	s.pluginOrder = append([]string(nil), order...)
 	for _, def := range defs {
 		rt := runtimes[def.Name]
 		if rt == nil || rt.source == nil {

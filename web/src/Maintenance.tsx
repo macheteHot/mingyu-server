@@ -11,57 +11,149 @@ import {
   Progress,
   Select,
   Typography,
+  Upload,
 } from 'antd'
+import { EditOutlined, UploadOutlined } from '@ant-design/icons'
 import { api } from './api'
 import { entityPath, musicPath } from './Music'
 import {navigate} from './router'
 import { libraryQueue, type PlayerSong } from './player'
+import { squareJpeg } from './image'
+import { coverUrl } from './v1'
 import { useT } from './i18n'
 
 export function ArtistProfile({
   artist,
   refresh,
+  size,
+  iconOnly,
 }: {
-  artist: { id: string; bio?: string; aliases?: string }
+  artist: { id: string; name: string; cover?: string; bio?: string; aliases?: string }
   refresh: () => void
+  size?: 'small' | 'middle' | 'large'
+  iconOnly?: boolean
 }) {
   const t = useT()
   const [open, setOpen] = useState(false),
+    [name, setName] = useState(''),
     [bio, setBio] = useState(''),
     [aliases, setAliases] = useState('')
+  const [coverFile, setCoverFile] = useState<File | null>(null)
+  const [preview, setPreview] = useState('')
+  const [saving, setSaving] = useState(false)
   const { message } = App.useApp()
+
+  useEffect(() => {
+    if (!preview) return
+    return () => URL.revokeObjectURL(preview)
+  }, [preview])
+
   async function save() {
+    if (saving) return
+    const nextName = name.trim()
+    if (!nextName) {
+      message.error(t('歌手名不能为空'))
+      return
+    }
+    setSaving(true)
     try {
       await api(musicPath + 'profile&id=' + encodeURIComponent(artist.id), {
         method: 'PUT',
-        body: JSON.stringify({ bio, aliases }),
+        body: JSON.stringify({ name: nextName, bio, aliases }),
       })
+      if (coverFile) {
+        const blob = await squareJpeg(coverFile, 600)
+        const form = new FormData()
+        form.append('cover', blob, 'cover.jpg')
+        await api(`/api/admin/library/artist/cover?id=${encodeURIComponent(artist.id)}`, {
+          method: 'PUT',
+          body: form,
+        })
+      }
+      message.success(t('已保存'))
       setOpen(false)
       refresh()
     } catch (e) {
-      message.error(String(e))
+      message.error(e instanceof Error ? e.message : String(e))
+    } finally {
+      setSaving(false)
     }
   }
+
+  const letter = (artist.name || '?').trim().slice(0, 1).toUpperCase()
   return (
     <>
       <Button
+        size={size}
+        type={iconOnly ? 'text' : 'default'}
+        icon={iconOnly ? <EditOutlined /> : undefined}
+        aria-label={t('编辑资料')}
+        title={t('编辑资料')}
+        style={iconOnly ? { width: 22, height: 22, minWidth: 22, padding: 0 } : undefined}
         onClick={() => {
+          setName(artist.name || '')
           setBio(artist.bio || '')
           setAliases(artist.aliases || '')
+          setCoverFile(null)
+          setPreview('')
           setOpen(true)
         }}
       >
-        {t('编辑资料')}
+        {iconOnly ? null : t('编辑资料')}
       </Button>
       <Modal
         title={t('歌手资料')}
         open={open}
-        onOk={save}
-        onCancel={() => setOpen(false)}
+        onOk={() => void save()}
+        onCancel={() => {
+          if (!saving) setOpen(false)
+        }}
+        confirmLoading={saving}
         okText={t('保存')}
         cancelText={t('取消')}
+        cancelButtonProps={{ disabled: saving }}
+        destroyOnHidden
       >
-        <Flex vertical gap={10}>
+        <Flex vertical gap={12}>
+          <Flex align="center" gap={14}>
+            {preview || artist.cover ? (
+              <img
+                className="cover cover-md"
+                style={{ borderRadius: '50%' }}
+                src={preview || coverUrl(artist.cover)}
+                alt=""
+              />
+            ) : (
+              <div
+                className="cover cover-md cover-placeholder"
+                style={{ borderRadius: '50%' }}
+              >
+                {letter}
+              </div>
+            )}
+            <Flex gap={8} wrap>
+              <Upload
+                accept="image/jpeg,image/png,image/webp"
+                showUploadList={false}
+                disabled={saving}
+                beforeUpload={(file) => {
+                  setCoverFile(file)
+                  setPreview(URL.createObjectURL(file))
+                  return false
+                }}
+              >
+                <Button size="small" icon={<UploadOutlined />} disabled={saving}>
+                  {t(artist.cover ? '更换头像' : '上传头像')}
+                </Button>
+              </Upload>
+            </Flex>
+          </Flex>
+          <Input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={t('歌手名（真名）')}
+            maxLength={200}
+          />
           <Input
             value={aliases}
             onChange={(e) => setAliases(e.target.value)}
@@ -82,8 +174,15 @@ export function ArtistProfile({
 }
 
 type Target = { id: string; name: string; artist?: string }
-type Props = { picked?: PlayerSong[]; kind?: 'artist' | 'album'; id?: string; refresh: () => void }
-export function BulkEdit({ picked, kind, id, refresh }: Props) {
+type Props = {
+  picked?: PlayerSong[]
+  kind?: 'artist' | 'album'
+  id?: string
+  refresh: () => void
+  stay?: boolean
+  size?: 'small' | 'middle' | 'large'
+}
+export function BulkEdit({ picked, kind, id, refresh, stay, size }: Props) {
   const t = useT()
   const [songs, setSongs] = useState<PlayerSong[]>([]),
     [artist, setArtist] = useState(''),
@@ -140,6 +239,10 @@ export function BulkEdit({ picked, kind, id, refresh }: Props) {
   }
   async function save() {
     if (!confirm || running) return
+    if (kind && target && target.id === id) {
+      message.error(t('不能合并到自身'))
+      return
+    }
     run(true)
     const failures: string[] = []
     let skipped = 0
@@ -180,16 +283,19 @@ export function BulkEdit({ picked, kind, id, refresh }: Props) {
     }
     run(false)
     setSongs([])
-    if (kind && target && !skipped && !failures.length) navigate(entityPath(kind, target.id))
+    if (!stay && kind && target && !skipped && !failures.length) navigate(entityPath(kind, target.id))
     else refresh()
     modal.info({
       title: t('完成 {0} 首处理 · 跳过 {1} 首 · {2} 个错误', songs.length, skipped, failures.length),
       content: failures.slice(0, 15).map((s, i) => <p key={i}>{s}</p>),
     })
   }
+  const mergeOptions = kind && id ? options.filter((o) => o.id !== id) : options
   return (
     <>
-      <Button onClick={open}>{title}</Button>
+      <Button size={size} onClick={open}>
+        {title}
+      </Button>
       <Modal
         open={songs.length > 0}
         title={t('{0} · {1} 首', title, songs.length)}
@@ -231,8 +337,10 @@ export function BulkEdit({ picked, kind, id, refresh }: Props) {
                 onSearch={setQuery}
                 placeholder={t('搜索合并目标')}
                 value={target?.id}
-                onChange={(value) => setTarget(options.find((o) => o.id === value))}
-                options={options.map((o) => ({
+                onChange={(value) =>
+                  setTarget(mergeOptions.find((o) => o.id === value && o.id !== id))
+                }
+                options={mergeOptions.map((o) => ({
                   value: o.id,
                   label: o.name + (o.artist ? ' · ' + o.artist : ''),
                 }))}

@@ -4,13 +4,8 @@ import {
   App,
   Button,
   Card,
-  Descriptions,
   Flex,
-  Form,
   Input,
-  InputNumber,
-  Modal,
-  Popconfirm,
   Select,
   Spin,
   Segmented,
@@ -19,25 +14,17 @@ import {
   Tag,
   Tooltip,
   Typography,
-  Upload,
 } from 'antd'
 import {
   SearchOutlined,
   CopyOutlined,
-  DeleteOutlined,
-  EditOutlined,
-  LockOutlined,
   PauseCircleOutlined,
   PlayCircleOutlined,
   ReloadOutlined,
-  UnlockOutlined,
-  UploadOutlined,
 } from '@ant-design/icons'
 import { ApiError, api } from './api'
 import { copyText } from './clipboard'
-import { squareJpeg } from './image'
 import { useHover } from './useHover'
-import type { Me } from './types'
 import {
   BatchPlay,
   libraryQueue,
@@ -47,34 +34,9 @@ import {
   type PlayerSong,
 } from './player'
 import { setQueryParams, useLocation, useQueryNumber, useQueryParam } from './router'
-import { ArtistProfile, BulkEdit } from './Maintenance'
 import { SaveFilter } from './SmartPlaylists'
 import { coverUrl } from './v1'
 import { t, useT } from './i18n'
-
-type OrganizeStatus = {
-  running: boolean
-  moved: number
-  skipped: number
-  failed: number
-  lastRun?: string
-  lastError?: string
-}
-
-type LibraryStatus = {
-  path: string
-  scanning: boolean
-  tracks: number
-  albums: number
-  artists: number
-  freeBytes: number
-  totalBytes: number
-  minFreeBytes: number
-  lastScan: string
-  lastError: string
-  organizing: boolean
-  lastOrganize?: OrganizeStatus
-}
 
 type LibArtist = {
   bio?: string
@@ -151,27 +113,15 @@ const emptyBrowse: Browse = {
   counts: { artists: 0, albums: 0, songs: 0 },
 }
 
-export default function Library({ me }: { me: Me }) {
+export default function Library() {
   const t = useT()
   const canHover = useHover()
-  const { message, modal } = App.useApp()
-  const [status, setStatus] = useState<LibraryStatus | null>(null)
+  const { message } = App.useApp()
   const [browse, setBrowse] = useState<Browse>(emptyBrowse)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [deleting, setDeleting] = useState('')
-  const [locking, setLocking] = useState('')
-  const [editingNote, setEditingNote] = useState('')
-  const [noteDraft, setNoteDraft] = useState('')
-  const [savingNote, setSavingNote] = useState('')
-  const [editSong, setEditSong] = useState<LibSong | null>(null)
-  const [editForm, setEditForm] = useState({ title: '', artist: '', album: '', year: 0, note: '' })
-  const [savingEdit, setSavingEdit] = useState(false)
   const { current, playing, play, playList } = usePlayer()
   const [picked, setPicked] = useState<PlayerSong[]>([])
-  const editingNoteRef = useRef('')
-  const cancelNoteRef = useRef(false)
-  const [coverBusy, setCoverBusy] = useState('')
   const [sourceOptions, setSourceOptions] = useState<{ name: string; label: string }[]>([])
   const [filtersOpen, toggleFilters] = useState(
     () => new URLSearchParams(window.location.search).get('filters') === '1',
@@ -198,7 +148,6 @@ export default function Library({ me }: { me: Me }) {
   const [debouncedQuery] = useQueryParam(scope + 'Q', '')
   const [page, setPage] = useQueryNumber(scope + 'Page', 1)
   const [sort] = useQueryParam(scope + 'Sort', '')
-  const [editID] = useQueryParam('edit', '')
   const [source] = useQueryParam(scope + 'Source', ''),
     [format] = useQueryParam(scope + 'Format', ''),
     [quality] = useQueryParam(scope + 'Quality', '')
@@ -211,7 +160,7 @@ export default function Library({ me }: { me: Me }) {
       : null
   const setSort = (value: string) =>
     setQueryParams({ [scope + 'Sort']: value, [scope + 'Page']: null })
-  const [coverVersion, setCoverVersion] = useState(0)
+  const coverVersion = 0
   const browseSeq = useRef(0)
   useEffect(() => setPicked([]), [tab, debouncedQuery, artistID, albumID, source, format, quality])
   useEffect(() => {
@@ -257,16 +206,6 @@ export default function Library({ me }: { me: Me }) {
       setError(t('无法加载曲目'))
     }
   }
-
-  const loadStatus = useCallback(async () => {
-    if (!me.isAdmin) return
-    try {
-      setStatus(await api<LibraryStatus>('/api/admin/library'))
-      setError('')
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : t('无法读取曲库状态'))
-    }
-  }, [me.isAdmin])
 
   const loadBrowse = useCallback(async () => {
     const seq = ++browseSeq.current
@@ -315,10 +254,6 @@ export default function Library({ me }: { me: Me }) {
   }, [tab, page, debouncedQuery, artistID, albumID, sort, source, format, quality])
 
   useEffect(() => {
-    void loadStatus()
-  }, [loadStatus])
-
-  useEffect(() => {
     setPending(true)
     setError('')
     void loadBrowse()
@@ -327,119 +262,11 @@ export default function Library({ me }: { me: Me }) {
     }
   }, [loadBrowse])
 
-  // The status stream pushes scan/organize progress; refresh the catalog when
-  // either job ends instead of polling /api/admin/library every two seconds.
-  const loadBrowseRef = useRef(loadBrowse)
-  useEffect(() => {
-    loadBrowseRef.current = loadBrowse
-  }, [loadBrowse])
-
-  useEffect(() => {
-    if (!me.isAdmin) return
-    const source = new EventSource('/api/admin/library/events')
-    source.onmessage = (event) => {
-      try {
-        const next = JSON.parse(event.data) as LibraryStatus
-        setStatus((prev) => {
-          if ((prev?.scanning && !next.scanning) || (prev?.organizing && !next.organizing)) {
-            void loadBrowseRef.current()
-            setCoverVersion((v) => v + 1)
-          }
-          return next
-        })
-      } catch {
-        // malformed frame; EventSource reconnects on its own
-      }
-    }
-    return () => source.close()
-  }, [me.isAdmin])
-
   const refresh = async () => {
     setBusy(true)
-    await Promise.all([loadStatus(), loadBrowseRef.current()])
+    setError('')
+    await loadBrowse()
     setBusy(false)
-  }
-
-  const uploadCover = async (file: File) => {
-    const target = currentArtist || currentAlbum
-    if (!target) return
-    const label = currentArtist ? t('头像') : t('封面')
-    setCoverBusy('upload')
-    setError('')
-    try {
-      const blob = await squareJpeg(file, 600)
-      const form = new FormData()
-      form.append('cover', blob, 'cover.jpg')
-      const kind = currentArtist ? 'artist' : 'album'
-      await api(`/api/admin/library/${kind}/cover?id=${encodeURIComponent(target.id)}`, {
-        method: currentArtist ? 'PUT' : 'POST',
-        body: form,
-      })
-      message.success(t('{0}已更新', label))
-      await loadBrowseRef.current()
-      setCoverVersion(Date.now())
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('上传{0}失败', label))
-    } finally {
-      setCoverBusy('')
-    }
-  }
-
-  const removeCover = async () => {
-    if (!currentAlbum) return
-    modal.confirm({
-      title: t('移除封面'),
-      content: t('移除「{0}」的封面?重新扫描后会生成新的占位图。', currentAlbum.name),
-      okText: t('移除'),
-      cancelText: t('取消'),
-      okButtonProps: { danger: true },
-      onOk: async () => {
-        setCoverBusy('remove')
-        setError('')
-        try {
-          await api(`/api/admin/library/album/cover?id=${encodeURIComponent(currentAlbum.id)}`, {
-            method: 'DELETE',
-          })
-          message.success(t('封面已移除'))
-          setCoverVersion((v) => v + 1)
-        } catch (err) {
-          setError(err instanceof ApiError ? err.message : t('移除封面失败'))
-        } finally {
-          setCoverBusy('')
-        }
-      },
-    })
-  }
-
-  const deleteSong = async (song: LibSong) => {
-    setDeleting(song.id)
-    setError('')
-    try {
-      await api(`/api/admin/library/track?id=${encodeURIComponent(song.id)}`, { method: 'DELETE' })
-      message.success(t('已删除 {0}', song.title))
-      await Promise.all([loadStatus(), loadBrowseRef.current()])
-      setCoverVersion((v) => v + 1)
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : t('删除失败'))
-    } finally {
-      setDeleting('')
-    }
-  }
-
-  const toggleLock = async (song: LibSong) => {
-    setLocking(song.id)
-    setError('')
-    try {
-      await api(`/api/admin/library/track?id=${encodeURIComponent(song.id)}`, {
-        method: 'PUT',
-        body: JSON.stringify({ locked: !song.locked }),
-      })
-      await loadBrowseRef.current()
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : t('锁定设置失败'))
-    } finally {
-      setLocking('')
-    }
   }
 
   // Clicking a song title copies its id, which a client search box resolves.
@@ -448,109 +275,16 @@ export default function Library({ me }: { me: Me }) {
     message.success(t('已复制 {0}', id))
   }
 
-  const openEdit = (song: LibSong) => {
-    if (song.locked) {
-      setError(t('曲目已锁定，请先解锁再编辑'))
-      return
-    }
-    setEditSong(song)
-    setEditForm({
-      title: song.title,
-      artist: song.artist,
-      album: song.album,
-      year: song.year,
-      note: song.note,
-    })
-    setError('')
-  }
-
-  const saveEdit = async () => {
-    if (!editSong) return
-    const title = editForm.title.trim()
-    const artist = editForm.artist.trim()
-    if (!title || !artist) {
-      setError(t('标题和歌手不能为空'))
-      return
-    }
-    setSavingEdit(true)
-    setError('')
-    try {
-      await api(`/api/admin/library/track?id=${encodeURIComponent(editSong.id)}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          title,
-          artist,
-          album: editForm.album.trim(),
-          year: Number(editForm.year) || 0,
-          note: editForm.note.trim(),
-        }),
-      })
-      message.success(t('已保存'))
-      await Promise.all([loadStatus(), loadBrowseRef.current()])
-      setCoverVersion((v) => v + 1)
-      setEditSong(null)
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : t('保存失败'))
-    } finally {
-      setSavingEdit(false)
-    }
-  }
-
   const playSong = (song: LibSong) => {
     if (current?.id === song.id) void play(localSong(song))
     else void playCollection(queueParams(), song.id)
   }
 
-  const startNoteEdit = (song: LibSong) => {
-    if (song.locked) {
-      setError(t('曲目已锁定，请先解锁再编辑备注'))
-      return
-    }
-    editingNoteRef.current = song.id
-    cancelNoteRef.current = false
-    setEditingNote(song.id)
-    setNoteDraft(song.note || '')
-    setError('')
-  }
-
-  const saveNote = async (song: LibSong) => {
-    if (editingNoteRef.current !== song.id) return
-    editingNoteRef.current = ''
-    const value = noteDraft.trim()
-    if (value === (song.note || '').trim()) {
-      setEditingNote('')
-      return
-    }
-    setSavingNote(song.id)
-    setError('')
-    try {
-      await api(`/api/admin/library/track?id=${encodeURIComponent(song.id)}`, {
-        method: 'PUT',
-        body: JSON.stringify({ note: value }),
-      })
-      await loadBrowseRef.current()
-      setEditingNote('')
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : t('保存备注失败'))
-    } finally {
-      setSavingNote('')
-    }
-  }
-
-  useEffect(() => {
-    if (!editID || pending || !me.isAdmin) return
-    const song = browse.songs.find((s) => s.id === editID)
-    if (song) {
-      setQueryParams({ edit: null }, { replace: true })
-      openEdit(song)
-    }
-  }, [browse, editID, pending, me.isAdmin])
   const albums = browse.albums
   const artists = browse.artists
   const songs = browse.songs
   const currentArtist = artistID && browse.artist?.id === artistID ? browse.artist : null
   const currentAlbum = albumID && browse.album?.id === albumID ? browse.album : null
-  const low = Boolean(status && status.minFreeBytes > 0 && status.freeBytes < status.minFreeBytes)
 
   const go = (tab: Tab, artist = '', album = '') => {
     setQueryParams({
@@ -563,7 +297,6 @@ export default function Library({ me }: { me: Me }) {
       detailSource: null,
       detailFormat: null,
       detailQuality: null,
-      edit: null,
     })
     document.querySelector('.library-nav')?.scrollIntoView({ block: 'start' })
   }
@@ -618,7 +351,6 @@ export default function Library({ me }: { me: Me }) {
             />
           </Space>
         </Flex>
-        {low && <Alert type="warning" message={t('磁盘可用空间低于下限，新歌只播不存')} showIcon />}
         {(error || browseError) && <Alert type="error" showIcon message={error || browseError} />}
         {currentArtist && (
           <Flex className="library-detail" align="center" gap={20} wrap>
@@ -646,33 +378,6 @@ export default function Library({ me }: { me: Me }) {
                   {currentArtist.bio}
                 </Typography.Paragraph>
               )}
-              {me.isAdmin && (
-                <Space wrap>
-                  <ArtistProfile
-                    key={currentArtist.id}
-                    artist={currentArtist}
-                    refresh={() => void loadBrowseRef.current()}
-                  />
-                  <BulkEdit kind="artist" id={currentArtist.id} refresh={() => void refresh()} />
-                  <Upload
-                    accept="image/jpeg,image/png,image/webp"
-                    showUploadList={false}
-                    disabled={!!coverBusy}
-                    beforeUpload={(file) => {
-                      void uploadCover(file)
-                      return false
-                    }}
-                  >
-                    <Button
-                      icon={<UploadOutlined />}
-                      loading={coverBusy === 'upload'}
-                      disabled={!!coverBusy}
-                    >
-                      {t('更换头像')}
-                    </Button>
-                  </Upload>
-                </Space>
-              )}
             </Flex>
           </Flex>
         )}
@@ -693,32 +398,6 @@ export default function Library({ me }: { me: Me }) {
                 {currentAlbum.year ? ` · ${currentAlbum.year}` : ''} · {t('{0} 首', currentAlbum.songCount)} ·{' '}
                 {formatDuration(currentAlbum.duration)}
               </Typography.Text>
-              {me.isAdmin ? (
-                <Space wrap style={{ marginTop: 8 }}>
-                  <BulkEdit kind="album" id={currentAlbum.id} refresh={() => void refresh()} />
-                  <Upload
-                    accept="image/jpeg,image/png,image/webp"
-                    showUploadList={false}
-                    disabled={coverBusy !== ''}
-                    beforeUpload={(file) => {
-                      void uploadCover(file)
-                      return false
-                    }}
-                  >
-                    <Button size="small" icon={<UploadOutlined />} loading={coverBusy === 'upload'}>
-                      {t('上传封面')}
-                    </Button>
-                  </Upload>
-                  <Button
-                    size="small"
-                    disabled={coverBusy !== ''}
-                    onClick={() => void removeCover()}
-                    loading={coverBusy === 'remove'}
-                  >
-                    {t('移除封面')}
-                  </Button>
-                </Space>
-              ) : null}
             </div>
           </Flex>
         ) : null}
@@ -873,15 +552,6 @@ export default function Library({ me }: { me: Me }) {
               {picked.length ? (
                 <>
                   <BatchPlay songs={picked} label={t('播放所选 · {0}', picked.length)} />
-                  {me.isAdmin && (
-                    <BulkEdit
-                      picked={picked}
-                      refresh={() => {
-                        setPicked([])
-                        void refresh()
-                      }}
-                    />
-                  )}
                   <Button type="text" onClick={() => setPicked([])}>
                     {t('取消选择')}
                   </Button>
@@ -1217,106 +887,6 @@ export default function Library({ me }: { me: Me }) {
                             '—'
                           ),
                       },
-                      ...(me.isAdmin
-                        ? [
-                            {
-                              title: t('备注'),
-                              hidden: !showDetails,
-                              key: 'note',
-                              width: 200,
-                              render: (_: unknown, song: LibSong) =>
-                                editingNote === song.id ? (
-                                  <Input.TextArea
-                                    autoFocus
-                                    rows={2}
-                                    value={noteDraft}
-                                    placeholder={t('原始标题 / 原始艺人 / 来源')}
-                                    onChange={(event) => setNoteDraft(event.target.value)}
-                                    onKeyDown={(event) => {
-                                      if (event.key === 'Escape') {
-                                        cancelNoteRef.current = true
-                                        editingNoteRef.current = ''
-                                        setEditingNote('')
-                                      } else if (event.key === 'Enter' && !event.shiftKey) {
-                                        event.preventDefault()
-                                        void saveNote(song)
-                                      }
-                                    }}
-                                    onBlur={() => {
-                                      if (cancelNoteRef.current) {
-                                        cancelNoteRef.current = false
-                                        return
-                                      }
-                                      void saveNote(song)
-                                    }}
-                                  />
-                                ) : (
-                                  <Tooltip trigger={canHover ? 'hover' : []} title={song.note || undefined} placement="topLeft">
-                                    <Typography.Text
-                                      type={song.locked ? 'secondary' : undefined}
-                                      ellipsis
-                                      onClick={canHover ? undefined : () => startNoteEdit(song)}
-                                      onDoubleClick={canHover ? () => startNoteEdit(song) : undefined}
-                                      style={{
-                                        cursor: song.locked ? 'not-allowed' : 'text',
-                                        display: 'block',
-                                      }}
-                                    >
-                                      {savingNote === song.id
-                                        ? t('保存中…')
-                                        : song.note || (song.locked ? '—' : canHover ? t('双击添加备注') : t('点击添加备注'))}
-                                    </Typography.Text>
-                                  </Tooltip>
-                                ),
-                            },
-                            {
-                              title: t('操作'),
-                              key: 'actions',
-                              width: 230,
-                              align: 'right' as const,
-
-                              render: (_: unknown, song: LibSong) => (
-                                <Space size={6}>
-                                  <Button
-                                    size="small"
-                                    icon={<EditOutlined />}
-                                    onClick={() => openEdit(song)}
-                                    disabled={savingEdit}
-                                    title={song.locked ? t('先解锁再编辑') : t('编辑')}
-                                  >
-                                    {t('编辑')}
-                                  </Button>
-                                  <Button
-                                    size="small"
-                                    icon={song.locked ? <UnlockOutlined /> : <LockOutlined />}
-                                    onClick={() => void toggleLock(song)}
-                                    loading={locking === song.id}
-                                  >
-                                    {song.locked ? t('解锁') : t('锁定')}
-                                  </Button>
-                                  <Popconfirm
-                                    title={t('从曲库删除「{0}」?', song.title)}
-                                    description={t('音频文件和封面会从磁盘删除，歌单和收藏中的记录也会移除。')}
-                                    okText={t('删除')}
-                                    cancelText={t('取消')}
-                                    okButtonProps={{ danger: true }}
-                                    onConfirm={() => void deleteSong(song)}
-                                  >
-                                    <Button
-                                      size="small"
-                                      danger
-                                      icon={<DeleteOutlined />}
-                                      loading={deleting === song.id}
-                                      disabled={status?.scanning}
-                                    >
-                                      {t('删除')}
-                                    </Button>
-                                  </Popconfirm>
-                                </Space>
-                              ),
-                            },
-                          ]
-                        : []),
                     ]}
                   />
                 )
@@ -1325,61 +895,6 @@ export default function Library({ me }: { me: Me }) {
           )}
         </Spin>
       </Card>
-
-      <Modal
-        title={t('编辑歌曲')}
-        open={Boolean(editSong)}
-        onCancel={() => setEditSong(null)}
-        onOk={() => void saveEdit()}
-        confirmLoading={savingEdit}
-        okText={t('保存')}
-        cancelText={t('取消')}
-        destroyOnHidden
-      >
-        <Form layout="vertical">
-          <Form.Item label={t('标题')}>
-            <Input
-              autoFocus
-              value={editForm.title}
-              onChange={(event) => setEditForm({ ...editForm, title: event.target.value })}
-            />
-          </Form.Item>
-          <Form.Item label={t('歌手')}>
-            <Input
-              value={editForm.artist}
-              onChange={(event) => setEditForm({ ...editForm, artist: event.target.value })}
-            />
-          </Form.Item>
-          <Form.Item label={t('专辑')}>
-            <Input
-              value={editForm.album}
-              onChange={(event) => setEditForm({ ...editForm, album: event.target.value })}
-            />
-          </Form.Item>
-          <Form.Item label={t('年份')}>
-            <InputNumber
-              min={0}
-              max={9999}
-              value={editForm.year || null}
-              onChange={(value) => setEditForm({ ...editForm, year: Number(value) || 0 })}
-              style={{ width: '100%' }}
-            />
-          </Form.Item>
-          <Form.Item label={t('备注')}>
-            <Input.TextArea
-              rows={3}
-              value={editForm.note}
-              onChange={(event) => setEditForm({ ...editForm, note: event.target.value })}
-            />
-          </Form.Item>
-        </Form>
-        {error ? <Alert type="error" showIcon message={error} /> : null}
-        <Descriptions size="small" column={1} style={{ marginTop: 8 }}>
-          <Descriptions.Item label="ID">
-            <Typography.Text code>{editSong?.id}</Typography.Text>
-          </Descriptions.Item>
-        </Descriptions>
-      </Modal>
     </>
   )
 }

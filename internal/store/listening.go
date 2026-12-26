@@ -1,6 +1,10 @@
 package store
 
-import "context"
+import (
+	"context"
+
+	"github.com/macheteHot/mingyu-server/internal/textutil"
+)
 
 // StarKeys maps each playable representation of a favorite to the ID used
 // for edits. This includes pre-download references left in older queues.
@@ -97,6 +101,24 @@ func (s *Store) FrequentArtists(ctx context.Context, uid string) ([]Artist, erro
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+// SetArtistName updates an artist's display name and its search/sort keys.
+func (s *Store) SetArtistName(ctx context.Context, id, name string) error {
+	res, err := s.db.ExecContext(ctx,
+		`update artist set name = ?, alias = ?, sort_name = ? where id = ?`,
+		name, textutil.Simplify(name), name, id)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *Store) SaveArtistProfile(ctx context.Context, id, bio, aliases string) error {

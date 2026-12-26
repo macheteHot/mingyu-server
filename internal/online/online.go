@@ -150,6 +150,7 @@ type Service struct {
 
 	pluginMu       sync.RWMutex
 	pluginRuntimes map[string]*pluginRuntime
+	pluginOrder    []string
 
 	searchMu        sync.Mutex
 	searchCache     map[string]searchEntry
@@ -190,6 +191,12 @@ type Service struct {
 
 	previewMu sync.Mutex
 	previews  map[string]pendingCleanPreview
+
+	avatarMu           sync.Mutex
+	avatarPreviews     map[string]pendingArtistAvatarPreview
+	artistCoverMu      sync.Mutex
+	albumCoverMu       sync.Mutex
+	albumCoverPreviews map[string]pendingAlbumCoverPreview
 }
 
 func New(cfg config.External, dataDir, libraryDir string, st *store.Store, aiSvc *ai.Service, sc *scanner.Scanner, lyrics *lyric.Service, log *slog.Logger) *Service {

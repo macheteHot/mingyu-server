@@ -18,6 +18,7 @@ import {
 import { StarFilled } from '@ant-design/icons'
 import { ApiError, api } from './api'
 import { useT } from './i18n'
+import { capabilityLabel } from './pluginCapabilities'
 
 type Source = {
   name: string
@@ -243,7 +244,11 @@ function SourceCard({ source, onToggle, onSetDefault, onSetProxy }: CardProps) {
     >
       {source.plugin ? (
         <Space wrap style={{ marginBottom: 10 }}>
-          {source.capabilities?.map((c) => <Tag key={c}>{c}</Tag>)}
+          {source.capabilities?.map((c) => (
+            <Tag key={c} title={c}>
+              {capabilityLabel(c)}
+            </Tag>
+          ))}
           {source.settingsUrl ? (
             <Button size="small" href={source.settingsUrl} target="_blank" rel="noreferrer">
               {t('打开插件设置')}

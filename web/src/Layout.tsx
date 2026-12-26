@@ -11,6 +11,7 @@ import {
   CustomerServiceOutlined,
   LogoutOutlined,
   MenuOutlined,
+  PictureOutlined,
   QuestionCircleOutlined,
   RobotOutlined,
   SearchOutlined,
@@ -69,6 +70,9 @@ export type Section =
   | 'search'
   | 'library'
   | 'libraryAdmin'
+  | 'artistsAdmin'
+  | 'albumsAdmin'
+  | 'songsAdmin'
   | 'playlists'
   | 'fm'
   | 'profile'
@@ -95,6 +99,9 @@ type NavGroup = { title: string; items: NavItem[] }
 export const adminSections: Section[] = [
   'dashboard',
   'libraryAdmin',
+  'artistsAdmin',
+  'albumsAdmin',
+  'songsAdmin',
   'lyrics',
   'clean',
   'sources',
@@ -138,6 +145,9 @@ export default function Layout({ me, section, onSelect, children }: Props) {
       items: [
         { id: 'dashboard', label: t('管理概览'), icon: <DashboardOutlined /> },
         { id: 'libraryAdmin', label: t('曲库管理'), icon: <FolderOpenOutlined /> },
+        { id: 'artistsAdmin', label: t('歌手'), icon: <UserOutlined /> },
+        { id: 'albumsAdmin', label: t('专辑'), icon: <PictureOutlined /> },
+        { id: 'songsAdmin', label: t('歌曲'), icon: <UnorderedListOutlined /> },
         { id: 'lyrics', label: t('歌词'), icon: <FileTextOutlined /> },
         { id: 'clean', label: t('刮削'), icon: <ThunderboltOutlined /> },
         { id: 'sources', label: t('音源'), icon: <SoundOutlined /> },
@@ -161,6 +171,9 @@ export default function Layout({ me, section, onSelect, children }: Props) {
     search: { title: t('搜索'), desc: t('搜索曲库和音源，也可以粘贴链接或 ID') },
     library: { title: t('曲库'), desc: t('浏览和搜索歌曲、歌手与专辑') },
     libraryAdmin: { title: t('曲库管理'), desc: t('扫描、整理、封面与歌手头像维护') },
+    artistsAdmin: { title: t('歌手'), desc: t('编辑歌手资料、头像与合并歌手') },
+    albumsAdmin: { title: t('专辑'), desc: t('编辑专辑封面与合并专辑') },
+    songsAdmin: { title: t('歌曲'), desc: t('编辑歌曲信息、锁定、删除与批量编辑') },
     playlists: { title: t('我的歌单'), desc: t('创建、编辑和整理个人歌单') },
     fm: {
       title: t('私人 FM'),

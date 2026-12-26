@@ -188,6 +188,7 @@ func (s *Server) handleLibraryBrowse(w http.ResponseWriter, r *http.Request) {
 			out.Artists = append(out.Artists, browseArtist{
 				ID: a.ID, Name: a.Name, Cover: s.coverRef(a.CoverArtID),
 				AlbumCount: a.AlbumCount, SongCount: a.SongCount,
+				Bio: a.Bio, Aliases: a.Aliases,
 			})
 		}
 	case "albums":

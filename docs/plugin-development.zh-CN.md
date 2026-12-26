@@ -62,6 +62,7 @@
 | `lyrics.search` | `GET /v1/lyrics/search?title=&artist=&album=&duration=&limit=` | 歌词插件必需 | 返回 `{"results":[LyricsResult]}` |
 | `lyrics.generate` | `POST /v1/lyrics/generate` | 可选 | multipart：`audio`、`title`、`artist`、`reference?`，返回 `{content, format, synced}` |
 | `metadata.search` | `GET /v1/metadata/search?title=&artist=&album=&duration=&limit=` | 元数据插件必需 | 返回 `{"results":[MetadataResult]}` |
+| `artist.avatar` | `GET /v1/artist/avatar?name=&aliases=` | 可选 | 返回歌手头像图片字节 |
 
 一个服务可以同时声明多个能力（例如音源同时提供自带歌词）。核心根据能力和插件列表展示可选来源。
 
@@ -118,6 +119,18 @@ GET /v1/source/stream?id=track-123
 
 返回图片字节（`image/jpeg`、`image/png` 或 `image/webp`）。
 
+### artist.avatar
+
+```http
+GET /v1/artist/avatar?name=歌手名&aliases=别名1,别名2
+```
+
+- `name` 必填；`aliases` 可选，逗号分隔的别名
+- 成功时返回图片字节（`image/jpeg`、`image/png` 或 `image/webp`），建议正方形、边长 64~2048 像素
+- 由插件自己请求上游图片，不要返回图片 URL
+- 找不到高置信度匹配时返回 `404` + `not_found`
+- 核心负责并发查询所有声明该能力的插件、候选预览、JPEG 转换与写入
+
 ### 鉴权
 
 ```http
@@ -148,7 +161,7 @@ Authorization: Bearer <token>
 
 ### 超时与取消
 
-核心会传请求上下文并设能力超时（search/meta/lyrics 约 15s，metadata 约 10s，lyrics.generate 最长 10 分钟，stream 可运行到下载超时）。插件要响应请求取消，客户端断开或下载取消后停止源请求。
+核心会传请求上下文并设能力超时（search/meta/lyrics 约 15s，metadata 约 10s，artist.avatar 约 10s，lyrics.generate 最长 10 分钟，stream 可运行到下载超时）。插件要响应请求取消，客户端断开或下载取消后停止源请求。
 
 ### 健康检查
 
