@@ -3,9 +3,11 @@ package online
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -235,6 +237,39 @@ func (s *Service) metadataCandidates(ctx context.Context, t store.Track, artist,
 		}
 	}
 	return out
+}
+
+// FetchMetadataCover downloads a metadata result cover through the source's
+// proxy settings and returns normalized JPEG bytes for admin previews.
+func (s *Service) FetchMetadataCover(ctx context.Context, sourceID, rawURL string) ([]byte, error) {
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" {
+		return nil, errors.New("missing cover url")
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, errors.New("invalid cover url")
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", userAgent)
+	resp, err := s.httpClientForSource(reqCtx, strings.TrimSpace(sourceID), 15*time.Second).Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("cover HTTP %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 12<<20))
+	if err != nil || len(data) == 0 {
+		return nil, errors.New("cover is empty")
+	}
+	return libraryfs.CoverJPEG(data, 2048)
 }
 
 // saveMetadataCover downloads a metadata plugin's cover URL and stores it as

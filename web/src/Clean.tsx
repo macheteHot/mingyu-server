@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Alert,
   App,
@@ -11,7 +11,6 @@ import {
   InputNumber,
   Modal,
   Popconfirm,
-  Radio,
   Space,
   Switch,
   Table,
@@ -20,12 +19,15 @@ import {
   Typography,
 } from 'antd'
 import {
+  CheckCircleFilled,
   DeleteOutlined,
   EditOutlined,
   HolderOutlined,
   PauseCircleOutlined,
+  PictureOutlined,
   PlayCircleOutlined,
   ReloadOutlined,
+  RobotOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons'
 import { ApiError, api } from './api'
@@ -115,6 +117,65 @@ const emptyForce: ForceForm = { title: '', artist: '', album: '', year: 0 }
 
 function enabledFirst<T extends { enabled: boolean }>(list: T[]): T[] {
   return [...list.filter((item) => item.enabled), ...list.filter((item) => !item.enabled)]
+}
+
+function previewCoverSrc(candidate: ForceMetadataCandidate) {
+  if (!candidate.coverUrl) return ''
+  const params = new URLSearchParams({ source: candidate.source, url: candidate.coverUrl })
+  return `/api/admin/ai/clean/cover?${params.toString()}`
+}
+
+function PreviewCover({ src, fallback }: { src?: string; fallback: ReactNode }) {
+  const [failed, setFailed] = useState(false)
+  useEffect(() => setFailed(false), [src])
+  return (
+    <span className="clean-preview-cover">
+      {src && !failed ? (
+        <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} />
+      ) : (
+        <span className="clean-preview-cover-fallback">{fallback}</span>
+      )}
+    </span>
+  )
+}
+
+function PreviewCard({
+  selected,
+  onSelect,
+  cover,
+  sourceTag,
+  title,
+  artist,
+  meta,
+  model,
+}: {
+  selected: boolean
+  onSelect: () => void
+  cover: ReactNode
+  sourceTag: ReactNode
+  title: string
+  artist: string
+  meta: string
+  model?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      className={`clean-preview-card${selected ? ' selected' : ''}${model ? ' model' : ''}`}
+      onClick={onSelect}
+    >
+      {cover}
+      <span className="clean-preview-body">
+        <span className="clean-preview-tags">{sourceTag}</span>
+        <strong className="clean-preview-title">{title || '—'}</strong>
+        <span className="clean-preview-artist">{artist || '—'}</span>
+        <span className="clean-preview-meta">{meta || '—'}</span>
+      </span>
+      {selected ? <CheckCircleFilled className="clean-preview-check" /> : null}
+    </button>
+  )
 }
 
 export default function Clean() {
@@ -876,7 +937,7 @@ export default function Clean() {
         okText={forceStage === 'form' ? t('预览刮削结果') : t('确认刮削')}
         okButtonProps={{ disabled: forceStage === 'preview' && forceChoice === null }}
         cancelText={t('取消')}
-        width={640}
+        width={760}
         destroyOnHidden
       >
         {forceTarget ? (
@@ -931,121 +992,86 @@ export default function Clean() {
           </>
         ) : forcePreview ? (
           <>
-            <Typography.Title level={5} style={{ marginTop: 0 }}>
-              {t('模型清洗结果')}
-            </Typography.Title>
-            <Descriptions
-              size="small"
-              column={1}
-              bordered
-              items={[
-                {
-                  key: 'title',
-                  label: t('歌名'),
-                  children: forcePreview.model.title || '—',
-                },
-                {
-                  key: 'artist',
-                  label: t('艺人'),
-                  children: forcePreview.model.artist || '—',
-                },
-                {
-                  key: 'album',
-                  label: t('专辑'),
-                  children: forcePreview.model.album || '—',
-                },
-                {
-                  key: 'year',
-                  label: t('年份'),
-                  children: forcePreview.model.year || '—',
-                },
-              ]}
-            />
-            <Typography.Title level={5} style={{ marginTop: 16 }}>
-              {t('元数据匹配结果')}
-            </Typography.Title>
+            <Flex align="center" justify="space-between" gap={12} wrap style={{ marginBottom: 12 }}>
+              <div>
+                <Typography.Title level={5} style={{ margin: 0 }}>
+                  {t('选择一个刮削结果')}
+                </Typography.Title>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {t('确认后才会写入文件标签和封面')}
+                </Typography.Text>
+              </div>
+              <Button size="small" onClick={backToForceForm}>
+                {t('返回修改')}
+              </Button>
+            </Flex>
+            {forcePreview.candidates.length > 1 && forceChoice === null ? (
+              <Alert
+                type="warning"
+                showIcon
+                message={t('返回了多个匹配结果，请手动选择要使用的刮削结果。')}
+                style={{ marginBottom: 12 }}
+              />
+            ) : null}
             {forcePreview.candidates.length === 0 ? (
               <Alert
                 type="info"
                 showIcon
                 message={t('没有匹配的元数据结果，将直接使用模型清洗结果。')}
+                style={{ marginBottom: 12 }}
               />
-            ) : (
-              <>
-                <Radio.Group
-                  value={forceChoice}
-                  onChange={(event) => setForceChoice(event.target.value as number)}
-                  style={{ width: '100%' }}
-                >
-                  <Flex vertical gap={8}>
-                    {forcePreview.candidates.map((candidate, index) => (
-                      <Radio
-                        key={`${candidate.source}:${index}`}
-                        value={index}
-                        style={{
-                          margin: 0,
-                          width: '100%',
-                          padding: '8px 10px',
-                          border:
-                            forceChoice === index
-                              ? '1px solid #1677ff'
-                              : '1px solid var(--border)',
-                          borderRadius: 8,
-                          alignItems: 'flex-start',
-                        }}
-                      >
-                        <Flex vertical gap={2} style={{ minWidth: 0 }}>
-                          <Space wrap size={6}>
-                            <Tag color="blue">
-                              {candidate.sourceLabel || candidate.source}
-                            </Tag>
-                            <Typography.Text strong>{candidate.title || '—'}</Typography.Text>
-                            {candidate.coverUrl ? <Tag>{t('含封面')}</Tag> : null}
-                          </Space>
-                          <Typography.Text type="secondary">
-                            {[
-                              candidate.artist,
-                              candidate.album,
-                              candidate.year ? String(candidate.year) : '',
-                            ]
-                              .filter(Boolean)
-                              .join(' · ') || '—'}
-                          </Typography.Text>
-                        </Flex>
-                      </Radio>
-                    ))}
-                    <Radio
-                      value={-1}
-                      style={{
-                        margin: 0,
-                        width: '100%',
-                        padding: '8px 10px',
-                        border:
-                          forceChoice === -1
-                            ? '1px solid #1677ff'
-                            : '1px solid var(--border)',
-                        borderRadius: 8,
-                      }}
-                    >
-                      <Space wrap>
-                        <Tag>{t('模型')}</Tag>
-                        <Typography.Text>
-                          {t('仅使用模型清洗结果（不使用元数据）')}
-                        </Typography.Text>
-                      </Space>
-                    </Radio>
-                  </Flex>
-                </Radio.Group>
-                {forcePreview.candidates.length > 1 && forceChoice === null ? (
-                  <Typography.Paragraph type="warning" style={{ margin: '8px 0 0' }}>
-                    {t('返回了多个匹配结果，请手动选择要使用的刮削结果。')}
-                  </Typography.Paragraph>
-                ) : null}
-              </>
-            )}
-            <Button size="small" type="link" style={{ paddingLeft: 0 }} onClick={backToForceForm}>
-              {t('返回修改')}
-            </Button>
+            ) : null}
+            <div
+              className="clean-preview-grid"
+              role="radiogroup"
+              aria-label={t('选择一个刮削结果')}
+            >
+              {forcePreview.candidates.map((candidate, index) => (
+                <PreviewCard
+                  key={`${candidate.source}:${index}`}
+                  selected={forceChoice === index}
+                  onSelect={() => setForceChoice(index)}
+                  cover={
+                    <PreviewCover
+                      src={previewCoverSrc(candidate)}
+                      fallback={<PictureOutlined />}
+                    />
+                  }
+                  sourceTag={
+                    <Tag color="blue" style={{ margin: 0 }}>
+                      {candidate.sourceLabel || candidate.source}
+                    </Tag>
+                  }
+                  title={candidate.title}
+                  artist={candidate.artist}
+                  meta={[
+                    candidate.album,
+                    candidate.year ? String(candidate.year) : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                />
+              ))}
+              <PreviewCard
+                model
+                selected={forceChoice === -1}
+                onSelect={() => setForceChoice(-1)}
+                cover={<PreviewCover fallback={<RobotOutlined />} />}
+                sourceTag={
+                  <Tag color="purple" style={{ margin: 0 }}>
+                    {t('模型')}
+                  </Tag>
+                }
+                title={forcePreview.model.title}
+                artist={forcePreview.model.artist}
+                meta={[
+                  forcePreview.model.album,
+                  forcePreview.model.year ? String(forcePreview.model.year) : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              />
+            </div>
           </>
         ) : null}
         {forceError ? (

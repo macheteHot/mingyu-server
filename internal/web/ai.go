@@ -3,10 +3,12 @@ package web
 import (
 	"context"
 	"encoding/json"
-	"github.com/macheteHot/mingyu-server/internal/online"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/macheteHot/mingyu-server/internal/online"
 )
 
 type aiSettingsBody struct {
@@ -248,6 +250,34 @@ func (s *Server) handleCleanTrackPreview(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "preview": preview})
+}
+
+// handleCleanCover proxies a metadata preview cover through the source's proxy
+// settings so the admin page can display it without cross-origin issues.
+func (s *Server) handleCleanCover(w http.ResponseWriter, r *http.Request) {
+	if s.requireAdmin(w, r) == nil {
+		return
+	}
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "GET required"})
+		return
+	}
+	if s.online == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "online service unavailable"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	data, err := s.online.FetchMetadataCover(ctx, r.URL.Query().Get("source"), r.URL.Query().Get("url"))
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	w.Header().Set("Content-Length", fmt.Sprintf("%d", len(data)))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
 }
 
 // handleCleanTrack confirms a preview produced by handleCleanTrackPreview and

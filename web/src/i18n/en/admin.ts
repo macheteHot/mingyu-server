@@ -103,6 +103,8 @@ export const en: Record<string, string> = {
     'No metadata matches; the model result will be used directly.',
   '含封面': 'Has cover',
   '仅使用模型清洗结果（不使用元数据）': 'Use the model cleanup result only (no metadata)',
+  '选择一个刮削结果': 'Choose a cleanup result',
+  '确认后才会写入文件标签和封面': 'File tags and cover are written only after confirmation',
   '返回了多个匹配结果，请手动选择要使用的刮削结果。':
     'Multiple matches were returned; select the cleanup result to use.',
   '点击「预览刮削结果」后会先展示清洗结果和元数据匹配项，确认后才写入文件标签。':
