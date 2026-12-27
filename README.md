@@ -2,7 +2,7 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
-Mingyu Server is a self-hosted music server built around a local library, with first-party plugins for connecting its own audio sources, lyrics and metadata. It powers Mingyu clients and a built-in Web app with playback, search, playlists, lyrics, downloads and multi-user accounts.
+Mingyu Server is a plugin-first, self-hosted music server: the local library is the core asset, and plugins are first-class citizens. Audio sources, lyrics, metadata and artist portraits are provided by independent plugin services through one unified protocol. The core owns the library, playback, caching, transcoding, accounts and APIs that power Mingyu clients and the built-in Web app.
 
 **Mingyu client / feedback:** <https://github.com/macheteHot/mingyu-client>
 
@@ -10,13 +10,23 @@ Mingyu Server is a self-hosted music server built around a local library, with f
 
 - **Local library**: incremental scans, automatic organization, cover and lyric sidecars, metadata editing, locking
 - **Playback**: direct local streaming, shared ffmpeg transcode cache, and a core-managed temporary playback cache for source tracks (probe, faststart remux/transcode when needed), HTTP Range/ETag, signed media URLs, queue and history
-- **First-party source plugins**: audio sources, lyrics and metadata are separate services configured in the admin UI
+- **Plugins are first-class citizens**: audio sources, lyrics, metadata and artist portraits are independently deployed plugin services using one protocol, configured and managed in the admin UI
 - **Downloads**: source tracks added to favorites or playlists (or downloaded explicitly by an admin) are persisted into the library and indexed like local files; ordinary playback only uses the temporary core playback cache and is not added to the library
 - **Lyrics**: plugin providers plus an optional user-provided local database, matching, bilingual translation, word-level timing and high-precision generation
 - **AI helper**: OpenAI-compatible metadata cleanup, search ranking, private FM recommendations and lyric translation (configured in the admin UI)
 - **Accounts and APIs**: Passkey, TOTP, recovery codes, invite registration, client tokens and the `/api/v1` JSON API
 - **Web app**: React 19 + TypeScript + Vite + Ant Design, Chinese and English UI
 - **Storage**: SQLite (`AppDataPath/mingyu.db`) in WAL mode; no CGO
+
+## Plugins are first-class citizens
+
+Mingyu Server is plugin-first by architecture: plugins are not bolt-on extensions or patches, but a core part of the system.
+
+- **The core owns the fundamentals**: library indexing, playback and caching, transcoding, accounts, search orchestration, downloads and APIs stay in the Go core
+- **Plugins own external capabilities**: audio sources and streaming, lyrics, metadata lookup and artist portraits are delivered by independently deployed services over one HTTP plugin protocol
+- **Equal treatment across every flow**: plugin tracks use stable `so-p-…` IDs and move through search, playback, favorites, playlists, downloads, radio/FM, processing status and library indexing alongside local tracks
+- **Managed by the core**: plugins declare capabilities in `/v1/manifest`; the core provides health checks, URL matching rules, reverse-proxied settings pages and per-plugin configuration, and a failing plugin never prevents the core from starting
+- **Extensible without core changes**: capabilities such as `source.search`, `source.stream`, `source.resolve`, `lyrics.search`, `metadata.search` and `artist.avatar` are declared through the plugin protocol, so new plugins require no server or client changes
 
 ## ID conventions (client contract)
 
@@ -54,7 +64,7 @@ Client requirements:
 
 - **Backend**: one static Go binary. The supplied Compose file runs that binary in an Alpine container and installs ffmpeg at startup. It serves the JSON API only.
 - **Frontend**: static files built from `web/` and hosted by Caddy/nginx together with the API reverse proxy.
-- **Plugins**: independent services implementing the [plugin protocol](docs/plugin-protocol.md), used for the first-party audio source, lyrics and metadata integrations.
+- **Plugins**: independent services implementing the [plugin protocol](docs/plugin-protocol.md), providing audio sources, lyrics, metadata and artist portraits as first-class parts of the server.
 
 ## Quick start
 
@@ -107,9 +117,9 @@ npm run dev   # Web: http://127.0.0.1:5173/
 
 Configure your reverse proxy to serve `web/dist/` and proxy `/api/*`, `/healthz`, `/logout` and `/.well-known/*` to `127.0.0.1:4533`. See the [human deployment guide](docs/deployment-human.md) for a complete Caddy example.
 
-### 3. Install source plugins
+### 3. Install plugins
 
-Audio sources, lyrics and metadata are integrated through the first-party plugin services. Deploy the plugin services and add them in **Admin → System → Plugins** with:
+Audio sources, lyrics, metadata and artist portraits are integrated through independent plugin services. Deploy the plugin services and add them in **Admin → System → Plugins** with:
 
 - base URL (`http://host:port`, or with a path prefix such as `https://example.com/mingyu`; do not include `/v1`)
 - optional bearer token
