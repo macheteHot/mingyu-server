@@ -74,7 +74,6 @@ type LyricProvider = {
 }
 
 type LyricSettings = {
-  auto: boolean
   translate: boolean
   providers: LyricProvider[]
 }
@@ -216,7 +215,6 @@ function preview(content: string): string {
 }
 
 const defaultSettings: LyricSettings = {
-  auto: false,
   translate: false,
   providers: [],
 }
@@ -1129,19 +1127,6 @@ export default function Lyrics() {
                 </Typography.Title>
                 {settings ? (
                   <Flex vertical gap={12}>
-                    <Flex justify="space-between" align="center" gap={12}>
-                      <div>
-                        <Typography.Text>{t('下载后自动补全')}</Typography.Text>
-                        <Typography.Paragraph type="secondary" style={{ margin: '2px 0 0', fontSize: 12 }}>
-                          {t('新歌入库后自动匹配歌词并补全时间轴')}
-                        </Typography.Paragraph>
-                      </div>
-                      <Switch
-                        checked={settings.auto}
-                        disabled={savingSettings}
-                        onChange={(checked) => void saveSettings({ ...settings, auto: checked })}
-                      />
-                    </Flex>
                     <Flex justify="space-between" align="center" gap={12}>
                       <div>
                         <Typography.Text>{t('外文自动翻译')}</Typography.Text>

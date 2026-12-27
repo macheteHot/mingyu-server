@@ -120,32 +120,37 @@ func TestEnqueueAndSettings(t *testing.T) {
 	svc, st, _, id := newTestService(t)
 
 	settings, err := svc.Settings(ctx)
-	if err != nil || !settings.Auto {
+	if err != nil || !settings.Translate {
 		t.Fatalf("defaults = %+v, %v", settings, err)
 	}
 
 	if err := svc.Enqueue(ctx, id); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
-	if track, _ := st.Track(ctx, id); track.LyricState != store.LyricPending {
-		t.Fatalf("state = %q, want pending", track.LyricState)
+	if track, err := st.TrackState(ctx, id); err != nil || track.LyricState != store.LyricPending || track.LyricRequestedAt == "" {
+		t.Fatalf("state = %+v, %v; want pending with requested_at", track, err)
+	}
+	select {
+	case <-svc.backfillWake:
+	default:
+		t.Fatal("Enqueue did not wake the lyric queue worker")
 	}
 
-	if err := svc.SaveSettings(ctx, Settings{Auto: false, Translate: false}); err != nil {
+	if err := svc.SaveSettings(ctx, Settings{Translate: false}); err != nil {
 		t.Fatalf("save settings: %v", err)
 	}
 	settings, _ = svc.Settings(ctx)
-	if settings.Auto {
+	if settings.Translate {
 		t.Fatalf("saved settings = %+v", settings)
 	}
 	if err := st.SetLyricState(ctx, id, store.LyricNone, ""); err != nil {
 		t.Fatalf("reset: %v", err)
 	}
 	if err := svc.Enqueue(ctx, id); err != nil {
-		t.Fatalf("enqueue with auto off: %v", err)
+		t.Fatalf("enqueue: %v", err)
 	}
-	if track, _ := st.Track(ctx, id); track.LyricState != store.LyricNone {
-		t.Fatalf("auto=false enqueued the track: %q", track.LyricState)
+	if track, _ := st.Track(ctx, id); track.LyricState != store.LyricPending {
+		t.Fatalf("enqueue after reset: %q", track.LyricState)
 	}
 }
 

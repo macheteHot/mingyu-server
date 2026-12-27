@@ -144,7 +144,7 @@ func (s *Server) handlePlaylists(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 500, map[string]string{"error": "新建歌单失败"})
 			return
 		}
-		s.online.SavePlaylistTracks(context.WithoutCancel(r.Context()), ids)
+		s.online.SavePlaylistTracks(context.WithoutCancel(r.Context()), user.ID, ids)
 		writeJSON(w, 201, s.viewPlaylist(r.Context(), *p))
 		return
 	}
@@ -230,7 +230,7 @@ func (s *Server) handlePlaylist(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "无法更新播放列表"})
 				return
 			}
-			s.online.SavePlaylistTracks(context.WithoutCancel(r.Context()), edit.Add)
+			s.online.SavePlaylistTracks(context.WithoutCancel(r.Context()), user.ID, edit.Add)
 			updated, err := s.store.Playlist(r.Context(), user.ID, id)
 			if err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "无法读取播放列表"})
@@ -314,22 +314,40 @@ func (s *Server) writePlaylistDetail(w http.ResponseWriter, r *http.Request, p s
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "无法读取播放列表"})
 		return
 	}
+	pluginTracks, err := s.store.ListPluginTracks(ctx, ids)
+	if err != nil {
+		s.log.Error("playlist plugin tracks", "id", p.ID, "err", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "无法读取播放列表"})
+		return
+	}
 
 	entries := make([]playlistEntryView, 0, len(ids))
 	trackIDs := make([]string, 0, len(ids))
+	appendPlugin := func(pt store.PluginTrack) {
+		trackIDs = append(trackIDs, pt.ID)
+		entries = append(entries, playlistEntryView{
+			ID: pt.ID, Title: pt.Title, Artist: pt.Artist, Album: "",
+			Source: pt.Source, Duration: float64(pt.Duration),
+			Cover: s.onlineCoverRef(pt.Prefix, pt.RemoteID),
+			Ready: s.pluginReady(pt),
+		})
+	}
 	for _, raw := range ids {
 		t, ok := tracks[raw]
-		if !ok && strings.HasPrefix(raw, store.FMPreviewPrefix) {
-			if song, e := s.store.FMPreview(ctx, raw); e == nil {
-				trackIDs = append(trackIDs, raw)
-				entries = append(entries, playlistEntryView{ID: raw, Title: song.Title, Artist: song.Artist, Album: store.FMName, Source: song.Source, Duration: float64(song.Duration), Ready: s.online.Enabled()})
-				continue
-			}
-		}
 		if !ok {
 			// Playlists keep the virtual prefix:id reference from before a download;
-			// resolve it to the local row by origin.
+			// resolve it to the local row by origin first.
 			t, ok = s.trackByRef(ctx, raw)
+		}
+		if !ok {
+			if pt, found := pluginTracks[raw]; found {
+				appendPlugin(pt)
+				continue
+			}
+			if pt, found := s.lookupPluginTrack(ctx, raw); found {
+				appendPlugin(pt)
+				continue
+			}
 		}
 		if !ok {
 			entries = append(entries, playlistEntryView{ID: raw, Title: raw, Missing: true})

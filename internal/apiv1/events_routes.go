@@ -104,12 +104,15 @@ func (s *Server) handlePlaybackNowPlaying(w http.ResponseWriter, r *http.Request
 			writeError(w, http.StatusUnprocessableEntity, CodeValidationFailed, "songId is required", nil)
 			return
 		}
-		track, found := s.resolveTrack(r.Context(), songID)
+		canonical, local, found := s.resolveSongID(r.Context(), songID)
 		if !found {
 			writeError(w, http.StatusNotFound, CodeNotFound, "Song not found", nil)
 			return
 		}
-		mediaID = track.ID
+		mediaID = canonical
+		if state == "playing" && local && s.online != nil {
+			s.online.PromotePlayingTrack(r.Context(), canonical)
+		}
 	}
 	positionMs := int64(math.Round(req.PositionSec * 1000))
 	if s.store != nil {
@@ -153,7 +156,7 @@ func (s *Server) handlePlaybackScrobble(w http.ResponseWriter, r *http.Request) 
 		}
 		playedAt = parsed.UTC()
 	}
-	track, found := s.resolveTrack(r.Context(), songID)
+	canonical, _, found := s.resolveSongID(r.Context(), songID)
 	if !found {
 		writeError(w, http.StatusNotFound, CodeNotFound, "Song not found", nil)
 		return
@@ -176,7 +179,7 @@ func (s *Server) handlePlaybackScrobble(w http.ResponseWriter, r *http.Request) 
 	if atomic {
 		record = eventDB.RecordScrobbleV1
 	}
-	duplicate, err := record(r.Context(), user.ID, eventID, track.ID, req.Completed, playedAt, listenedMs)
+	duplicate, err := record(r.Context(), user.ID, eventID, canonical, req.Completed, playedAt, listenedMs)
 	if err != nil {
 		if s.log != nil {
 			s.log.Warn("apiv1 scrobble event", "user", user.ID, "event", eventID, "err", err)
@@ -198,9 +201,9 @@ func (s *Server) handlePlaybackScrobble(w http.ResponseWriter, r *http.Request) 
 			writeError(w, http.StatusInternalServerError, CodeInternalError, "Could not record play", nil)
 			return
 		}
-		if err := s.store.RecordPlayV1(r.Context(), user.ID, track.ID, playedAt); err != nil {
+		if err := s.store.RecordPlayV1(r.Context(), user.ID, canonical, playedAt); err != nil {
 			if s.log != nil {
-				s.log.Warn("apiv1 scrobble play", "user", user.ID, "song", track.ID, "err", err)
+				s.log.Warn("apiv1 scrobble play", "user", user.ID, "song", canonical, "err", err)
 			}
 			writeError(w, http.StatusInternalServerError, CodeInternalError, "Could not record play", nil)
 			return

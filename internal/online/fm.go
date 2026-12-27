@@ -40,7 +40,7 @@ func (s *Service) RefreshFM(ctx context.Context, uid string) bool {
 		case <-ctx.Done():
 			return
 		}
-		ctx, cancel := context.WithTimeout(ctx, 6*time.Minute)
+		ctx, cancel := context.WithTimeout(ctx, 12*time.Minute)
 		defer cancel()
 		m, err := s.store.FMMix(ctx, uid)
 		if err == nil {
@@ -100,18 +100,40 @@ func (s *Service) buildFM(ctx context.Context, uid string, m store.FMMix) error 
 	if err != nil {
 		return err
 	}
-	recent := map[string]bool{}
+	recentlyRecommended := map[string]bool{}
+	heard := map[string]bool{}
+	seedScores := map[string]int{}
 	artists := map[string]int{}
 	for _, t := range seeds {
-		recent[fmKey(t.Artist, t.Title)] = true
+		key := fmKey(t.Artist, t.Title)
+		heard[key] = true
+		weight := max(t.PlayCount, 1) * 10
+		if t.ListenRatio > 0 {
+			ratio := min(t.ListenRatio, 1.0)
+			weight = int(float64(weight) * (0.5 + 0.5*ratio))
+		}
+		if t.CompletedPlays > 0 {
+			weight += t.CompletedPlays * 2
+		}
+		if t.Starred {
+			weight += 20
+		}
+		seedScores[key] = weight
 		if t.Artist != "" {
-			artists[textutil.ArtistKey(t.Artist)] += max(t.PlayCount, 1)
+			artists[textutil.ArtistKey(t.Artist)] += weight
 		}
 	}
+	// Recommendations only cool down for a short window; an unplayed
+	// recommendation is not treated as a dislike and becomes eligible again
+	// after 48 hours.
+	cutoff := time.Now().Add(-48 * time.Hour)
 	for _, b := range m.Batches {
+		if changed, err := time.Parse(time.RFC3339, strings.TrimSpace(b.Changed)); err == nil && changed.Before(cutoff) {
+			continue
+		}
 		for _, t := range b.Songs {
-			recent[fmKey(t.Artist, t.Title)] = true
-			recent[t.ID] = true
+			recentlyRecommended[fmKey(t.Artist, t.Title)] = true
+			recentlyRecommended[t.ID] = true
 		}
 	}
 	batch := store.FMBatch{Songs: []store.FMSong{}, Note: "本地推荐"}
@@ -156,8 +178,8 @@ func (s *Service) buildFM(ctx context.Context, uid string, m store.FMMix) error 
 				switch {
 				case seen[k] || used[k]:
 					match.Result = "本批重复"
-				case recent[k]:
-					match.Result = "已听、已收藏或近期推荐"
+				case recentlyRecommended[k]:
+					match.Result = "近期已推荐"
 				case len(batch.Songs) >= fmSize:
 					match.Result = "歌单已满（30 首）"
 				default:
@@ -183,8 +205,8 @@ func (s *Service) buildFM(ctx context.Context, uid string, m store.FMMix) error 
 						if match.Result == "" {
 							match.Result = "未匹配"
 						}
-					case recent[t.ID] || recent[fmKey(t.Artist, t.Title)]:
-						match.Result = "已听、已收藏或近期推荐"
+					case recentlyRecommended[t.ID] || recentlyRecommended[fmKey(t.Artist, t.Title)]:
+						match.Result = "近期已推荐"
 					case used[t.ID] || used[fmKey(t.Artist, t.Title)]:
 						match.Result = "本批重复"
 					default:
@@ -197,7 +219,7 @@ func (s *Service) buildFM(ctx context.Context, uid string, m store.FMMix) error 
 				batch.Log.Matches = append(batch.Log.Matches, match)
 			}
 			cancel()
-			s.reviewRecordings(ctx, reviews, &batch, used, recent, add)
+			s.reviewRecordings(ctx, reviews, &batch, used, recentlyRecommended, add)
 			if len(batch.Songs) > 0 {
 				batch.Note = "AI 推荐"
 			}
@@ -208,21 +230,27 @@ func (s *Service) buildFM(ctx context.Context, uid string, m store.FMMix) error 
 	if err != nil {
 		return err
 	}
-	// Prefer familiar artists, then unseen music. Reuse old songs only for
-	// small libraries that would otherwise run out of candidates.
-	weights := make(map[string]int)
-	for _, t := range local {
-		if _, ok := weights[t.ArtistName]; !ok {
-			weights[t.ArtistName] = artists[textutil.ArtistKey(t.ArtistName)]
+	// Prefer tracks from artists/works with stronger listening engagement, then
+	// unseen music before familiar tracks. Recently recommended songs cool down
+	// for 48 hours instead of being permanently excluded.
+	trackScore := func(t store.Track) int {
+		score := artists[textutil.ArtistKey(t.ArtistName)]
+		if seed, ok := seedScores[fmKey(t.ArtistName, t.Title)]; ok {
+			score += seed
 		}
+		return score
 	}
-	sort.SliceStable(local, func(i, j int) bool { return weights[local[i].ArtistName] > weights[local[j].ArtistName] })
-	for _, repeat := range []bool{false, true} {
+	sort.SliceStable(local, func(i, j int) bool { return trackScore(local[i]) > trackScore(local[j]) })
+	for pass := 0; pass < 2; pass++ {
 		for _, t := range local {
 			if len(batch.Songs) >= fmSize {
 				break
 			}
-			if !repeat && (recent[t.ID] || recent[fmKey(t.ArtistName, t.Title)]) {
+			key := fmKey(t.ArtistName, t.Title)
+			if recentlyRecommended[t.ID] || recentlyRecommended[key] {
+				continue
+			}
+			if pass == 0 && heard[key] {
 				continue
 			}
 			if t.FilePath != "" {
@@ -323,13 +351,14 @@ func (s *Service) reserveRecording(ctx context.Context, rec ai.Recommendation, k
 	if !ok || src == nil || !src.Validate(id) || src.Def().LinkOnly {
 		return store.FMSong{}
 	}
-	t := store.FMSong{Source: src.Def().Name, RemoteID: id, Prefix: prefix, Title: rec.Title, Artist: rec.Artist, Duration: duration}
-	canonical, err := s.store.ReserveFM(ctx, t)
+	pt, err := s.store.EnsurePluginTrack(ctx, src.Def().Name, prefix, id, rec.Title, rec.Artist, duration)
 	if err != nil {
 		return store.FMSong{}
 	}
-	t.ID = canonical
-	return t
+	return store.FMSong{
+		ID: pt.ID, Source: pt.Source, Prefix: pt.Prefix, RemoteID: pt.RemoteID,
+		Title: pt.Title, Artist: pt.Artist, Duration: pt.Duration,
+	}
 }
 
 func (s *Service) reviewRecordings(ctx context.Context, groups []ai.ReviewGroup, batch *store.FMBatch, used, recent map[string]bool, add func(store.FMSong)) {
@@ -342,7 +371,7 @@ func (s *Service) reviewRecordings(ctx context.Context, groups []ai.ReviewGroup,
 		}
 		return
 	}
-	reviewCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	reviewCtx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
 	decisions := s.ai.ReviewFM(reviewCtx, groups, batch.Log)
 	for _, g := range groups {
@@ -373,8 +402,8 @@ func (s *Service) reviewRecordings(ctx context.Context, groups []ai.ReviewGroup,
 			switch {
 			case t.ID == "":
 				m.Result = "音源不可用"
-			case recent[t.ID]:
-				m.Result = "近期推荐"
+			case recent[t.ID] || recent[fmKey(t.Artist, t.Title)]:
+				m.Result = "近期已推荐"
 			case used[t.ID] || used[fmKey(t.Artist, t.Title)]:
 				m.Result = "本批重复"
 			default:

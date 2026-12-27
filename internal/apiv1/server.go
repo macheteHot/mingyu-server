@@ -102,6 +102,13 @@ func (s *Server) Handler() http.Handler {
 	}
 	mux.HandleFunc("/", s.handleNotFound)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			p := r.URL.Path
+			if strings.HasPrefix(p, "/api/v1/songs") || strings.HasPrefix(p, "/api/v1/albums") ||
+				strings.HasPrefix(p, "/api/v1/artists") || strings.HasPrefix(p, "/api/v1/genres") {
+				w.Header().Set("Cache-Control", "private, no-cache")
+			}
+		}
 		mux.ServeHTTP(withErrorLanguage(w, r), r)
 	})
 }
@@ -168,12 +175,11 @@ func (s *Server) handleServerInfo(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) validVirtualSongID(ctx context.Context, id string) bool {
+	if _, ok := s.lookupPluginTrack(ctx, id); ok {
+		return true
+	}
 	if s.online == nil || !s.online.Enabled() {
 		return false
-	}
-	if strings.HasPrefix(id, store.FMPreviewPrefix) {
-		_, err := s.store.FMPreview(ctx, id)
-		return err == nil
 	}
 	prefix, _, ok := s.online.ParseRef(id)
 	return ok && prefix != online.HintPrefix

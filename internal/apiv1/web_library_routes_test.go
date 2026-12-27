@@ -99,12 +99,12 @@ func TestWebLibraryBrowseArtistsDetailAliasAndPagination(t *testing.T) {
 		t.Fatalf("artists = %+v", got)
 	}
 	first := got.Artists[0]
-	if first.ID != "ar-1" || first.Name != "Artist One" || first.Cover != env.coverRef("al-1") ||
+	if first.ID != "ar-1" || first.Name != "Artist One" || first.Cover != "" ||
 		first.AlbumCount != 1 || first.SongCount != 2 {
 		t.Fatalf("first artist = %+v", first)
 	}
 	second := got.Artists[1]
-	if second.ID != "ar-2" || second.Name != "Artist Two" || second.Cover != env.coverRef("al-2") ||
+	if second.ID != "ar-2" || second.Name != "Artist Two" || second.Cover != "" ||
 		second.AlbumCount != 1 || second.SongCount != 1 {
 		t.Fatalf("second artist = %+v", second)
 	}
@@ -122,7 +122,7 @@ func TestWebLibraryBrowseArtistsDetailAliasAndPagination(t *testing.T) {
 	webLibRequireStatus(t, rec, http.StatusOK)
 	detail := webLibDecode[BrowseResponse](t, rec)
 	if detail.Artist == nil || detail.Artist.ID != "ar-1" || detail.Artist.Name != "Artist One" ||
-		detail.Artist.Cover != env.coverRef("al-1") || detail.Artist.AlbumCount != 1 || detail.Artist.SongCount != 2 ||
+		detail.Artist.Cover != "" || detail.Artist.AlbumCount != 1 || detail.Artist.SongCount != 2 ||
 		detail.Artist.Bio != "简介" || detail.Artist.Aliases != "别名" {
 		t.Fatalf("artist detail = %+v", detail.Artist)
 	}

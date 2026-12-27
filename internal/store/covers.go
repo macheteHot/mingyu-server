@@ -147,3 +147,12 @@ func (s *Store) CountAlbumsNeedingCovers(ctx context.Context) (int, error) {
 		`select count(*) from album where cover_kind = ? and song_count > 0`, CoverPlaceholder).Scan(&n)
 	return n, err
 }
+
+// AlbumMetadataPending reports whether an album still has unscraped visible
+// tracks, in which case clients should not cache its metadata or cover.
+func (s *Store) AlbumMetadataPending(ctx context.Context, albumID string) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `select exists(
+		select 1 from track where album_id = ? and missing = 0 and locked = 0)`, albumID).Scan(&n)
+	return n != 0, err
+}

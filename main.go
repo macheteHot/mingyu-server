@@ -54,30 +54,6 @@ func scheduleBackup(ctx context.Context, st *store.Store, dir string, keep int, 
 	}
 }
 
-// scheduleClean runs the metadata cleanup once a day at 04:00 and skips it when
-// nothing is pending.
-func scheduleClean(ctx context.Context, on *online.Service, log *slog.Logger) {
-	for {
-		now := time.Now()
-		next := time.Date(now.Year(), now.Month(), now.Day(), 4, 0, 0, 0, now.Location())
-		if !next.After(now) {
-			next = next.Add(24 * time.Hour)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(time.Until(next)):
-		}
-		status := on.CleanStatus(context.Background())
-		if status.Pending == 0 {
-			log.Info("daily cleanup skipped, nothing pending")
-			continue
-		}
-		log.Info("daily cleanup starting", "pending", status.Pending)
-		on.StartClean()
-	}
-}
-
 // scheduleScan rescans the library every day at 03:00 local time. It picks up
 // files copied or removed outside the server; downloads already trigger their
 // own rescan.
@@ -97,29 +73,6 @@ func scheduleScan(ctx context.Context, sc *scanner.Scanner, log *slog.Logger) {
 			log.Info("daily staged scan started")
 		} else {
 			log.Info("daily staged scan skipped, a scan is already running")
-		}
-	}
-}
-
-// scheduleLyrics runs one lyric sweep a day at 05:00. The worker inside the
-// lyric service also drains the queue every few minutes; this catches tracks
-// that were never queued, for example a library that predates lyrics.
-func scheduleLyrics(ctx context.Context, lyr *lyric.Service, log *slog.Logger) {
-	for {
-		now := time.Now()
-		next := time.Date(now.Year(), now.Month(), now.Day(), 5, 0, 0, 0, now.Location())
-		if !next.After(now) {
-			next = next.Add(24 * time.Hour)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(time.Until(next)):
-		}
-		if lyr.StartBackfill(ctx, false) {
-			log.Info("daily lyric backfill started")
-		} else {
-			log.Info("daily lyric backfill skipped, a run is already in progress")
 		}
 	}
 }
@@ -261,6 +214,7 @@ func run() error {
 	if err := st.BackfillAliases(context.Background()); err != nil {
 		return fmt.Errorf("backfilling aliases: %w", err)
 	}
+	_ = st.ResetStalePluginTrackDownloads(context.Background())
 
 	libPath := cfg.LibraryPath()
 	if err := os.MkdirAll(libPath, 0o755); err != nil {
@@ -307,6 +261,10 @@ func run() error {
 	// tags, its rescan refreshes the rows, then the download-only organizer
 	// moves the file into <Artist>/<Album>/.
 	on.SetCleanDone(webSrv.StartOrganizeDownloads)
+	sc.SetOnLibraryChange(func() {
+		on.NotifyCleanNow()
+		on.NotifyArtistCovers()
+	})
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -338,10 +296,9 @@ func run() error {
 	sc.Start(context.Background())
 
 	go scheduleBackup(ctx, st, filepath.Join(cfg.AppDataPath(), "backups"), cfg.BackupKeep, log)
-	go scheduleClean(ctx, on, log)
+	go on.RunAutoClean(ctx)
 	go webSrv.RunAutoOrganize(ctx)
 	go scheduleScan(ctx, sc, log)
-	go scheduleLyrics(ctx, lyr, log)
 	go on.RunFM(ctx)
 	go on.RunPlaybackCache(ctx)
 	go on.RunArtistCovers(ctx)

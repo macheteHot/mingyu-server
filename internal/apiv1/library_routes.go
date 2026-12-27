@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/macheteHot/mingyu-server/internal/online"
 	"github.com/macheteHot/mingyu-server/internal/store"
 )
 
@@ -182,12 +181,12 @@ func libraryRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/songs/{id}",
 			Summary:     "Single song detail",
-			Description: "Returns a local song, a downloaded virtual source id resolved to its library row, or a resolvable virtual source id (prefix:id) as a source Song when sources are enabled. Unresolvable or unknown ids return 404 not_found.",
+			Description: "Returns a local song, a plugin temporary song (stable so-p-... id or legacy source reference) as a temporary Song when sources are enabled, or a downloaded source reference resolved to its library song. Unresolvable or unknown ids return 404 not_found.",
 			Tag:         TagLibrary,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleSongDetail,
 			PathParams: []ParamSpec{
-				{Name: "id", Type: "string", Description: "Local song id or virtual online ref", Required: true},
+				{Name: "id", Type: "string", Description: "Local song id, plugin temporary song id, or legacy online source reference", Required: true},
 			},
 			ResponseTypes: []ResponseSpec{
 				{Status: http.StatusOK, Type: Song{}, Description: "Song detail"},
@@ -560,46 +559,28 @@ func (s *Server) handleSongs(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// libOnlineSong maps an online metadata lookup result to the v1 Song shape.
-func (s *Server) libOnlineSong(meta online.Track, prefix, sourceID string) Song {
-	title := strings.TrimSpace(online.CleanTitle(meta.Title))
-	if title == "" {
-		title = strings.TrimSpace(meta.Title)
+func (s *Server) writeTrackDetail(w http.ResponseWriter, r *http.Request, user *store.User, t *store.Track) {
+	songs, err := s.SongList(r.Context(), user.ID, []store.Track{*t})
+	if err != nil {
+		libInternalError(s, w, "Failed to load song", err)
+		return
 	}
-	source := strings.TrimSpace(meta.Source)
-	if source == "" || source == online.HintSource {
-		source = prefix
-	}
-	id := meta.Key()
-	if id == "" || meta.Prefix == "" || meta.ID == "" {
-		if prefix != "" && sourceID != "" {
-			id = prefix + ":" + sourceID
-		} else if id == "" {
-			id = meta.ID
+	if s.store != nil && len(songs) > 0 {
+		outcome, requestedByMe, snapErr := s.store.LyricRequestSnapshot(r.Context(), t.ID, user.ID)
+		if snapErr != nil {
+			if s.log != nil {
+				s.log.Warn("apiv1 song detail lyric request snapshot", "track", t.ID, "user", user.ID, "err", snapErr)
+			}
+		} else {
+			info := buildLyricRequestInfo("", outcome, requestedByMe)
+			songs[0].LyricRequest = &info
 		}
 	}
-	coverPrefix, coverID := meta.Prefix, meta.ID
-	if coverPrefix == "" {
-		coverPrefix = prefix
+	if len(songs) == 0 {
+		writeError(w, http.StatusNotFound, CodeNotFound, "Song not found", nil)
+		return
 	}
-	if coverID == "" {
-		coverID = sourceID
-	}
-	return Song{
-		ID:            id,
-		Title:         title,
-		SortTitle:     title,
-		Artist:        meta.Uploader,
-		DisplayArtist: meta.Uploader,
-		Album:         meta.Album,
-		CoverArt:      s.onlineCoverArtRef(coverPrefix, coverID),
-		Genres:        []GenreRef{},
-		Duration:      float64(meta.Duration),
-		Source:        source,
-		Temporary:     true,
-		Streamable:    true,
-		Downloadable:  false,
-	}
+	writeJSON(w, http.StatusOK, songs[0])
 }
 
 func (s *Server) handleSongDetail(w http.ResponseWriter, r *http.Request) {
@@ -608,35 +589,36 @@ func (s *Server) handleSongDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := strings.TrimSpace(r.PathValue("id"))
-	if t, found := s.resolveTrack(r.Context(), id); found {
-		songs, err := s.SongList(r.Context(), user.ID, []store.Track{*t})
+	ctx := r.Context()
+	if t, found := s.resolveTrack(ctx, id); found {
+		s.writeTrackDetail(w, r, user, t)
+		return
+	}
+	if pt, ok := s.lookupPluginTrack(ctx, id); ok {
+		if t, found := s.pluginLocalTrack(ctx, pt); found {
+			s.writeTrackDetail(w, r, user, t)
+			return
+		}
+		song, err := s.pluginSongForUser(ctx, user.ID, pt)
 		if err != nil {
 			libInternalError(s, w, "Failed to load song", err)
 			return
 		}
-		if s.store != nil && len(songs) > 0 {
-			outcome, requestedByMe, snapErr := s.store.LyricRequestSnapshot(r.Context(), t.ID, user.ID)
-			if snapErr != nil {
-				if s.log != nil {
-					s.log.Warn("apiv1 song detail lyric request snapshot", "track", t.ID, "user", user.ID, "err", snapErr)
-				}
-			} else {
-				info := buildLyricRequestInfo("", outcome, requestedByMe)
-				songs[0].LyricRequest = &info
-			}
-		}
-		writeJSON(w, http.StatusOK, songs[0])
+		writeJSON(w, http.StatusOK, song)
 		return
 	}
-	if s.online != nil && s.online.Enabled() {
-		if prefix, sourceID, ok := s.online.ParseRef(id); ok && prefix != online.HintPrefix {
-			if _, found := s.online.SourceName(prefix); found {
-				if meta, err := s.online.Meta(r.Context(), prefix, sourceID); err == nil {
-					writeJSON(w, http.StatusOK, s.libOnlineSong(meta, prefix, sourceID))
-					return
-				}
-			}
+	if pt, err := s.ensurePluginRef(ctx, id); err == nil {
+		if t, found := s.pluginLocalTrack(ctx, pt); found {
+			s.writeTrackDetail(w, r, user, t)
+			return
 		}
+		song, buildErr := s.pluginSongForUser(ctx, user.ID, pt)
+		if buildErr != nil {
+			libInternalError(s, w, "Failed to load song", buildErr)
+			return
+		}
+		writeJSON(w, http.StatusOK, song)
+		return
 	}
 	writeError(w, http.StatusNotFound, CodeNotFound, "Song not found", nil)
 }

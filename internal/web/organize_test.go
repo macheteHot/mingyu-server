@@ -107,8 +107,8 @@ func TestAutoOrganizeStaged(t *testing.T) {
 			if err = s.organizeStaged(ctx, later); err != nil {
 				t.Fatal(err)
 			}
-			if modelEnabled && calls.Load() != 1 || !modelEnabled && calls.Load() != 0 {
-				t.Fatalf("model calls: %d", calls.Load())
+			if calls.Load() != 0 {
+				t.Fatalf("model calls: %d, automatic cleanup now runs through the persistent queue", calls.Load())
 			}
 		})
 	}

@@ -20,6 +20,7 @@ import type {
   LyricRequestProgress,
   V1LyricRequestProgressResponse,
   V1LyricsResponse,
+  V1SongProcessing,
 } from './v1'
 type Cue = { start: number; end: number; text: string }
 export type WordLine = { start: number; words: Cue[] }
@@ -325,7 +326,65 @@ export default function PlayerLyricsPanel({
     return () => {
       cancelled = true
     }
-  }, [current?.id, current?.local, instrumentalProp, reload, externalReload])
+  }, [current?.id, current?.local, current?.metadataPending, instrumentalProp, reload, externalReload])
+
+  // After a temporary song becomes local (or metadata cleanup finishes), the
+  // backend may still be matching lyrics in the priority queue. Follow the
+  // processing contract instead of assuming an immediate empty result means
+  // the track has no lyrics.
+  useEffect(() => {
+    if (!current || !current.local || instrumentalProp) return
+    if (lyricsLoading || lyricsError) return
+    if (lyrics && lyrics.lines.length > 0) return
+    const songId = current.id
+    let cancelled = false
+    let timer = 0
+    let attempts = 0
+    const check = async () => {
+      if (cancelled) return
+      try {
+        const status = await api<V1SongProcessing>(
+          `/api/v1/songs/${encodeURIComponent(songId)}/processing`,
+        )
+        if (cancelled) return
+        const state = (status.lyrics?.state ?? '').toLowerCase()
+        if (!['waiting_cleanup', 'queued', 'pending'].includes(state)) return
+        attempts += 1
+        if (attempts > 20) return
+        timer = window.setTimeout(async () => {
+          if (cancelled) return
+          try {
+            const full = await api<V1LyricsResponse>(
+              `/api/v1/songs/${encodeURIComponent(songId)}/lyrics`,
+            )
+            if (cancelled) return
+            if (convertLyrics(full).lines.length > 0) {
+              applyLyrics(full)
+              return
+            }
+          } catch {
+            /* keep polling */
+          }
+          if (!cancelled) void check()
+        }, 1500)
+      } catch {
+        /* ignore processing errors; another load will retry */
+      }
+    }
+    void check()
+    return () => {
+      cancelled = true
+      if (timer) window.clearTimeout(timer)
+    }
+  }, [
+    current?.id,
+    current?.local,
+    current?.metadataPending,
+    instrumentalProp,
+    lyricsLoading,
+    lyricsError,
+    lyrics?.lines.length,
+  ])
 
   const isTemporarySong = !current.local
   const isInstrumental = Boolean(meta?.instrumental) || Boolean(instrumentalProp)

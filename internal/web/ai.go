@@ -43,6 +43,9 @@ func (s *Server) handleAI(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot save settings"})
 			return
 		}
+		if s.online != nil {
+			s.online.NotifyCleanNow()
+		}
 		pub, _ := s.ai.PublicSettings(r.Context())
 		writeJSON(w, http.StatusOK, pub)
 
@@ -127,6 +130,44 @@ func (s *Server) handleClean(w http.ResponseWriter, r *http.Request) {
 		status := s.online.CleanStatus(r.Context())
 		status.Running = started || status.Running
 		writeJSON(w, http.StatusOK, status)
+	default:
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+	}
+}
+
+// handleCleanSettings reads and saves automatic cleanup behavior.
+func (s *Server) handleCleanSettings(w http.ResponseWriter, r *http.Request) {
+	if s.requireAdmin(w, r) == nil {
+		return
+	}
+	if s.online == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "online service unavailable"})
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		settings, err := s.online.CleanSettings(r.Context())
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot read settings"})
+			return
+		}
+		writeJSON(w, http.StatusOK, settings)
+	case http.MethodPost:
+		var body online.CleanSettings
+		if err := jsonDecode(w, r, 8<<10, &body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+			return
+		}
+		if err := s.online.SaveCleanSettings(r.Context(), body); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		settings, err := s.online.CleanSettings(r.Context())
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot read settings"})
+			return
+		}
+		writeJSON(w, http.StatusOK, settings)
 	default:
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 	}

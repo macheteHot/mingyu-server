@@ -303,21 +303,20 @@ func mediaIntPtr(v int) *int {
 // Track resolution / path helpers
 // ---------------------------------------------------------------------------
 
-// resolveOnlineRef reports whether id is a virtual online reference that can be
-// proxied now (including a stored FM preview). Downloaded online references
-// resolve through resolveTrack first.
+// resolveOnlineRef reports whether id is a plugin temporary song or a
+// virtual source reference that can be proxied now. Downloaded online
+// references resolve through resolveTrack first.
 func (s *Server) resolveOnlineRef(ctx context.Context, id string) (prefix, sourceID string, ok bool) {
 	if s.online == nil || !s.online.Enabled() {
 		return "", "", false
 	}
-	if strings.HasPrefix(id, store.FMPreviewPrefix) {
-		if s.store == nil {
-			return "", "", false
+	if s.store != nil {
+		if pt, err := s.store.PluginTrack(ctx, id); err == nil {
+			if pt.Prefix == "" || pt.RemoteID == "" {
+				return "", "", false
+			}
+			return pt.Prefix, pt.RemoteID, true
 		}
-		if t, err := s.store.FMPreview(ctx, id); err == nil {
-			return t.Prefix, t.RemoteID, true
-		}
-		return "", "", false
 	}
 	prefix, sourceID, ok = s.online.ParseRef(id)
 	if !ok {
@@ -393,6 +392,9 @@ func (s *Server) handleSongPlayback(w http.ResponseWriter, r *http.Request) {
 	if t, found := s.resolveTrack(r.Context(), id); found && t.FilePath != "" {
 		decision.SongID = t.ID
 		pathID = t.ID
+		if s.online != nil {
+			s.online.PromotePlayingTrack(r.Context(), t.ID)
+		}
 		s.mediaLocalPlaybackDecision(&decision, *t, quality)
 	} else if _, _, online := s.resolveOnlineRef(r.Context(), id); online {
 		decision.Mode = "online"
@@ -556,6 +558,9 @@ func (s *Server) handleSongStream(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if t, found := s.resolveTrack(r.Context(), id); found && t.FilePath != "" {
+		if s.online != nil {
+			s.online.PromotePlayingTrack(r.Context(), t.ID)
+		}
 		s.serveMediaTrack(w, r, *t, quality, false)
 		return
 	}
@@ -627,18 +632,17 @@ func (s *Server) serveMediaTrack(w http.ResponseWriter, r *http.Request, t store
 	}
 }
 
-// serveOnlineMedia proxies/fetches a virtual online id (or FM preview). It
-// returns false when id is not a resolvable online reference, before writing
-// anything to w.
+// serveOnlineMedia proxies/fetches a plugin temporary song or virtual source
+// reference. It returns false when id is not a resolvable online reference,
+// before writing anything to w.
 func (s *Server) serveOnlineMedia(w http.ResponseWriter, r *http.Request, id string, attachment bool) bool {
-	if strings.HasPrefix(id, store.FMPreviewPrefix) {
-		if s.store == nil {
-			return false
+	var pt *store.PluginTrack
+	if s.store != nil {
+		if v, err := s.store.PluginTrack(r.Context(), id); err == nil {
+			pt = &v
 		}
-		t, err := s.store.FMPreview(r.Context(), id)
-		if err != nil {
-			return false
-		}
+	}
+	if pt != nil {
 		if s.online == nil || !s.online.Enabled() {
 			writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable, "Sources are disabled", nil)
 			return true
@@ -646,9 +650,9 @@ func (s *Server) serveOnlineMedia(w http.ResponseWriter, r *http.Request, id str
 		if attachment {
 			w.Header().Set("Content-Disposition", mediaAttachmentDisposition(id+".m4a"))
 		}
-		if err := s.online.ServeFM(w, r, t); err != nil {
-			s.log.Warn("FM preview stream failed", "id", id, "err", err)
-			writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable, "Cannot play FM preview", nil)
+		if err := s.online.ServePluginTrack(w, r, *pt); err != nil {
+			s.log.Warn("plugin track stream failed", "id", id, "err", err)
+			writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable, "Cannot play track", nil)
 		}
 		return true
 	}
@@ -721,15 +725,6 @@ func (s *Server) handleCover(w http.ResponseWriter, r *http.Request) {
 	}
 
 	path := filepath.Join(s.coversDir, baseID+".jpg")
-	if strings.HasPrefix(baseID, store.FMPreviewPrefix) && s.store != nil && s.online != nil && s.online.Enabled() {
-		if st, err := os.Stat(path); err != nil || st.Size() == 0 {
-			if t, e := s.store.FMPreview(r.Context(), baseID); e == nil {
-				if err := s.online.EnsureCoverJPEG(r.Context(), t.Source, t.RemoteID, path); err != nil && s.log != nil {
-					s.log.Warn("FM preview cover fetch failed", "id", baseID, "err", err)
-				}
-			}
-		}
-	}
 	if strings.HasPrefix(baseID, online.OnlineCoverPrefix) && s.online != nil && s.online.Enabled() {
 		if st, err := os.Stat(path); err != nil || st.Size() == 0 {
 			if err := s.online.EnsureOnlineCover(r.Context(), baseID, path); err != nil && s.log != nil {
@@ -753,10 +748,16 @@ func (s *Server) handleCover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	pendingMeta := false
+	if s.store != nil && strings.HasPrefix(baseID, "al-") {
+		if pending, err := s.store.AlbumMetadataPending(r.Context(), baseID); err == nil {
+			pendingMeta = pending
+		}
+	}
 	w.Header().Set("Content-Type", "image/jpeg")
 	switch {
-	case strings.HasPrefix(baseID, "pl-"):
-		// Playlist grids are built from current entries and may change.
+	case strings.HasPrefix(baseID, "pl-") || pendingMeta:
+		// Playlist grids and albums with unscraped tracks may change soon.
 		w.Header().Set("Cache-Control", "private, no-cache")
 	case version != "" && version == libraryfs.CoverHash(s.coversDir, baseID):
 		w.Header().Set("Cache-Control", coverCacheImmut)

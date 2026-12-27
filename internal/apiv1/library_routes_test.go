@@ -61,7 +61,7 @@ func TestLibraryArtistsListAndIndex(t *testing.T) {
 		t.Fatalf("artist list = %+v", list)
 	}
 	if list.Items[0].ID != "ar-1" || list.Items[0].Name != "Artist One" ||
-		list.Items[0].Initial != "A" || list.Items[0].CoverArt != env.coverRef("al-1") ||
+		list.Items[0].Initial != "A" || list.Items[0].CoverArt != "" ||
 		list.Items[0].AlbumCount != 1 || list.Items[0].SongCount != 2 || list.Items[0].Starred {
 		t.Fatalf("first artist = %+v", list.Items[0])
 	}
@@ -347,9 +347,9 @@ func TestLibrarySongsFiltersSortAndPagination(t *testing.T) {
 	}
 	first := got.Items[0]
 	if first.Title != "Song One" || first.ArtistID != "ar-1" || first.Artist != "Artist One" ||
-		first.AlbumID != "al-1" || first.Album != "Album One" || first.Genre != "Rock" ||
+		first.AlbumID != "al-1" || first.Album != "Album One" ||
 		first.Year != 2020 || first.Duration != 180 || first.Source != "local" ||
-		!first.Streamable || !first.Downloadable || first.Starred ||
+		!first.Streamable || first.Starred ||
 		len(first.Genres) != 1 || first.Genres[0].Name != "Rock" {
 		t.Fatalf("first song = %+v", first)
 	}
@@ -438,7 +438,7 @@ func TestLibrarySongDetail(t *testing.T) {
 	if song.ID != "so-1" || song.Title != "Song One" || song.ArtistID != "ar-1" ||
 		song.Artist != "Artist One" || song.AlbumID != "al-1" || song.Album != "Album One" ||
 		song.CoverArt != env.coverRef("al-1") || song.Duration != 180 || song.Source != "local" ||
-		!song.Streamable || !song.Downloadable {
+		!song.Streamable {
 		t.Fatalf("song = %+v", song)
 	}
 	if song.LyricRequest == nil || song.LyricRequest.State != "none" || !song.LyricRequest.CanRequest {

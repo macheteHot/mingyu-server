@@ -2,8 +2,11 @@ package online
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/macheteHot/mingyu-server/internal/store"
 )
 
 func TestNoteField(t *testing.T) {
@@ -46,5 +49,27 @@ func TestCleanDoneCallbackRunsOnlyAfterWork(t *testing.T) {
 	case <-called:
 	case <-time.After(2 * time.Second):
 		t.Fatal("callback did not run after a cleaned track")
+	}
+}
+
+func TestCleanSettingsAndBaselinePersist(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	svc := &Service{store: st, cleanNotify: make(chan struct{}, 1)}
+	ctx := context.Background()
+
+	settings, err := svc.CleanSettings(ctx)
+	if err != nil || !settings.AutoNew {
+		t.Fatalf("default settings = %+v, %v", settings, err)
+	}
+	if err := svc.SaveCleanSettings(ctx, CleanSettings{AutoNew: false}); err != nil {
+		t.Fatal(err)
+	}
+	settings, err = svc.CleanSettings(ctx)
+	if err != nil || settings.AutoNew {
+		t.Fatalf("saved settings = %+v, %v", settings, err)
 	}
 }

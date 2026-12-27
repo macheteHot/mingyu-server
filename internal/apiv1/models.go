@@ -94,40 +94,39 @@ type AuthExchangeResponse struct {
 // ---------------------------------------------------------------------------
 
 type Song struct {
-	ID            string     `json:"id"`
-	Title         string     `json:"title"`
-	SortTitle     string     `json:"sortTitle"`
-	ArtistID      string     `json:"artistId"`
-	Artist        string     `json:"artist"`
-	DisplayArtist string     `json:"displayArtist"`
-	AlbumID       string     `json:"albumId"`
-	Album         string     `json:"album"`
-	AlbumArtist   string     `json:"albumArtist"`
-	Track         int        `json:"track"`
-	DiscNumber    int        `json:"discNumber"`
-	Year          int        `json:"year"`
-	Genre         string     `json:"genre"`
-	Genres        []GenreRef `json:"genres"`
-	CoverArt      string     `json:"coverArt"`
-	Duration      float64    `json:"duration"`
-	Size          int64      `json:"size"`
-	Suffix        string     `json:"suffix"`
-	ContentType   string     `json:"contentType"`
-	Codec         string     `json:"codec"`
-	BitRate       int        `json:"bitRate"`
-	SampleRate    int        `json:"sampleRate"`
-	BitDepth      *int       `json:"bitDepth"`
-	Channels      int        `json:"channels"`
-	Source        string     `json:"source"`
-	Temporary     bool       `json:"temporary"`
-	Instrumental  bool       `json:"instrumental"`
-	Streamable    bool       `json:"streamable"`
-	Downloadable  bool       `json:"downloadable"`
-	Starred       bool       `json:"starred"`
-	StarredAt     *string    `json:"starredAt"`
-	PlayCount     int        `json:"playCount"`
-	LastPlayedAt  *string    `json:"lastPlayedAt"`
-	Created       string     `json:"created"`
+	ID              string     `json:"id"`
+	Title           string     `json:"title"`
+	ArtistID        string     `json:"artistId"`
+	Artist          string     `json:"artist"`
+	DisplayArtist   string     `json:"displayArtist"`
+	AlbumID         string     `json:"albumId"`
+	Album           string     `json:"album"`
+	AlbumArtist     string     `json:"albumArtist"`
+	Track           int        `json:"track"`
+	DiscNumber      int        `json:"discNumber"`
+	Year            int        `json:"year"`
+	Genres          []GenreRef `json:"genres"`
+	CoverArt        string     `json:"coverArt"`
+	Duration        float64    `json:"duration"`
+	Size            int64      `json:"size"`
+	Suffix          string     `json:"suffix"`
+	ContentType     string     `json:"contentType"`
+	Codec           string     `json:"codec"`
+	BitRate         int        `json:"bitRate"`
+	SampleRate      int        `json:"sampleRate"`
+	BitDepth        *int       `json:"bitDepth"`
+	Channels        int        `json:"channels"`
+	Source          string     `json:"source"`
+	Temporary       bool       `json:"temporary"`
+	DownloadState   string     `json:"downloadState,omitempty"`
+	Instrumental    bool       `json:"instrumental"`
+	Streamable      bool       `json:"streamable"`
+	Starred         bool       `json:"starred"`
+	StarredAt       *string    `json:"starredAt"`
+	PlayCount       int        `json:"playCount"`
+	LastPlayedAt    *string    `json:"lastPlayedAt"`
+	Created         string     `json:"created"`
+	MetadataPending bool       `json:"metadataPending,omitempty"`
 	// LyricRequest is only populated by the single-song detail endpoint; list
 	// endpoints leave it nil to avoid per-song request lookups.
 	LyricRequest *LyricRequestInfo `json:"lyricRequest,omitempty"`
@@ -532,10 +531,6 @@ type LyricCue struct {
 // SongDTO maps a library track to the v1 Song shape. starredAt is the ISO
 // timestamp from the user's annotation, or "" when the track is not starred.
 func (s *Server) SongDTO(t store.Track, starredAt string) Song {
-	sortTitle := t.SortTitle
-	if sortTitle == "" {
-		sortTitle = t.Title
-	}
 	albumArtist := t.AlbumArtistName
 	if albumArtist == "" {
 		albumArtist = t.ArtistName
@@ -561,37 +556,35 @@ func (s *Server) SongDTO(t store.Track, starredAt string) Song {
 		starredPtr = &v
 	}
 	return Song{
-		ID:            t.ID,
-		Title:         t.Title,
-		SortTitle:     sortTitle,
-		ArtistID:      t.ArtistID,
-		Artist:        t.ArtistName,
-		DisplayArtist: t.ArtistName,
-		AlbumID:       t.AlbumID,
-		Album:         t.AlbumName,
-		AlbumArtist:   albumArtist,
-		Track:         t.TrackNo,
-		DiscNumber:    t.DiscNo,
-		Year:          t.Year,
-		Genre:         t.Genre,
-		Genres:        genres,
-		CoverArt:      coverArt,
-		Duration:      t.Duration,
-		Size:          t.Size,
-		Suffix:        t.Suffix,
-		ContentType:   t.ContentType,
-		Codec:         t.Codec,
-		BitRate:       t.BitRate,
-		SampleRate:    t.SampleRate,
-		BitDepth:      bitDepth,
-		Channels:      t.Channels,
-		Source:        "local",
-		Streamable:    playable,
-		Downloadable:  playable,
-		Starred:       starred,
-		StarredAt:     starredPtr,
-		PlayCount:     0,
-		Created:       t.CreatedAt,
+		ID:              t.ID,
+		Title:           t.Title,
+		ArtistID:        t.ArtistID,
+		Artist:          t.ArtistName,
+		DisplayArtist:   t.ArtistName,
+		AlbumID:         t.AlbumID,
+		Album:           t.AlbumName,
+		AlbumArtist:     albumArtist,
+		Track:           t.TrackNo,
+		DiscNumber:      t.DiscNo,
+		Year:            t.Year,
+		Genres:          genres,
+		CoverArt:        coverArt,
+		Duration:        t.Duration,
+		Size:            t.Size,
+		Suffix:          t.Suffix,
+		ContentType:     t.ContentType,
+		Codec:           t.Codec,
+		BitRate:         t.BitRate,
+		SampleRate:      t.SampleRate,
+		BitDepth:        bitDepth,
+		Channels:        t.Channels,
+		Source:          "local",
+		Streamable:      playable,
+		Starred:         starred,
+		StarredAt:       starredPtr,
+		PlayCount:       0,
+		Created:         t.CreatedAt,
+		MetadataPending: !t.Locked,
 	}
 }
 

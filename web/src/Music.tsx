@@ -13,6 +13,7 @@ import type { PlayerSong } from './queue'
 import type { Playlist, Me } from './types'
 import { api } from './api'
 import { t, useT } from './i18n'
+import { notifySongsSaved } from './saveEvents'
 import { navigate } from './router'
 import {
   toPlaylistSummary,
@@ -186,6 +187,7 @@ export function MusicProvider({ me, children }: { me: Me; children: ReactNode })
         return next
       })
       message.success(on ? t('已添加到我喜欢') : t('已取消喜欢'))
+      if (on) notifySongsSaved([song.id])
       void refresh()
     } catch (e) {
       message.error(errorText(e))
@@ -239,6 +241,7 @@ export function MusicProvider({ me, children }: { me: Me; children: ReactNode })
       }
       setBatch(null)
       changed()
+      notifySongsSaved(batch)
       if (!batch.length) navigate('/playlists?id=' + result.id)
     } catch (e) {
       message.error(errorText(e))

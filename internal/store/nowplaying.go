@@ -62,6 +62,27 @@ func (s *Store) SetNowPlaying(ctx context.Context, userID, sessionID, mediaID, s
 	return err
 }
 
+// IsPlayingMedia reports whether mediaID has an active playing session within
+// the now-playing heartbeat window. An empty userID checks every user.
+func (s *Store) IsPlayingMedia(ctx context.Context, userID, mediaID string) bool {
+	mediaID = strings.TrimSpace(mediaID)
+	if mediaID == "" {
+		return false
+	}
+	query := `select count(*) from now_playing
+		where media_id = ? and state = 'playing' and updated_ms >= ?`
+	args := []any{mediaID, nowMillis() - int64(45*time.Second/time.Millisecond)}
+	if userID = strings.TrimSpace(userID); userID != "" {
+		query += ` and user_id = ?`
+		args = append(args, userID)
+	}
+	var n int
+	if err := s.db.QueryRowContext(ctx, query, args...).Scan(&n); err != nil {
+		return false
+	}
+	return n > 0
+}
+
 // PlaybackTarget prefers the most recently active playing timeline report,
 // then any recent report, then the last scrobble.
 func (s *Store) PlaybackTarget(ctx context.Context, userID string) (string, error) {

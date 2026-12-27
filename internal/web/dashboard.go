@@ -2,9 +2,6 @@ package web
 
 import (
 	"net/http"
-	"strings"
-
-	"github.com/macheteHot/mingyu-server/internal/store"
 )
 
 func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
@@ -30,21 +27,19 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	if !body.Playing {
 		err = s.store.WebPaused(r.Context(), u.ID, body.ID)
 	} else {
-		if _, e := s.store.Track(r.Context(), body.ID); e != nil {
-			if strings.HasPrefix(body.ID, store.FMPreviewPrefix) {
-				if _, e = s.store.FMPreview(r.Context(), body.ID); e != nil {
-					w.WriteHeader(404)
-					return
-				}
+		mediaID := body.ID
+		if _, e := s.store.Track(r.Context(), mediaID); e != nil {
+			if pt, ok := s.lookupPluginTrack(r.Context(), mediaID); ok {
+				mediaID = pt.ID
 			} else if s.online == nil {
 				w.WriteHeader(404)
 				return
-			} else if prefix, _, ok := s.online.ParseRef(body.ID); !ok || prefix == "hint" {
+			} else if prefix, _, ok := s.online.ParseRef(mediaID); !ok || prefix == "hint" {
 				w.WriteHeader(404)
 				return
 			}
 		}
-		err = s.store.SetNowPlaying(r.Context(), u.ID, "", body.ID, "playing", body.PositionMs, 1, "web-player")
+		err = s.store.SetNowPlaying(r.Context(), u.ID, "", mediaID, "playing", body.PositionMs, 1, "web-player")
 	}
 	if err != nil {
 		w.WriteHeader(500)

@@ -38,16 +38,15 @@ type RadioStationsResponse struct {
 
 // RadioTracksResponse is one stateless page of tracks from a radio station.
 type RadioTracksResponse struct {
-	StationID string          `json:"stationId"`
-	Kind      string          `json:"kind"`
-	Seed      int64           `json:"seed"`
-	Cursor    string          `json:"cursor,omitempty"`
-	HasMore   bool            `json:"hasMore"`
-	Total     int             `json:"total"`
-	Items     []Song          `json:"items"`
-	Changed   string          `json:"changed,omitempty"`
-	Note      string          `json:"note,omitempty"`
-	Pending   map[string]bool `json:"pending,omitempty"`
+	StationID string `json:"stationId"`
+	Kind      string `json:"kind"`
+	Seed      int64  `json:"seed"`
+	Cursor    string `json:"cursor,omitempty"`
+	HasMore   bool   `json:"hasMore"`
+	Total     int    `json:"total"`
+	Items     []Song `json:"items"`
+	Changed   string `json:"changed,omitempty"`
+	Note      string `json:"note,omitempty"`
 }
 
 // radioRoutes declares the read-only radio station endpoints.
@@ -72,7 +71,7 @@ func radioRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/radio/stations/{id}/tracks",
 			Summary:     "Get radio station tracks",
-			Description: "Returns one stateless page of standard Song items for station id \"fm\", \"random\", \"genre:<name>\" or \"artist:<artistId>\". The fm station builds its queue from stored FM batches newest batch first, deduping by song id and preferring local library metadata for existing tracks; preview entries are marked streamable and downloadable=false, and starred previews still downloading appear in pending. Shuffled stations use a deterministic order derived from the signed 64-bit seed (random/genre/artist; fm uses 0). Pagination is stateless: when hasMore is true the cursor is an opaque base64url JSON token carrying the station id, seed and next offset; supplying cursor overrides seed and preserves the shuffled order. Responses are private and not cached. Unknown stations, empty genre stations and artists without playable tracks return 404; invalid cursor/seed values return 422; fm returns 503 when the online FM service is unavailable. FM star/discover/refresh actions remain on /api/v1/fm.",
+			Description: "Returns one stateless page of standard Song items for station id \"fm\", \"random\", \"genre:<name>\" or \"artist:<artistId>\". The fm station builds its queue from stored FM batches newest batch first, deduping by song id and preferring local library metadata for existing tracks; plugin temporary entries are marked streamable with the shared temporary-song id and carry downloadState when downloading or failed. Shuffled stations use a deterministic order derived from the signed 64-bit seed (random/genre/artist; fm uses 0). Pagination is stateless: when hasMore is true the cursor is an opaque base64url JSON token carrying the station id, seed and next offset; supplying cursor overrides seed and preserves the shuffled order. Responses are private and not cached. Unknown stations, empty genre stations and artists without playable tracks return 404; invalid cursor/seed values return 422; fm returns 503 when the online FM service is unavailable. FM star/discover/refresh actions remain on /api/v1/fm.",
 			Tag:         tagRadio,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleRadioStationTracks,
@@ -261,9 +260,9 @@ func (s *Server) radioTracksInOrder(ctx context.Context, ids []string) ([]store.
 }
 
 type radioFMItem struct {
-	local   bool
-	track   store.Track
-	preview store.FMSong
+	local  bool
+	track  store.Track
+	plugin store.PluginTrack
 }
 
 func (s *Server) handleRadioStationTracks(w http.ResponseWriter, r *http.Request) {
@@ -465,6 +464,11 @@ func (s *Server) handleRadioFMTracks(w http.ResponseWriter, r *http.Request, uid
 		libInternalError(s, w, "Could not read radio station tracks", err)
 		return
 	}
+	plugins, err := s.store.ListPluginTracks(ctx, ids)
+	if err != nil {
+		libInternalError(s, w, "Could not read radio station tracks", err)
+		return
+	}
 
 	queue := make([]radioFMItem, 0, len(ids))
 	seen := make(map[string]bool, len(ids))
@@ -478,8 +482,8 @@ func (s *Server) handleRadioFMTracks(w http.ResponseWriter, r *http.Request, uid
 				queue = append(queue, radioFMItem{local: true, track: local})
 			} else if t.Source == "local" {
 				continue
-			} else {
-				queue = append(queue, radioFMItem{preview: t})
+			} else if pt, ok := plugins[t.ID]; ok {
+				queue = append(queue, radioFMItem{plugin: pt})
 			}
 		}
 	}
@@ -499,12 +503,12 @@ func (s *Server) handleRadioFMTracks(w http.ResponseWriter, r *http.Request, uid
 	nextOffset := offset + len(page)
 
 	localTracks := make([]store.Track, 0)
-	previewIDs := make([]string, 0)
+	pluginTracks := make([]store.PluginTrack, 0)
 	for _, e := range page {
 		if e.local {
 			localTracks = append(localTracks, e.track)
 		} else {
-			previewIDs = append(previewIDs, e.preview.ID)
+			pluginTracks = append(pluginTracks, e.plugin)
 		}
 	}
 	localSongs := make(map[string]Song, len(localTracks))
@@ -518,67 +522,21 @@ func (s *Server) handleRadioFMTracks(w http.ResponseWriter, r *http.Request, uid
 			localSongs[t.ID] = list[i]
 		}
 	}
-	ann := map[string]store.Annotation{}
-	if len(previewIDs) > 0 {
-		ann, err = s.store.Annotations(ctx, uid, "track", previewIDs)
-		if err != nil {
-			libInternalError(s, w, "Could not read radio station tracks", err)
-			return
-		}
+	pluginSongs, err := s.pluginSongsForUser(ctx, uid, pluginTracks)
+	if err != nil {
+		libInternalError(s, w, "Could not read radio station tracks", err)
+		return
 	}
 
 	items := make([]Song, 0, len(page))
-	pending := map[string]bool{}
 	for _, e := range page {
 		if e.local {
 			items = append(items, localSongs[e.track.ID])
 			continue
 		}
-		t := e.preview
-		coverArt := covergrid.FMID
-		if t.Cover != "" {
-			coverArt = t.Cover
+		if song, ok := pluginSongs[e.plugin.ID]; ok {
+			items = append(items, song)
 		}
-		coverArt = s.coverArtRef(coverArt)
-		album := t.Album
-		if album == "" {
-			album = store.FMName
-		}
-		song := Song{
-			ID:            t.ID,
-			Title:         t.Title,
-			SortTitle:     t.Title,
-			ArtistID:      t.ArtistID,
-			Artist:        t.Artist,
-			DisplayArtist: t.Artist,
-			AlbumID:       t.AlbumID,
-			Album:         album,
-			AlbumArtist:   t.Artist,
-			Genres:        []GenreRef{},
-			CoverArt:      coverArt,
-			Duration:      float64(t.Duration),
-			Source:        t.Source,
-			Streamable:    true,
-			Downloadable:  false,
-		}
-		if a, ok := ann[t.ID]; ok {
-			if a.StarredAt != "" {
-				song.Starred = true
-				v := a.StarredAt
-				song.StarredAt = &v
-			}
-			song.PlayCount = a.PlayCount
-			if a.LastPlayedAt != "" {
-				v := a.LastPlayedAt
-				song.LastPlayedAt = &v
-			}
-			if a.Starred() {
-				if preview, e := s.store.FMPreview(ctx, t.ID); e == nil && s.online.FMDownloading(preview) {
-					pending[t.ID] = true
-				}
-			}
-		}
-		items = append(items, song)
 	}
 
 	resp := RadioTracksResponse{
@@ -595,9 +553,6 @@ func (s *Server) handleRadioFMTracks(w http.ResponseWriter, r *http.Request, uid
 	if len(m.Batches) > 0 {
 		resp.Changed = m.Batches[0].Changed
 		resp.Note = m.Batches[0].Note
-	}
-	if len(pending) > 0 {
-		resp.Pending = pending
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

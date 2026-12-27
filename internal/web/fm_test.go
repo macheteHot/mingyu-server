@@ -25,10 +25,11 @@ func TestFMWebPersonalMix(t *testing.T) {
 	}
 	ctx := t.Context()
 	song := store.FMSong{Title: "Preview", Source: "example", Prefix: "ex", RemoteID: "abcdefghijk"}
-	id, err := rig.store.ReserveFM(ctx, song)
+	pt, err := rig.store.EnsurePluginTrack(ctx, "example", "ex", "abcdefghijk", song.Title, song.Artist, song.Duration)
 	if err != nil {
 		t.Fatal(err)
 	}
+	id := pt.ID
 	song.ID = id
 	if err := rig.store.PublishFM(ctx, rig.user.ID, store.FMMix{}, store.FMBatch{Songs: []store.FMSong{song}, Log: &store.FMLog{Response: "private-response"}}); err != nil {
 		t.Fatal(err)

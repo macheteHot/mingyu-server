@@ -28,6 +28,7 @@ type Album struct {
 	SongCount  int
 	Duration   float64
 	CreatedAt  string
+	Pending    bool
 }
 
 type Track struct {
@@ -131,7 +132,7 @@ func (s *Store) UpsertTrack(ctx context.Context, t Track) (string, error) {
 		`insert into track (id, library_id, artist_id, album_id, title, alias, sort_title, track_no, disc_no,
 		   year, genre, duration, size, file_mtime, suffix, content_type, bit_rate, bit_depth, codec, sample_rate, channels,
 		   file_path, origin_type, origin_id, download_state, missing, created_at, updated_at)
-		 values (coalesce((select id from fm_preview where source=? and remote_id=?), ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+		 values (coalesce((select id from plugin_track where source=? and remote_id=?), ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
 		 on conflict(id) do update set title = excluded.title, alias = excluded.alias,
 		   sort_title = excluded.sort_title,
 		   artist_id = excluded.artist_id, album_id = excluded.album_id, track_no = excluded.track_no,
@@ -222,6 +223,9 @@ func (s *Store) SetTrackLocked(ctx context.Context, id string, locked bool) erro
 	}
 	if n == 0 {
 		return ErrNotFound
+	}
+	if locked {
+		_, _ = s.db.ExecContext(ctx, `delete from cleanup_queue where track_id = ?`, id)
 	}
 	return nil
 }
@@ -429,6 +433,60 @@ func (s *Store) CountUncleaned(ctx context.Context, cachePrefix string) (int, er
 		  and not exists (
 		    select 1 from ai_cache c
 		     where c.video_id = ? || t.origin_type || ':' || t.origin_id)`, cachePrefix).Scan(&n)
+	return n, err
+}
+
+// UncleanedTracksSince returns pending online tracks created at or after since.
+// Auto cleanup uses it so tracks that existed before the cleanup baseline are
+// treated as backlog instead of being sent to the model on startup.
+func (s *Store) UncleanedTracksSince(ctx context.Context, cachePrefix, since string, limit int) ([]Track, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	return s.tracks(ctx, `select `+trackColumns+trackJoins+`
+		where t.origin_type <> '' and t.missing = 0 and t.file_path <> ''
+		  and t.locked = 0 and t.created_at >= ?
+		  and not exists (
+		    select 1 from ai_cache c
+		     where c.video_id = ? || t.origin_type || ':' || t.origin_id)
+		order by t.updated_at limit ?`, since, cachePrefix, limit)
+}
+
+// CountUncleanedSince counts pending online tracks created at or after since.
+func (s *Store) CountUncleanedSince(ctx context.Context, cachePrefix, since string) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `select count(*) from track t
+		where t.origin_type <> '' and t.missing = 0 and t.file_path <> ''
+		  and t.locked = 0 and t.created_at >= ?
+		  and not exists (
+		    select 1 from ai_cache c
+		     where c.video_id = ? || t.origin_type || ':' || t.origin_id)`, since, cachePrefix).Scan(&n)
+	return n, err
+}
+
+// UncleanedTracksBefore returns pending online tracks created before before.
+func (s *Store) UncleanedTracksBefore(ctx context.Context, cachePrefix, before string, limit int) ([]Track, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	return s.tracks(ctx, `select `+trackColumns+trackJoins+`
+		where t.origin_type <> '' and t.missing = 0 and t.file_path <> ''
+		  and t.locked = 0 and t.created_at < ?
+		  and not exists (
+		    select 1 from ai_cache c
+		     where c.video_id = ? || t.origin_type || ':' || t.origin_id)
+		order by t.updated_at limit ?`, before, cachePrefix, limit)
+}
+
+// CountUncleanedBefore counts pending online tracks created before before.
+func (s *Store) CountUncleanedBefore(ctx context.Context, cachePrefix, before string) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `select count(*) from track t
+		where t.origin_type <> '' and t.missing = 0 and t.file_path <> ''
+		  and t.locked = 0 and t.created_at < ?
+		  and not exists (
+		    select 1 from ai_cache c
+		     where c.video_id = ? || t.origin_type || ':' || t.origin_id)`, before, cachePrefix).Scan(&n)
 	return n, err
 }
 

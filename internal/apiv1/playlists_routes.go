@@ -267,6 +267,10 @@ func (s *Server) resolvePlaylistSongIDs(ctx context.Context, rawIDs []string) ([
 			resolved = append(resolved, t.ID)
 			continue
 		}
+		if pt, ok := s.lookupPluginTrack(ctx, trimmed); ok {
+			resolved = append(resolved, pt.ID)
+			continue
+		}
 		if s.validVirtualSongID(ctx, trimmed) {
 			resolved = append(resolved, trimmed)
 			continue
@@ -315,14 +319,27 @@ func (s *Server) buildPlaylistDetail(ctx context.Context, userID string, p store
 	if err != nil {
 		return PlaylistDetail{}, err
 	}
+	pluginTracks, err := s.store.ListPluginTracks(ctx, uniqueIDs)
+	if err != nil {
+		return PlaylistDetail{}, err
+	}
 
 	resolvedIDs := make([]string, len(page))
+	resolvedPlugins := make([]*store.PluginTrack, len(page))
 	tracks := make([]store.Track, 0, len(page))
+	pluginList := make([]store.PluginTrack, 0, len(page))
 	seenTracks := make(map[string]bool, len(page))
+	seenPlugins := make(map[string]bool, len(page))
 	addTrack := func(t store.Track) {
 		if !seenTracks[t.ID] {
 			seenTracks[t.ID] = true
 			tracks = append(tracks, t)
+		}
+	}
+	addPlugin := func(pt store.PluginTrack) {
+		if !seenPlugins[pt.ID] {
+			seenPlugins[pt.ID] = true
+			pluginList = append(pluginList, pt)
 		}
 	}
 	for i, e := range page {
@@ -331,9 +348,23 @@ func (s *Server) buildPlaylistDetail(ctx context.Context, userID string, p store
 			addTrack(t)
 			continue
 		}
+		if pt, ok := pluginTracks[e.TrackID]; ok {
+			resolvedIDs[i] = pt.ID
+			rp := pt
+			resolvedPlugins[i] = &rp
+			addPlugin(pt)
+			continue
+		}
 		if t, ok := s.resolveTrack(ctx, e.TrackID); ok {
 			resolvedIDs[i] = t.ID
 			addTrack(*t)
+			continue
+		}
+		if pt, ok := s.lookupPluginTrack(ctx, e.TrackID); ok {
+			resolvedIDs[i] = pt.ID
+			rp := pt
+			resolvedPlugins[i] = &rp
+			addPlugin(pt)
 		}
 	}
 
@@ -346,6 +377,10 @@ func (s *Server) buildPlaylistDetail(ctx context.Context, userID string, p store
 		if i < len(songs) {
 			songByID[t.ID] = songs[i]
 		}
+	}
+	pluginSongs, err := s.pluginSongsForUser(ctx, userID, pluginList)
+	if err != nil {
+		return PlaylistDetail{}, err
 	}
 
 	entries := make([]PlaylistEntry, 0, len(page))
@@ -363,6 +398,11 @@ func (s *Server) buildPlaylistDetail(ctx context.Context, userID string, p store
 			if song, ok := songByID[tid]; ok {
 				songCopy := song
 				entry.Song = &songCopy
+			} else if resolvedPlugins[i] != nil {
+				if song, ok := pluginSongs[resolvedPlugins[i].ID]; ok {
+					songCopy := song
+					entry.Song = &songCopy
+				}
 			}
 		}
 		entries = append(entries, entry)
@@ -558,7 +598,7 @@ func (s *Server) handleCreatePlaylist(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.online != nil {
-		s.online.SavePlaylistTracks(context.WithoutCancel(ctx), songIDs)
+		s.online.SavePlaylistTracks(context.WithoutCancel(ctx), user.ID, songIDs)
 	}
 	detail, err := s.buildPlaylistDetail(ctx, user.ID, *p, 0, 0)
 	if err != nil {
@@ -669,7 +709,7 @@ func (s *Server) handleAddPlaylistEntries(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if s.online != nil {
-		s.online.SavePlaylistTracks(context.WithoutCancel(ctx), songIDs)
+		s.online.SavePlaylistTracks(context.WithoutCancel(ctx), user.ID, songIDs)
 	}
 	s.reloadAndWritePlaylistDetail(w, r, user.ID, id)
 }

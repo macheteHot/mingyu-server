@@ -31,7 +31,7 @@ func (s *Store) CleanupTracks(ctx context.Context, cachePrefix string, filter Cl
 		offset = 0
 	}
 
-	conds := []string{"t.origin_type <> ''", "t.file_path <> ''", "t.missing = 0"}
+	conds := []string{"t.file_path <> ''", "t.missing = 0"}
 	args := []any{}
 	likeArg := func(v string) string { return "%" + strings.TrimSpace(v) + "%" }
 	if q := strings.TrimSpace(filter.Query); q != "" {
@@ -87,15 +87,16 @@ func (s *Store) CleanupTracks(ctx context.Context, cachePrefix string, filter Cl
 		conds = append(conds, "t.year = ?")
 		args = append(args, filter.Year)
 	}
+	keyExpr := `case when t.origin_type <> '' or t.origin_id <> '' then t.origin_type || ':' || t.origin_id else 'track:' || t.id end`
 	switch filter.Status {
 	case "pending":
 		conds = append(conds,
 			"t.locked = 0",
-			"not exists (select 1 from ai_cache c where c.video_id = ? || t.origin_type || ':' || t.origin_id)")
+			"not exists (select 1 from ai_cache c where c.video_id = ? || "+keyExpr+")")
 		args = append(args, cachePrefix)
 	case "cleaned":
 		conds = append(conds,
-			"exists (select 1 from ai_cache c where c.video_id = ? || t.origin_type || ':' || t.origin_id)")
+			"exists (select 1 from ai_cache c where c.video_id = ? || "+keyExpr+")")
 		args = append(args, cachePrefix)
 	case "locked":
 		conds = append(conds, "t.locked = 1")

@@ -107,6 +107,73 @@ func (s *Store) StarredArtistsPage(ctx context.Context, userID string, limit, of
 	return out, total, rows.Err()
 }
 
+// StarredSong is one starred song entry. Either Track or Plugin is set: a
+// downloaded/local library track or a plugin temporary song without a track.
+type StarredSong struct {
+	ID        string
+	StarredAt string
+	Track     *Track
+	Plugin    *PluginTrack
+}
+
+// StarredSongsPage returns a mixed page of starred library tracks and plugin
+// temporary songs ordered by starred_at desc (tie broken by id).
+func (s *Store) StarredSongsPage(ctx context.Context, userID string, limit, offset int) ([]StarredSong, int, error) {
+	limit, offset = v1Page(limit, offset)
+	const from = ` from annotation an
+		left join track t on t.id = an.item_id and t.missing = 0
+		left join plugin_track p on p.id = an.item_id
+		where an.user_id = ? and an.item_type = 'track' and an.starred_at <> ''
+		  and (t.id is not null or p.id is not null)`
+	var total int
+	if err := s.db.QueryRowContext(ctx, `select count(*)`+from, userID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.db.QueryContext(ctx, `select an.item_id, an.starred_at`+from+`
+		order by an.starred_at desc, an.item_id limit ? offset ?`, userID, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	var refs []StarredSong
+	var trackIDs, pluginIDs []string
+	for rows.Next() {
+		var r StarredSong
+		if err := rows.Scan(&r.ID, &r.StarredAt); err != nil {
+			rows.Close()
+			return nil, 0, err
+		}
+		refs = append(refs, r)
+		trackIDs = append(trackIDs, r.ID)
+		pluginIDs = append(pluginIDs, r.ID)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, 0, err
+	}
+	rows.Close()
+	tracks, err := s.TracksByIDs(ctx, trackIDs)
+	if err != nil {
+		return nil, 0, err
+	}
+	plugins, err := s.ListPluginTracks(ctx, pluginIDs)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]StarredSong, 0, len(refs))
+	for _, r := range refs {
+		if t, ok := tracks[r.ID]; ok {
+			tc := t
+			r.Track = &tc
+		}
+		if p, ok := plugins[r.ID]; ok {
+			pc := p
+			r.Plugin = &pc
+		}
+		out = append(out, r)
+	}
+	return out, total, nil
+}
+
 // StarTargetExists reports whether a favorite target id is a visible library
 // item. itemType is "track", "album" or "artist"; unknown types return false.
 // Handlers should call this before SetStar to return 404 for unknown ids.
@@ -114,7 +181,9 @@ func (s *Store) StarTargetExists(ctx context.Context, itemType, id string) (bool
 	var query string
 	switch itemType {
 	case "track":
-		query = `select count(*) from track t where t.id = ? and t.missing = 0`
+		query = `select (select count(*) from track t where t.id = ? and t.missing = 0)
+			+ (select count(*) from plugin_track p where p.id = ?
+			   and not exists (select 1 from track t where t.id = p.id and t.missing = 0))`
 	case "album":
 		query = `select count(*) from album al
 			where al.id = ? and al.song_count > 0
@@ -126,7 +195,13 @@ func (s *Store) StarTargetExists(ctx context.Context, itemType, id string) (bool
 		return false, nil
 	}
 	var n int
-	if err := s.db.QueryRowContext(ctx, query, id).Scan(&n); err != nil {
+	var err error
+	if itemType == "track" {
+		err = s.db.QueryRowContext(ctx, query, id, id).Scan(&n)
+	} else {
+		err = s.db.QueryRowContext(ctx, query, id).Scan(&n)
+	}
+	if err != nil {
 		return false, err
 	}
 	return n > 0, nil

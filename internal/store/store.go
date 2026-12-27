@@ -46,6 +46,10 @@ func Open(path string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("migrating instrumental votes: %w", err)
 	}
+	if err := migratePluginTracks(tx); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("migrating plugin tracks: %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		_ = db.Close()
 		return nil, err

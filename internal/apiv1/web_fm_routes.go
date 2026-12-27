@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/macheteHot/mingyu-server/internal/covergrid"
 	"github.com/macheteHot/mingyu-server/internal/store"
@@ -16,15 +15,16 @@ const tagFM = "FM"
 // FMSongDTO is one recommended FM song. Local library matches are enriched with
 // artist/album/cover ids and source="local" when the track already exists.
 type FMSongDTO struct {
-	ArtistID string `json:"artistId,omitempty"`
-	AlbumID  string `json:"albumId,omitempty"`
-	Album    string `json:"album,omitempty"`
-	Cover    string `json:"cover,omitempty"`
-	ID       string `json:"id"`
-	Title    string `json:"title"`
-	Artist   string `json:"artist"`
-	Duration int    `json:"duration"`
-	Source   string `json:"source"`
+	ArtistID      string `json:"artistId,omitempty"`
+	AlbumID       string `json:"albumId,omitempty"`
+	Album         string `json:"album,omitempty"`
+	Cover         string `json:"cover,omitempty"`
+	ID            string `json:"id"`
+	Title         string `json:"title"`
+	Artist        string `json:"artist"`
+	Duration      int    `json:"duration"`
+	Source        string `json:"source"`
+	DownloadState string `json:"downloadState,omitempty"`
 }
 
 // FMBatchDTO is one generated recommendation batch.
@@ -92,7 +92,6 @@ type FMMixResponse struct {
 	Batches  []FMBatchDTO    `json:"batches"`
 	Running  bool            `json:"running"`
 	Starred  map[string]bool `json:"starred"`
-	Pending  map[string]bool `json:"pending"`
 }
 
 // FMActionRequest drives FM refresh/discovery and starring one batch entry.
@@ -111,7 +110,7 @@ func webFMRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/fm",
 			Summary:     "Get private FM recommendation mix",
-			Description: "Returns the caller's FM mix with batches, running/starred/pending maps and local-library enrichment; missing local tracks are omitted. With query cover=1 returns the FM JPEG cover image instead. With query log=<changed> returns that batch's private recommendation log (404 when missing or expired). Responses are private and not cached; POST /api/v1/fm is used for actions.",
+			Description: "Returns the caller's FM mix with batches, running/starred maps and local-library enrichment; missing local tracks are omitted. With query cover=1 returns the FM JPEG cover image instead. With query log=<changed> returns that batch's private recommendation log (404 when missing or expired). Responses are private and not cached; POST /api/v1/fm is used for actions.",
 			Tag:         tagFM,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleGetFM,
@@ -132,7 +131,7 @@ func webFMRoutes() []RouteSpec {
 			Method:      http.MethodPost,
 			Pattern:     "/api/v1/fm",
 			Summary:     "Update private FM recommendations",
-			Description: "Performs one FM action on the caller's current mix: {id, star} stars/unstars a song id present in the current batches (FM previews queue a library download on star); {discover} persists the AI discovery preference and triggers a refresh; {refresh:true} triggers a refresh. A refresh already running returns 409. Success returns 204.",
+			Description: "Performs one FM action on the caller's current mix: {id, star} stars/unstars a song id present in the current batches (plugin temporary songs queue a library download on star); {discover} persists the AI discovery preference and triggers a refresh; {refresh:true} triggers a refresh. A refresh already running returns 409. Success returns 204.",
 			Tag:         tagFM,
 			Auth:        AuthUser,
 			Handler:     (*Server).handlePostFM,
@@ -152,15 +151,16 @@ func webFMRoutes() []RouteSpec {
 
 func (s *Server) fmSongToDTO(t store.FMSong) FMSongDTO {
 	return FMSongDTO{
-		ArtistID: t.ArtistID,
-		AlbumID:  t.AlbumID,
-		Album:    t.Album,
-		Cover:    s.coverArtRef(t.Cover),
-		ID:       t.ID,
-		Title:    t.Title,
-		Artist:   t.Artist,
-		Duration: t.Duration,
-		Source:   t.Source,
+		ArtistID:      t.ArtistID,
+		AlbumID:       t.AlbumID,
+		Album:         t.Album,
+		Cover:         s.coverArtRef(t.Cover),
+		ID:            t.ID,
+		Title:         t.Title,
+		Artist:        t.Artist,
+		Duration:      t.Duration,
+		Source:        t.Source,
+		DownloadState: t.DownloadState,
 	}
 }
 
@@ -243,11 +243,11 @@ func (s *Server) buildFMMixResponse(ctx context.Context, userID string, m store.
 	for _, id := range ids {
 		starred[id] = ann[id].Starred()
 	}
-	pending := map[string]bool{}
 	batches := make([]FMBatchDTO, 0, len(m.Batches))
 	for _, b := range m.Batches {
 		songs := make([]FMSongDTO, 0, len(b.Songs))
 		for _, t := range b.Songs {
+			t.DownloadState = ""
 			if local, ok := tracks[t.ID]; ok && !local.Missing {
 				t.Source = "local"
 				t.ArtistID, t.AlbumID, t.Album = local.ArtistID, local.AlbumID, local.AlbumName
@@ -256,10 +256,8 @@ func (s *Server) buildFMMixResponse(ctx context.Context, userID string, m store.
 				}
 			} else if t.Source == "local" {
 				continue
-			} else if starred[t.ID] {
-				if preview, e := s.store.FMPreview(ctx, t.ID); e == nil && s.online != nil && s.online.FMDownloading(preview) {
-					pending[t.ID] = true
-				}
+			} else if pt, e := s.store.PluginTrack(ctx, t.ID); e == nil {
+				t.DownloadState = s.online.PluginDownloadState(pt)
 			}
 			songs = append(songs, s.fmSongToDTO(t))
 		}
@@ -276,7 +274,6 @@ func (s *Server) buildFMMixResponse(ctx context.Context, userID string, m store.
 		Batches:  batches,
 		Running:  running,
 		Starred:  starred,
-		Pending:  pending,
 	}, nil
 }
 
@@ -408,12 +405,22 @@ func (s *Server) handlePostFM(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// fmStarTrack mirrors Web FM starring: starring an FM preview queues a library
-// download through online.StarTrack, then writes the v1 star.
+// fmStarTrack stars a song in the current FM batch. Local tracks use the v1
+// annotation path; plugin temporary songs queue a library download through the
+// shared online.StarTrack path.
 func (s *Server) fmStarTrack(ctx context.Context, uid, id string, starred bool) error {
-	if starred && strings.HasPrefix(id, store.FMPreviewPrefix) {
-		if err := s.online.StarTrack(ctx, uid, id, starred); err != nil {
-			return err
+	if _, local := s.resolveTrack(ctx, id); !local {
+		_, plugin := s.lookupPluginTrack(ctx, id)
+		m := false
+		if s.online != nil {
+			prefix, _, ok := s.online.ParseRef(id)
+			m = ok && prefix != "hint"
+		}
+		if plugin || m {
+			if s.online == nil || !s.online.Enabled() {
+				return errors.New("sources are disabled")
+			}
+			return s.online.StarTrack(ctx, uid, id, starred)
 		}
 	}
 	return s.store.SetStarV1(ctx, uid, "track", id, starred)

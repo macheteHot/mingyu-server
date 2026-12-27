@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { App } from 'antd'
-import { api } from './api'
+import { ApiError, api } from './api'
 import { useT } from './i18n'
 import {
   appendSongs,
@@ -12,7 +12,8 @@ import {
   type Queue,
   type Repeat,
 } from './queue'
-import { coverUrl } from './v1'
+import { onSongsSaved } from './saveEvents'
+import { coverUrl, toPlayerSong, type V1Song, type V1SongProcessing } from './v1'
 
 function newEventId() {
   try {
@@ -73,6 +74,58 @@ export function usePlayback(username: string) {
   const listenStarted = useRef(0)
   const listenedMs = useRef(0)
   const reportedMs = useRef(0)
+  const currentRef = useRef(current)
+  const followRequest = useRef<{ id: string; nonce: number } | null>(null)
+  const [followSeq, setFollowSeq] = useState(0)
+  useEffect(() => {
+    currentRef.current = current
+  }, [current])
+
+  const patchSong = useCallback((id: string, patch: Partial<PlayerSong>) => {
+    setQueue((q) => {
+      let changed = false
+      const songs = q.songs.map((song) => {
+        if (song.id !== id) return song
+        const keys = Object.keys(patch) as (keyof PlayerSong)[]
+        if (keys.every((key) => song[key] === patch[key])) return song
+        changed = true
+        return { ...song, ...patch }
+      })
+      return changed ? { ...q, songs } : q
+    })
+  }, [])
+
+  const replaceSong = useCallback((id: string, fresh: PlayerSong) => {
+    setQueue((q) => {
+      let changed = false
+      const songs = q.songs.map((song) => {
+        if (song.id !== id) return song
+        const merged: PlayerSong = {
+          ...song,
+          ...fresh,
+          originUrl: fresh.originUrl ?? song.originUrl,
+          played: fresh.played ?? song.played,
+          count: fresh.count ?? song.count,
+        }
+        if (JSON.stringify(song) === JSON.stringify(merged)) return song
+        changed = true
+        return merged
+      })
+      return changed ? { ...q, songs } : q
+    })
+  }, [])
+
+  useEffect(
+    () =>
+      onSongsSaved((ids) => {
+        const id = currentRef.current?.id
+        if (!id || !ids.includes(id)) return
+        followRequest.current = { id, nonce: Date.now() }
+        setFollowSeq((n) => n + 1)
+      }),
+    [],
+  )
+
   // Advancing through a large library only writes a small cursor, not every song.
   useEffect(() => {
     const { songs, order, shuffle } = queue
@@ -472,6 +525,125 @@ export function usePlayback(username: string) {
       flushListen()
     }
   }, [flushListen])
+
+  // Follow temporary-song ingestion and local metadata cleanup through the
+  // unified /songs/{id}/processing contract. The stable so-p-... id becomes a
+  // local song in place, so refreshing the queue item is enough to switch the
+  // lyrics panel and player controls over without changing playback.
+  useEffect(() => {
+    if (!current) return
+    const id = current.id
+    const forced = followRequest.current?.id === id
+    const auto = current.downloadState === 'downloading' || current.metadataPending === true
+    if (!forced && !auto) return
+    let cancelled = false
+    let timer = 0
+    let attempts = 0
+    let replaced = false
+    const clearFollow = () => {
+      if (followRequest.current?.id === id) followRequest.current = null
+    }
+    const stop = () => {
+      clearFollow()
+      cancelled = true
+      if (timer) window.clearTimeout(timer)
+    }
+    const schedule = (delay: number) => {
+      if (!cancelled) timer = window.setTimeout(() => void tick(), delay)
+    }
+    const fetchDetail = async (): Promise<PlayerSong | null> => {
+      try {
+        const detail = await api<V1Song>(`/api/v1/songs/${encodeURIComponent(id)}`)
+        if (cancelled) return null
+        const fresh = toPlayerSong(detail)
+        replaceSong(id, fresh)
+        return fresh
+      } catch {
+        return null
+      }
+    }
+    const tick = async () => {
+      if (cancelled) return
+      try {
+        const status = await api<V1SongProcessing>(
+          `/api/v1/songs/${encodeURIComponent(id)}/processing`,
+        )
+        if (cancelled) return
+        const state = (status.state || '').toLowerCase()
+        if (state === 'failed') {
+          patchSong(id, { downloadState: 'failed' })
+          stop()
+          return
+        }
+        if (state === 'preview') {
+          attempts += 1
+          if (attempts >= 3) {
+            stop()
+            return
+          }
+          schedule(500)
+          return
+        }
+        if (state === 'downloading') {
+          patchSong(id, { downloadState: 'downloading' })
+          schedule(Math.min(Math.max(status.retryAfterMs ?? 1500, 500), 5000))
+          return
+        }
+        patchSong(id, { downloadState: undefined })
+        if (!replaced) {
+          const fresh = await fetchDetail()
+          if (!fresh) {
+            attempts += 1
+            if (attempts >= 8) stop()
+            else schedule(1000)
+            return
+          }
+          replaced = true
+        }
+        if (state === 'indexing') {
+          attempts += 1
+          if (attempts >= 30) {
+            stop()
+            return
+          }
+          schedule(Math.min(Math.max(status.retryAfterMs ?? 1500, 500), 3000))
+          return
+        }
+        if (status.metadataPending || state === 'metadata_pending') {
+          attempts += 1
+          if (attempts >= 30) {
+            stop()
+            return
+          }
+          const delay = status.shouldWait
+            ? Math.min(Math.max(status.retryAfterMs ?? 1000, 300), 3000)
+            : 2000
+          schedule(delay)
+          return
+        }
+        clearFollow()
+        await fetchDetail()
+      } catch (err) {
+        if (cancelled) return
+        if (err instanceof ApiError && [401, 403, 404].includes(err.status)) {
+          stop()
+          return
+        }
+        attempts += 1
+        if (attempts >= 8) {
+          stop()
+          return
+        }
+        schedule(Math.min(1000 * attempts, 4000))
+      }
+    }
+    schedule(forced ? 150 : 600)
+    return () => {
+      cancelled = true
+      if (timer) window.clearTimeout(timer)
+    }
+  }, [current?.id, current?.local, current?.downloadState, current?.metadataPending, followSeq, patchSong, replaceSong])
+
   const audioProps = {
     ref: audioRef,
     muted,

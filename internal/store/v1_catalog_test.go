@@ -539,8 +539,14 @@ func TestArtistDetailV1AndRelatedHelpers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ArtistDetailV1: %v", err)
 	}
-	if detail.ID != "ar-1" || detail.AlbumCount != 1 || detail.SongCount != 1 || detail.CoverArtID != "covA" {
+	if detail.ID != "ar-1" || detail.AlbumCount != 1 || detail.SongCount != 1 || detail.CoverArtID != "" {
 		t.Fatalf("detail = %+v", detail)
+	}
+	if err := s.SetArtistCover(ctx, "ar-1"); err != nil {
+		t.Fatal(err)
+	}
+	if covered, err := s.ArtistDetailV1(ctx, "ar-1"); err != nil || covered.CoverArtID != "ar-1" {
+		t.Fatalf("artist cover detail = %+v, %v", covered, err)
 	}
 	if _, err := s.ArtistDetailV1(ctx, "ar-hidden"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("hidden artist err = %v, want ErrNotFound", err)

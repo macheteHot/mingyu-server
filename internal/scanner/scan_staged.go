@@ -35,6 +35,7 @@ func (s *Scanner) StartStaged(ctx context.Context) bool {
 			s.lastError = ""
 		}
 		s.mu.Unlock()
+		s.notifyChange()
 	}()
 	return true
 }
@@ -122,5 +123,6 @@ func (s *Scanner) RunStaged(ctx context.Context) (int, error) {
 	}
 	s.log.Info("staged scan finished", "scanned", scanned, "unchanged", unchanged,
 		"skipped", failed, "visible", count)
+	s.notifyChange()
 	return count, nil
 }

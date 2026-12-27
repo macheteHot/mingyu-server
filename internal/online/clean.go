@@ -16,15 +16,26 @@ import (
 	"github.com/macheteHot/mingyu-server/internal/store"
 )
 
+func cleanCacheKey(t store.Track) string {
+	if t.OriginType != "" || t.OriginID != "" {
+		return cachePrefix + t.OriginType + ":" + t.OriginID
+	}
+	return cachePrefix + "track:" + t.ID
+}
+
 // CleanStatus is what the admin page shows about the cleanup job.
 type CleanStatus struct {
-	Pending   int    `json:"pending"`
-	Running   bool   `json:"running"`
-	Total     int    `json:"total"`
-	Done      int    `json:"done"`
-	LastRun   string `json:"lastRun,omitempty"`
-	LastCount int    `json:"lastCount"`
-	LastError string `json:"lastError,omitempty"`
+	Pending     int    `json:"pending"`
+	NewPending  int    `json:"newPending"`
+	Backlog     int    `json:"backlog"`
+	AutoNew     bool   `json:"autoNew"`
+	BacklogMode string `json:"backlogMode"`
+	Running     bool   `json:"running"`
+	Total       int    `json:"total"`
+	Done        int    `json:"done"`
+	LastRun     string `json:"lastRun,omitempty"`
+	LastCount   int    `json:"lastCount"`
+	LastError   string `json:"lastError,omitempty"`
 }
 
 func (s *Service) CleanStatus(ctx context.Context) CleanStatus {
@@ -41,8 +52,17 @@ func (s *Service) CleanStatus(ctx context.Context) CleanStatus {
 	}
 	s.cleanMu.Unlock()
 
-	if n, err := s.store.CountUncleaned(ctx, cachePrefix); err == nil {
+	if n, err := s.store.CleanupQueueCount(ctx); err == nil {
 		st.Pending = n
+		st.NewPending = n
+	} else if n, err := s.store.CountUncleaned(ctx, cachePrefix); err == nil {
+		st.Pending = n
+		st.NewPending = n
+	}
+	st.Backlog = 0
+	if settings, err := s.CleanSettings(ctx); err == nil {
+		st.AutoNew = settings.AutoNew
+		st.BacklogMode = settings.BacklogMode
 	}
 	return st
 }
@@ -62,18 +82,41 @@ func (s *Service) StartClean() bool {
 	return s.startCleanJob(s.CleanPending)
 }
 
-// StartCleanAll cleans every pending track. The admin page uses it for the
-// explicit "clean everything" action; the daily job stays bounded.
+// StartCleanAll promotes all visible pending tracks to the interactive queue
+// lane. The queue worker drains them in the background.
 func (s *Service) StartCleanAll() bool {
-	return s.startCleanJob(s.cleanAll)
+	if s == nil || s.store == nil {
+		return false
+	}
+	ctx := context.Background()
+	if err := s.store.PromoteCleanupQueue(ctx, cleanPriorityInteractive); err != nil {
+		return false
+	}
+	n, _ := s.store.CleanupQueueCount(ctx)
+	s.NotifyCleanNow()
+	return n > 0
 }
 
-// StartCleanIDs cleans an explicit selection, bypassing the lock and the
-// origin filter: the admin picked these tracks.
+// StartCleanIDs queues an explicit selection at interactive priority.
 func (s *Service) StartCleanIDs(ids []string) bool {
-	return s.startCleanJob(func(ctx context.Context) (int, error) {
-		return s.cleanIDs(ctx, ids)
-	})
+	if s == nil || s.store == nil {
+		return false
+	}
+	ctx := context.Background()
+	queued := false
+	for _, raw := range ids {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			continue
+		}
+		if err := s.store.EnqueueCleanupTrack(ctx, id, cleanPriorityInteractive); err == nil {
+			queued = true
+		}
+	}
+	if queued {
+		s.NotifyCleanNow()
+	}
+	return queued
 }
 
 func (s *Service) startCleanJob(run func(context.Context) (int, error)) bool {
@@ -115,37 +158,17 @@ func (s *Service) finishClean(count int, err error) func() {
 	return s.onCleanDone
 }
 
-// PrepareDownloads serializes a staging pass with scheduled and manual tag
-// cleanup. Each successful write already reindexes the individual file, so
-// this pass needs neither a full scan nor a second organizer callback.
+// PrepareDownloads lets the organizer finish the staging pass. Metadata
+// cleanup is handled asynchronously by the persistent queue; the organizer is
+// invoked again by the clean-done hook when the queue locks the track.
 func (s *Service) PrepareDownloads(ctx context.Context, tracks []store.Track, organize func() error) (err error) {
-	if !s.beginClean() {
-		return nil
-	}
-	count := 0
-	defer func() { s.finishClean(count, err) }()
-	if s.ai != nil && s.ai.Enabled(ctx) {
-		keys := make([]string, len(tracks))
-		for i, t := range tracks {
-			keys[i] = cachePrefix + t.OriginType + ":" + t.OriginID
-		}
-		cached, err := s.store.AICacheKeys(ctx, keys)
-		if err != nil {
-			return err
-		}
-		var pending []store.Track
-		for i, t := range tracks {
-			if !t.Locked && !cached[keys[i]] {
-				pending = append(pending, t)
-			}
-		}
-		s.setCleanTotal(len(pending))
-		count = s.writeCleanTracks(ctx, pending, false)
-	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	return organize()
+	if organize != nil {
+		return organize()
+	}
+	return nil
 }
 
 // DownloadActive excludes a track while its downloader still owns the path.
@@ -391,7 +414,7 @@ func (s *Service) applyClean(ctx context.Context, t store.Track, r ai.BatchResul
 	if err != nil {
 		return ai.Result{}, err
 	}
-	if err := s.store.SetAICache(ctx, cachePrefix+t.OriginType+":"+t.OriginID, string(b)); err != nil {
+	if err := s.store.SetAICache(ctx, cleanCacheKey(t), string(b)); err != nil {
 		return ai.Result{}, err
 	}
 	if indexed, err := s.reindex(ctx, t); err != nil {
@@ -402,6 +425,10 @@ func (s *Service) applyClean(ctx context.Context, t store.Track, r ai.BatchResul
 	if err := s.store.SetTrackLocked(ctx, t.ID, true); err != nil {
 		s.log.Warn("clean: lock after tags", "id", t.ID, "err", err)
 	}
+	if s.lyrics != nil {
+		_ = s.lyrics.Enqueue(ctx, t.ID)
+	}
+	s.NotifyArtistCovers()
 	return out, nil
 }
 

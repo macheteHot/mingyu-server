@@ -72,3 +72,39 @@ func TestFMLogLifetime(t *testing.T) {
 		t.Fatal("expired log retained")
 	}
 }
+
+func TestFMSeedListeningMetrics(t *testing.T) {
+	ctx := t.Context()
+	s := newTestStore(t)
+	lib := seedLibrary(t, s)
+	seedUser(t, s, "a", "alice")
+	if err := s.UpsertArtist(ctx, Artist{ID: "ar-1", Name: "Artist", SortName: "Artist"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpsertAlbum(ctx, Album{ID: "al-1", Name: "Album", ArtistID: "ar-1", CoverArtID: "al-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpsertTrack(ctx, Track{
+		ID: "so-1", LibraryID: int(lib), ArtistID: "ar-1", AlbumID: "al-1",
+		Title: "Song", SortTitle: "Song", Duration: 100, Suffix: "flac",
+		ContentType: "audio/flac", FilePath: "a.flac", DownloadState: "done",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if _, err := s.RecordScrobbleV1(ctx, "a", "e1", "so-1", true, now.Add(-time.Hour), 50000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RecordScrobbleV1(ctx, "a", "e2", "so-1", true, now, 100000); err != nil {
+		t.Fatal(err)
+	}
+	seeds, err := s.FMSeeds(ctx, "a")
+	if err != nil || len(seeds) != 1 {
+		t.Fatalf("seeds = %+v, %v", seeds, err)
+	}
+	seed := seeds[0]
+	if seed.PlayCount != 2 || seed.CompletedPlays != 2 || seed.AvgListenedSec != 75 ||
+		seed.ListenRatio < 0.74 || seed.ListenRatio > 0.76 {
+		t.Fatalf("listening seed = %+v", seed)
+	}
+}

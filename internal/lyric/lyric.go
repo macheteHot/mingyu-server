@@ -15,7 +15,6 @@ import (
 )
 
 const (
-	settingAuto             = "lyric.auto"
 	settingTranslate        = "lyric.translate"
 	settingProviderOrder    = "lyric.provider.order"
 	settingProviderDisabled = "lyric.provider.disabled"
@@ -26,8 +25,6 @@ const (
 	// providerGap keeps the fallback providers at roughly one request per
 	// second, which keeps local lookups and provider calls paced.
 	providerGap = 900 * time.Millisecond
-	// backfillEvery is how often the background worker picks up queued tracks.
-	backfillEvery = 4 * time.Minute
 	// localWorkers bounds concurrent local-dump lookups. Writes still go through
 	// the single SQLite writer, so a handful is enough to hide query latency.
 	localWorkers = 4
@@ -100,7 +97,6 @@ type ProviderInfo struct {
 
 // Settings are the admin-controlled knobs, stored in the settings table.
 type Settings struct {
-	Auto      bool           `json:"auto"`
 	Translate bool           `json:"translate"`
 	Providers []ProviderInfo `json:"providers"`
 
@@ -159,13 +155,14 @@ type Service struct {
 	// interleave or overwrite a newer authoritative version.
 	writeMu sync.Mutex
 
-	mu        sync.Mutex
-	running   bool
-	stats     Stats
-	lastRunAt time.Time
-	rematches chan struct{}
-	wake      chan struct{}
-	requestMu sync.Mutex
+	mu           sync.Mutex
+	running      bool
+	stats        Stats
+	lastRunAt    time.Time
+	rematches    chan struct{}
+	wake         chan struct{}
+	backfillWake chan struct{}
+	requestMu    sync.Mutex
 
 	working map[string]bool
 
@@ -179,14 +176,20 @@ type Service struct {
 }
 
 func New(st *store.Store, libraryDir string, log *slog.Logger) *Service {
+	// The former global auto-backfill switch was removed: configuring/enabling
+	// lyric providers is now the only switch. Drop its stale persisted key.
+	if st != nil {
+		_ = st.DeleteSetting(context.Background(), "lyric.auto")
+	}
 	return &Service{
-		st:         st,
-		log:        log,
-		libraryDir: libraryDir,
-		working:    map[string]bool{},
-		rematches:  make(chan struct{}, 1),
-		wake:       make(chan struct{}, 1),
-		cooldowns:  map[string]time.Time{},
+		st:           st,
+		log:          log,
+		libraryDir:   libraryDir,
+		working:      map[string]bool{},
+		rematches:    make(chan struct{}, 1),
+		wake:         make(chan struct{}, 1),
+		backfillWake: make(chan struct{}, 1),
+		cooldowns:    map[string]time.Time{},
 	}
 }
 
@@ -222,19 +225,11 @@ func (s *Service) SetTranslator(t Translator) {
 // Settings reads the admin settings, defaulting every switch to on.
 func (s *Service) Settings(ctx context.Context) (Settings, error) {
 	var out Settings
-	for _, item := range []struct {
-		key string
-		dst *bool
-	}{
-		{settingAuto, &out.Auto},
-		{settingTranslate, &out.Translate},
-	} {
-		value, ok, err := s.st.Setting(ctx, item.key)
-		if err != nil {
-			return out, err
-		}
-		*item.dst = !ok || value != "0"
+	value, ok, err := s.st.Setting(ctx, settingTranslate)
+	if err != nil {
+		return out, err
 	}
+	out.Translate = !ok || value != "0"
 	out.providerDisabled = map[string]bool{}
 	if raw, ok, err := s.st.Setting(ctx, settingProviderOrder); err == nil && ok && raw != "" {
 		_ = json.Unmarshal([]byte(raw), &out.providerOrder)
@@ -252,20 +247,12 @@ func (s *Service) Settings(ctx context.Context) (Settings, error) {
 }
 
 func (s *Service) SaveSettings(ctx context.Context, settings Settings) error {
-	for _, item := range []struct {
-		key   string
-		value bool
-	}{
-		{settingAuto, settings.Auto},
-		{settingTranslate, settings.Translate},
-	} {
-		value := "1"
-		if !item.value {
-			value = "0"
-		}
-		if err := s.st.SetSetting(ctx, item.key, value); err != nil {
-			return err
-		}
+	translate := "1"
+	if !settings.Translate {
+		translate = "0"
+	}
+	if err := s.st.SetSetting(ctx, settingTranslate, translate); err != nil {
+		return err
 	}
 	if settings.Providers != nil {
 		order := make([]string, 0, len(settings.Providers))
@@ -291,6 +278,7 @@ func (s *Service) SaveSettings(ctx context.Context, settings Settings) error {
 			return err
 		}
 	}
+	s.signalBackfill()
 	return nil
 }
 
@@ -391,30 +379,57 @@ func (s *Service) Request(ctx context.Context, trackID string) error {
 		return err
 	}
 	now := time.Now().UTC()
+	queued := false
 	switch st.LyricState {
 	case store.LyricNone, store.LyricFailed:
 		if err := s.st.MarkLyricPending(ctx, trackID); err != nil {
 			return err
 		}
+		queued = true
 	case store.LyricMissing:
 		last, _ := time.Parse(time.RFC3339, st.LyricRequestedAt)
 		if st.LyricRequestedAt == "" || now.Sub(last) >= 7*24*time.Hour {
 			if err := s.st.MarkLyricPending(ctx, trackID); err != nil {
 				return err
 			}
+			queued = true
 		}
 	}
-	return s.st.TouchLyricRequest(ctx, trackID, time.Minute)
-}
-
-// Enqueue asks the background matcher to look this track up, when automatic
-// backfill is enabled. A track that already has lyrics is left alone.
-func (s *Service) Enqueue(ctx context.Context, trackID string) error {
-	settings, err := s.Settings(ctx)
-	if err != nil || !settings.Auto {
+	if err := s.st.TouchLyricRequest(ctx, trackID, time.Minute); err != nil {
 		return err
 	}
-	return s.st.MarkLyricPending(ctx, trackID)
+	if queued {
+		s.signalBackfill()
+	}
+	return nil
+}
+
+// Enqueue asks the background matcher to look this track up. A track that
+// already has lyrics is left alone. Newly downloaded/cleaned tracks are
+// implicitly demanded by the user who saved them, so Enqueue also stamps
+// lyric_requested_at: the track jumps ahead of older background work even
+// without a separate client lyrics request.
+func (s *Service) Enqueue(ctx context.Context, trackID string) error {
+	if err := s.st.MarkLyricPending(ctx, trackID); err != nil {
+		return err
+	}
+	if err := s.st.TouchLyricRequest(ctx, trackID, 0); err != nil {
+		return err
+	}
+	s.signalBackfill()
+	return nil
+}
+
+// signalBackfill wakes the queue worker after a track is queued. Multiple
+// notifications between runs coalesce into one buffered signal.
+func (s *Service) signalBackfill() {
+	if s == nil || s.backfillWake == nil {
+		return
+	}
+	select {
+	case s.backfillWake <- struct{}{}:
+	default:
+	}
 }
 
 // Share copies this track's lyrics to local duplicates that have none. Same

@@ -12,6 +12,9 @@ import (
 
 func TestMediaCoverVersionedCache(t *testing.T) {
 	env := newTestEnv(t)
+	if _, err := env.store.DB().Exec(`update track set locked = 1`); err != nil {
+		t.Fatal(err)
+	}
 	want := "\xff\xd8\xff\xe0cover-al-1\xff\xd9"
 	versioned := libraryfs.VersionedCoverID(env.coversDir, "al-1")
 	if !strings.Contains(versioned, "~") {

@@ -171,12 +171,18 @@ CREATE TABLE IF NOT EXISTS fm_log (
     primary key(user_id, changed)
 );
 
--- table fm_preview
-CREATE TABLE IF NOT EXISTS fm_preview (
+-- table plugin_track: unified temporary plugin songs (FM, search, radio, etc.)
+CREATE TABLE IF NOT EXISTS plugin_track (
     id text primary key, source text not null, remote_id text not null,
     prefix text not null, title text not null, artist text not null, duration integer not null,
+    download_state text not null default 'preview',
+    download_error text not null default '',
+    download_updated_at text not null default '',
+    created_at text not null default '',
+    updated_at text not null default '',
     unique(source, remote_id)
 );
+CREATE INDEX IF NOT EXISTS plugin_track_state on plugin_track (download_state);
 
 -- index user_token_hash
 CREATE UNIQUE INDEX IF NOT EXISTS user_token_hash on user_token (token_hash) where token_hash <> '';
@@ -870,3 +876,24 @@ CREATE TRIGGER IF NOT EXISTS state_revision_smart_playlist_delete after delete o
 
 -- Initial state revision row used by cache-invalidation triggers.
 insert or ignore into state_revision (id, revision) values (1, 0);
+
+-- table cleanup_queue: persistent background metadata cleanup queue
+CREATE TABLE IF NOT EXISTS cleanup_queue (
+    track_id   text primary key references track(id) on delete cascade,
+    priority   integer not null default 20,
+    queued_at  text not null default '',
+    attempts   integer not null default 0,
+    last_error text not null default '',
+    next_at    text not null default ''
+);
+
+CREATE INDEX IF NOT EXISTS cleanup_queue_order on cleanup_queue (priority, queued_at, track_id);
+
+-- New visible unlocked tracks enter the background cleanup queue immediately.
+CREATE TRIGGER IF NOT EXISTS cleanup_queue_track_insert
+AFTER INSERT ON track
+WHEN new.locked = 0 AND new.missing = 0 AND new.file_path <> ''
+BEGIN
+    INSERT OR IGNORE INTO cleanup_queue (track_id, priority, queued_at, attempts, last_error, next_at)
+    VALUES (new.id, 20, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 0, '', '');
+END;

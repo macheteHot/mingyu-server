@@ -69,7 +69,7 @@ func (s *Service) CleanCandidates(ctx context.Context, q CleanQuery, page, perPa
 	}
 	keys := make([]string, 0, len(tracks))
 	for _, t := range tracks {
-		keys = append(keys, cachePrefix+t.OriginType+":"+t.OriginID)
+		keys = append(keys, cleanCacheKey(t))
 	}
 	cached, err := s.store.AICacheKeys(ctx, keys)
 	if err != nil {
@@ -88,7 +88,7 @@ func (s *Service) CleanCandidates(ctx context.Context, q CleanQuery, page, perPa
 			Duration: int(t.Duration + 0.5),
 			Year:     t.Year,
 			Locked:   t.Locked,
-			Cleaned:  cached[cachePrefix+t.OriginType+":"+t.OriginID],
+			Cleaned:  cached[cleanCacheKey(t)],
 		})
 	}
 	return CleanList{Items: items, Total: total, Page: page, PerPage: perPage}, nil

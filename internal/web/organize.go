@@ -160,10 +160,11 @@ func (s *Server) organizeStaged(ctx context.Context, now time.Time) error {
 	ready := tracks[:0]
 	var ids []string
 	for _, t := range tracks {
-		if !s.online.DownloadActive(t) {
-			ready = append(ready, t)
-			ids = append(ids, t.ID)
+		if s.online.DownloadActive(t) {
+			continue
 		}
+		ready = append(ready, t)
+		ids = append(ids, t.ID)
 	}
 	if len(ready) == 0 {
 		return nil

@@ -7,21 +7,22 @@ import (
 	"errors"
 )
 
-const FMPreviewPrefix = "so-fm-"
 const FMName = "AI推荐"
 
 type FMSong struct {
-	ArtistID string `json:"artistId,omitempty"`
-	AlbumID  string `json:"albumId,omitempty"`
-	Album    string `json:"album,omitempty"`
-	Cover    string `json:"cover,omitempty"`
-	ID       string `json:"id"`
-	Title    string `json:"title"`
-	Artist   string `json:"artist"`
-	Duration int    `json:"duration"`
-	Source   string `json:"source"`
-	Prefix   string `json:"-"`
-	RemoteID string `json:"-"`
+	ArtistID      string `json:"artistId,omitempty"`
+	AlbumID       string `json:"albumId,omitempty"`
+	Album         string `json:"album,omitempty"`
+	Cover         string `json:"cover,omitempty"`
+	ID            string `json:"id"`
+	Title         string `json:"title"`
+	Artist        string `json:"artist"`
+	Duration      int    `json:"duration"`
+	Source        string `json:"source"`
+	Prefix        string `json:"-"`
+	RemoteID      string `json:"-"`
+	DownloadState string `json:"downloadState,omitempty"`
+	DownloadError string `json:"-"`
 }
 
 type FMBatch struct {
@@ -33,11 +34,14 @@ type FMBatch struct {
 }
 
 type FMSeed struct {
-	Artist     string `json:"artist"`
-	Title      string `json:"title"`
-	PlayCount  int    `json:"playCount"`
-	Starred    bool   `json:"starred"`
-	LastPlayed string `json:"lastPlayed,omitempty"`
+	Artist         string  `json:"artist"`
+	Title          string  `json:"title"`
+	PlayCount      int     `json:"playCount"`
+	Starred        bool    `json:"starred"`
+	LastPlayed     string  `json:"lastPlayed,omitempty"`
+	ListenRatio    float64 `json:"listenRatio,omitempty"`
+	CompletedPlays int     `json:"completedPlays,omitempty"`
+	AvgListenedSec int     `json:"avgListenedSec,omitempty"`
 }
 
 type FMMatch struct {
@@ -189,30 +193,6 @@ func (s *Store) PublishFM(ctx context.Context, uid string, m FMMix, b FMBatch) e
 	return tx.Commit()
 }
 
-// Reserve the eventual library ID before exposing a preview. Existing tracks
-// (including missing files) keep their original identity.
-func (s *Store) ReserveFM(ctx context.Context, t FMSong) (string, error) {
-	var id string
-	err := s.db.QueryRowContext(ctx, `insert into fm_preview(id,source,remote_id,prefix,title,artist,duration)
- select ?,?,?,?,?,?,? where not exists(select 1 from track where origin_type=? and origin_id=?)
- on conflict(source,remote_id) do update set title=excluded.title,artist=excluded.artist,duration=excluded.duration returning id`,
-		FMPreviewPrefix+NewID(), t.Source, t.RemoteID, t.Prefix, t.Title, t.Artist, t.Duration, t.Source, t.RemoteID).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		local, e := s.TrackByOrigin(ctx, t.Source, t.RemoteID)
-		if e != nil {
-			return "", e
-		}
-		return local.ID, nil
-	}
-	return id, err
-}
-
-func (s *Store) FMPreview(ctx context.Context, id string) (FMSong, error) {
-	t := FMSong{ID: id}
-	err := s.db.QueryRowContext(ctx, `select source,remote_id,prefix,title,artist,duration from fm_preview where id=?`, id).Scan(&t.Source, &t.RemoteID, &t.Prefix, &t.Title, &t.Artist, &t.Duration)
-	return t, err
-}
-
 // Merge scrobbles submitted under an online reference and its local ID.
 // Reserve half the sample for repeat listens; fill the rest by recent activity.
 func (s *Store) FMSeeds(ctx context.Context, uid string) ([]FMSeed, error) {
@@ -225,14 +205,30 @@ func (s *Store) FMSeeds(ctx context.Context, uid string) ([]FMSeed, error) {
  when spx.origin_type is not null then (select id from track where origin_type<>'' and origin_type=spx.origin_type and origin_id=substr(a.item_id,instr(a.item_id,':')+1))
  else a.item_id end
  left join artist ar on ar.id=t.artist_id
- left join fm_preview p on p.id=a.item_id where a.user_id=? and a.item_type='track'
+ left join plugin_track p on p.id=a.item_id where a.user_id=? and a.item_type='track'
  and (t.id is not null or p.id is not null) and (a.starred_at<>'' or a.play_count>0)
  group by coalesce(t.id,p.id)
  ), ranked as (
  select *,max(played,starred) activity,row_number() over (order by plays desc,max(played,starred) desc,id) freq from history
  ), selected as (
  select * from ranked order by (freq<=20 and plays>1) desc,activity desc,id limit 40
- ) select title,artist,plays,starred<>'',substr(played,1,10) from selected order by activity desc,id`, uid)
+ ), listening as (
+ select e.song_id,
+   avg(case
+     when coalesce(tr.duration, pv.duration, 0) > 0 then
+       min(cast(e.listened_ms as real) / (coalesce(tr.duration, pv.duration, 0) * 1000.0), 1.0)
+     when e.completed <> 0 then 1.0 else 0.0 end) ratio,
+   sum(case when e.completed <> 0 then 1 else 0 end) completed,
+   cast(coalesce(avg(e.listened_ms), 0) / 1000.0 as integer) avg_sec
+ from playback_events e
+ left join track tr on tr.id = e.song_id
+ left join plugin_track pv on pv.id = e.song_id
+ where e.user_id = ?
+ group by e.song_id
+ ) select s.title,s.artist,s.plays,s.starred<>'',substr(s.played,1,10),
+   coalesce(l.ratio,0),coalesce(l.completed,0),coalesce(l.avg_sec,0)
+ from selected s left join listening l on l.song_id=s.id
+ order by s.activity desc,s.id`, uid, uid)
 	if err != nil {
 		return nil, err
 	}
@@ -240,7 +236,8 @@ func (s *Store) FMSeeds(ctx context.Context, uid string) ([]FMSeed, error) {
 	var out []FMSeed
 	for rows.Next() {
 		var t FMSeed
-		if err := rows.Scan(&t.Title, &t.Artist, &t.PlayCount, &t.Starred, &t.LastPlayed); err != nil {
+		if err := rows.Scan(&t.Title, &t.Artist, &t.PlayCount, &t.Starred, &t.LastPlayed,
+			&t.ListenRatio, &t.CompletedPlays, &t.AvgListenedSec); err != nil {
 			return nil, err
 		}
 		out = append(out, t)

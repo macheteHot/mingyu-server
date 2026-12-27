@@ -351,10 +351,11 @@ func TestRadioFMStation(t *testing.T) {
 	ctx := t.Context()
 
 	previewSong := store.FMSong{Title: "Preview", Source: "example", Prefix: "ex", RemoteID: "abcdefghijk"}
-	previewID, err := env.store.ReserveFM(ctx, previewSong)
+	pt, err := env.store.EnsurePluginTrack(ctx, "example", "ex", "abcdefghijk", previewSong.Title, previewSong.Artist, 99)
 	if err != nil {
-		t.Fatalf("reserve FM preview: %v", err)
+		t.Fatalf("reserve plugin track: %v", err)
 	}
+	previewID := pt.ID
 	previewSong.ID = previewID
 	previewSong.Duration = 99
 
@@ -425,8 +426,8 @@ func TestRadioFMStation(t *testing.T) {
 	}
 	preview := first.Items[1]
 	if preview.ID != previewID || preview.Title != "Preview" || preview.Source != "example" ||
-		!preview.Streamable || preview.Downloadable || preview.CoverArt != "fm-cover-v1" ||
-		preview.Album != store.FMName || preview.Duration != 99 || !preview.Starred {
+		!preview.Streamable || !preview.Temporary || preview.MetadataPending || preview.DownloadState != "" ||
+		preview.Duration != 99 || !preview.Starred {
 		t.Fatalf("fm preview song = %+v", preview)
 	}
 	for _, item := range first.Items {

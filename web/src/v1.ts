@@ -13,7 +13,6 @@ export type V1Page<T> = {
 export type V1Song = {
   id: string
   title: string
-  sortTitle: string
   artistId: string
   artist: string
   displayArtist: string
@@ -23,7 +22,6 @@ export type V1Song = {
   track: number
   discNumber: number
   year: number
-  genre: string
   genres?: { name: string }[]
   coverArt: string
   duration: number
@@ -37,9 +35,10 @@ export type V1Song = {
   channels: number
   source: string
   temporary?: boolean
+  downloadState?: string
+  metadataPending?: boolean
   instrumental?: boolean
   streamable: boolean
-  downloadable: boolean
   starred: boolean
   starredAt: string | null
   playCount: number
@@ -322,6 +321,16 @@ export type V1LyricRequestResponse = {
   issueId?: string
 }
 
+export type V1SongProcessing = {
+  state: string
+  metadataPending?: boolean
+  shouldWait?: boolean
+  retryAfterMs?: number
+  error?: string
+  cleanup?: { state?: string; reason?: string }
+  lyrics?: { state?: string }
+}
+
 export function coverUrl(id?: string | null, version?: string | number) {
   if (!id) return ''
   const q = version !== undefined && version !== '' ? `?v=${encodeURIComponent(String(version))}` : ''
@@ -349,6 +358,9 @@ export function toPlayerSong(s: V1Song): PlayerSong {
     cover: s.coverArt || undefined,
     source: s.source || 'local',
     local: !s.source || s.source === 'local',
+    temporary: s.temporary || undefined,
+    downloadState: s.downloadState || undefined,
+    metadataPending: s.metadataPending || undefined,
     instrumental: Boolean(s.instrumental),
     played: s.lastPlayedAt || undefined,
     count: s.playCount || undefined,

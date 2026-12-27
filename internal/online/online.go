@@ -92,6 +92,7 @@ type downloadJob struct {
 	dir      string // incoming directory, set before the download starts
 	filePath string // final library path, set when the download finishes
 	err      error
+	priority bool // started by the currently playing song
 	done     chan struct{}
 }
 
@@ -132,6 +133,27 @@ func (j *downloadJob) result() (string, error) {
 	return j.filePath, j.err
 }
 
+func (j *downloadJob) setPriority(priority bool) {
+	j.mu.Lock()
+	if priority {
+		j.priority = true
+	}
+	j.mu.Unlock()
+}
+
+func (j *downloadJob) isPriority() bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.priority
+}
+
+type downloadRequest struct {
+	key    string
+	prefix string
+	id     string
+	job    *downloadJob
+}
+
 type Service struct {
 	fmRunning  sync.Map
 	fmSlot     chan struct{}
@@ -160,7 +182,10 @@ type Service struct {
 	shareCache      map[string]shareCacheEntry
 	dlMu            sync.Mutex
 	jobs            map[string]*downloadJob
-	dlSem           chan struct{}
+	dlHigh          []*downloadRequest
+	dlNormal        []*downloadRequest
+	dlRunning       int
+	dlConcurrency   int
 	cacheDir        string
 	cacheMu         sync.Mutex
 	cacheJobs       map[string]*playbackCacheJob
@@ -180,14 +205,18 @@ type Service struct {
 	// searchHandlers is the ordered search plugin pipeline (see search.go).
 	searchHandlers []SearchHandler
 
-	cleanMu        sync.Mutex
-	cleanRunning   bool
-	cleanTotal     int
-	cleanDone      int
-	lastCleanAt    time.Time
-	lastCleanCount int
-	lastCleanError string
-	onCleanDone    func()
+	cleanMu           sync.Mutex
+	cleanRunning      bool
+	cleanTotal        int
+	cleanDone         int
+	lastCleanAt       time.Time
+	lastCleanCount    int
+	lastCleanError    string
+	onCleanDone       func()
+	cleanCfgMu        sync.Mutex
+	cleanNotify       chan struct{}
+	artistCoverNotify chan struct{}
+	cleanActive       map[string]bool
 
 	previewMu sync.Mutex
 	previews  map[string]pendingCleanPreview
@@ -210,32 +239,34 @@ func New(cfg config.External, dataDir, libraryDir string, st *store.Store, aiSvc
 	}
 	minFree, _ := disk.ParseSize(cfg.MinFreeSpace)
 	s := &Service{
-		dlSem:          make(chan struct{}, concurrency),
-		cfg:            cfg,
-		fmSlot:         make(chan struct{}, 1),
-		dataDir:        dataDir,
-		libraryDir:     libraryDir,
-		minFree:        minFree,
-		log:            log,
-		scanner:        sc,
-		ai:             aiSvc,
-		store:          st,
-		lyrics:         lyrics,
-		sources:        map[string]*Chain{},
-		byPrefix:       map[string]*Chain{},
-		pluginRuntimes: map[string]*pluginRuntime{},
-		searchCache:    map[string]searchEntry{},
-		trackCache:     map[string]trackEntry{},
-		shareCache:     map[string]shareCacheEntry{},
-		jobs:           map[string]*downloadJob{},
-		cacheDir:       filepath.Join(dataDir, "cache"),
-		cacheJobs:      map[string]*playbackCacheJob{},
-		prepareJobs:    map[string]*playbackPrepareJob{},
-		coverJobs:      map[string]*onlineCoverJob{},
-		coverRefs:      map[string]onlineCoverRef{},
-		cooldown:       map[string]time.Time{},
-		throttle:       newSearchThrottle(),
-		rankPending:    map[string]bool{},
+		dlConcurrency:     concurrency,
+		cfg:               cfg,
+		fmSlot:            make(chan struct{}, 1),
+		dataDir:           dataDir,
+		libraryDir:        libraryDir,
+		minFree:           minFree,
+		log:               log,
+		scanner:           sc,
+		ai:                aiSvc,
+		store:             st,
+		lyrics:            lyrics,
+		sources:           map[string]*Chain{},
+		byPrefix:          map[string]*Chain{},
+		pluginRuntimes:    map[string]*pluginRuntime{},
+		searchCache:       map[string]searchEntry{},
+		trackCache:        map[string]trackEntry{},
+		shareCache:        map[string]shareCacheEntry{},
+		jobs:              map[string]*downloadJob{},
+		cacheDir:          filepath.Join(dataDir, "cache"),
+		cacheJobs:         map[string]*playbackCacheJob{},
+		prepareJobs:       map[string]*playbackPrepareJob{},
+		coverJobs:         map[string]*onlineCoverJob{},
+		coverRefs:         map[string]onlineCoverRef{},
+		cooldown:          map[string]time.Time{},
+		throttle:          newSearchThrottle(),
+		rankPending:       map[string]bool{},
+		cleanNotify:       make(chan struct{}, 1),
+		artistCoverNotify: make(chan struct{}, 1),
 	}
 	// Load HTTP plugins. A plugin that fails to start is skipped; it never
 	// prevents the core from starting.

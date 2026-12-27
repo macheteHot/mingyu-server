@@ -97,7 +97,6 @@ export const en: Record<string, string> = {
   只显示有真实逐字时间轴的歌曲: 'Show only songs with true word-level timestamps',
   '逐字歌词 {0} 首': 'Word-level lyrics: {0}',
   歌词来源与自动任务: 'Lyric sources and automatic jobs',
-  下载后自动补全: 'Auto-backfill after download',
   外文自动翻译: 'Auto-translate foreign lyrics',
   '加载中…': 'Loading…',
   补全进度: 'Backfill progress',

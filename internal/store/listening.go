@@ -9,12 +9,17 @@ import (
 // StarKeys maps each playable representation of a favorite to the ID used
 // for edits. This includes pre-download references left in older queues.
 func (s *Store) StarKeys(ctx context.Context, uid string) (map[string]string, error) {
-	rows, err := s.db.QueryContext(ctx, `select a.item_id,coalesce(t.id,a.item_id),coalesce((select sp.prefix||':'||t.origin_id from source_prefix sp where sp.origin_type=t.origin_type and sp.is_primary=1 limit 1),p.prefix||':'||p.remote_id,'')
+	rows, err := s.db.QueryContext(ctx, `select a.item_id,
+ coalesce(t.id,p.id,a.item_id) id,
+ coalesce((select sp.prefix||':'||t.origin_id from source_prefix sp where sp.origin_type=t.origin_type and sp.is_primary=1 limit 1),
+          p.prefix||':'||p.remote_id,'') ref
  from annotation a
  left join source_prefix spx on instr(a.item_id,':')>0 and spx.prefix=substr(a.item_id,1,instr(a.item_id,':')-1)
  left join track t on t.id=case
  when spx.origin_type is not null then (select id from track where origin_type<>'' and origin_type=spx.origin_type and origin_id=substr(a.item_id,instr(a.item_id,':')+1))
- else a.item_id end left join fm_preview p on p.id=a.item_id
+ else a.item_id end
+ left join plugin_track p on p.id=a.item_id
+   or (spx.origin_type is not null and p.source=spx.origin_type and p.remote_id=substr(a.item_id,instr(a.item_id,':')+1))
  where a.user_id=? and a.item_type='track' and a.starred_at<>''`, uid)
 	if err != nil {
 		return nil, err
@@ -68,7 +73,7 @@ func (s *Store) Listening(ctx context.Context, uid, kind string, limit int) ([]L
  where a.user_id=? and a.item_type='track' group by coalesce(real.id,a.item_id)),
  taste as (select x.artist_id,sum(min(5,h.plays)+case when h.starred<>'' then 5 else 0 end) score from history h join track x on x.id=h.id group by x.artist_id),
  songs as (select id,title,artist_id,album_id,duration,created_at,1 local,'' artist,'local' source from track where missing=0 and file_path<>''
- union all select p.id,p.title,'','',p.duration,'',0,p.artist,p.source from fm_preview p join history h on p.id=h.id where ? in ('favorites','history','frequent') and not exists(select 1 from track x where x.id=p.id))
+ union all select p.id,p.title,'','',p.duration,'',0,p.artist,p.source from plugin_track p join history h on p.id=h.id where ? in ('favorites','history','frequent') and not exists(select 1 from track x where x.id=p.id))
  select t.id,t.title,coalesce(ar.name,t.artist),t.artist_id,coalesce(al.name,''),t.album_id,coalesce(al.cover_art_id,''),t.duration,coalesce(h.plays,0),coalesce(h.played,''),t.local,t.source
  from songs t left join history h on h.id=t.id left join artist ar on ar.id=t.artist_id left join album al on al.id=t.album_id left join taste on taste.artist_id=t.artist_id where `+where+` order by `+order+` limit ?`, uid, kind, limit)
 	if err != nil {

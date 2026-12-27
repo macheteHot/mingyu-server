@@ -264,6 +264,8 @@ components:
           type: number
         id:
           type: string
+        metadataPending:
+          type: boolean
         name:
           type: string
         songCount:
@@ -281,6 +283,7 @@ components:
         - songCount
         - duration
         - cover
+        - metadataPending
       type: object
     BrowseArtist:
       properties:
@@ -297,6 +300,8 @@ components:
           type: string
         name:
           type: string
+        portraitPending:
+          type: boolean
         songCount:
           format: int64
           type: integer
@@ -306,6 +311,7 @@ components:
         - cover
         - albumCount
         - songCount
+        - portraitPending
       type: object
     BrowseCounts:
       properties:
@@ -394,6 +400,8 @@ components:
           type: string
         locked:
           type: boolean
+        metadataPending:
+          type: boolean
         note:
           type: string
         originId:
@@ -443,6 +451,7 @@ components:
         - note
         - cover
         - createdAt
+        - metadataPending
       type: object
     Capabilities:
       properties:
@@ -600,10 +609,6 @@ components:
           type: string
         discover:
           type: boolean
-        pending:
-          additionalProperties:
-            type: boolean
-          type: object
         running:
           type: boolean
         starred:
@@ -616,7 +621,6 @@ components:
         - batches
         - running
         - starred
-        - pending
       type: object
     FMSongDTO:
       properties:
@@ -629,6 +633,8 @@ components:
         artistId:
           type: string
         cover:
+          type: string
+        downloadState:
           type: string
         duration:
           format: int64
@@ -1643,10 +1649,6 @@ components:
           type: string
         note:
           type: string
-        pending:
-          additionalProperties:
-            type: boolean
-          type: object
         seed:
           format: int64
           type: integer
@@ -2064,13 +2066,11 @@ components:
           type: integer
         displayArtist:
           type: string
-        downloadable:
-          type: boolean
+        downloadState:
+          type: string
         duration:
           format: double
           type: number
-        genre:
-          type: string
         genres:
           items:
             $ref: '#/components/schemas/GenreRef'
@@ -2087,6 +2087,8 @@ components:
           anyOf:
             - $ref: '#/components/schemas/LyricRequestInfo'
             - type: "null"
+        metadataPending:
+          type: boolean
         playCount:
           format: int64
           type: integer
@@ -2096,8 +2098,6 @@ components:
         size:
           format: int64
           type: integer
-        sortTitle:
-          type: string
         source:
           type: string
         starred:
@@ -2123,7 +2123,6 @@ components:
       required:
         - id
         - title
-        - sortTitle
         - artistId
         - artist
         - displayArtist
@@ -2133,7 +2132,6 @@ components:
         - track
         - discNumber
         - year
-        - genre
         - genres
         - coverArt
         - duration
@@ -2149,7 +2147,6 @@ components:
         - temporary
         - instrumental
         - streamable
-        - downloadable
         - starred
         - starredAt
         - playCount
@@ -3466,7 +3463,7 @@ paths:
         - Favorites
   /api/v1/favorites/{type}/{id}:
     delete:
-      description: Idempotently clears an item's starred state. For songs, virtual source references (prefix:id and FM preview ids) are cleared when sources are enabled. Unknown ids return 404; invalid types return 422.
+      description: Idempotently clears an item's starred state. For songs, plugin temporary song ids (and legacy source references) are cleared when sources are enabled. Unknown ids return 404; invalid types return 422.
       operationId: deleteFavoriteUnstar
       parameters:
         - description: 'Favorite item type: songs, albums or artists'
@@ -3475,7 +3472,7 @@ paths:
           required: true
           schema:
             type: string
-        - description: Library item id, or a virtual online song id (prefix:id / FM preview)
+        - description: Library item id, or a plugin temporary song id (or legacy source reference)
           in: path
           name: id
           required: true
@@ -3528,7 +3525,7 @@ paths:
       tags:
         - Favorites
     put:
-      description: Idempotently marks an item as starred. For songs, virtual source references (prefix:id and FM preview ids) are accepted when sources are enabled; starring a virtual source track also requests its download into the library. Unknown ids return 404; invalid types return 422.
+      description: Idempotently marks an item as starred. For songs, plugin temporary song ids (and legacy source references) are accepted when sources are enabled; starring a temporary song also requests its download into the library. Unknown ids return 404; invalid types return 422.
       operationId: putFavoriteStar
       parameters:
         - description: 'Favorite item type: songs, albums or artists'
@@ -3537,7 +3534,7 @@ paths:
           required: true
           schema:
             type: string
-        - description: Library item id, or a virtual online song id (prefix:id / FM preview)
+        - description: Library item id, or a plugin temporary song id (or legacy source reference)
           in: path
           name: id
           required: true
@@ -3591,7 +3588,7 @@ paths:
         - Favorites
   /api/v1/fm:
     get:
-      description: Returns the caller's FM mix with batches, running/starred/pending maps and local-library enrichment; missing local tracks are omitted. With query cover=1 returns the FM JPEG cover image instead. With query log=<changed> returns that batch's private recommendation log (404 when missing or expired). Responses are private and not cached; POST /api/v1/fm is used for actions.
+      description: Returns the caller's FM mix with batches, running/starred maps and local-library enrichment; missing local tracks are omitted. With query cover=1 returns the FM JPEG cover image instead. With query log=<changed> returns that batch's private recommendation log (404 when missing or expired). Responses are private and not cached; POST /api/v1/fm is used for actions.
       operationId: getGetFM
       parameters:
         - description: Set to 1 to return the FM JPEG cover image
@@ -3651,7 +3648,7 @@ paths:
       tags:
         - FM
     post:
-      description: 'Performs one FM action on the caller''s current mix: {id, star} stars/unstars a song id present in the current batches (FM previews queue a library download on star); {discover} persists the AI discovery preference and triggers a refresh; {refresh:true} triggers a refresh. A refresh already running returns 409. Success returns 204.'
+      description: 'Performs one FM action on the caller''s current mix: {id, star} stars/unstars a song id present in the current batches (plugin temporary songs queue a library download on star); {discover} persists the AI discovery preference and triggers a refresh; {refresh:true} triggers a refresh. A refresh already running returns 409. Success returns 204.'
       operationId: postPostFM
       requestBody:
         content:
@@ -4166,7 +4163,7 @@ paths:
         - Library
   /api/v1/me/listening:
     get:
-      description: 'Web SPA listening projections for the caller: history (most recently played first), favorites (starred tracks, newest star first), frequent (most played first), unplayed, radio (relevance-weighted random) or new (newest added first; default). kind defaults to new. limit defaults to 20000 and is capped at 20000; offset defaults to 0. Local library rows are returned as full Song DTOs; FM preview rows without a library track are returned as minimal playable Song DTOs (streamable=true, downloadable=false). total equals the matching count when fully fetched, or one past the returned page when more rows remain.'
+      description: 'Web SPA listening projections for the caller: history (most recently played first), favorites (starred tracks, newest star first), frequent (most played first), unplayed, radio (relevance-weighted random) or new (newest added first; default). kind defaults to new. limit defaults to 20000 and is capped at 20000; offset defaults to 0. Local library rows are returned as full Song DTOs; plugin temporary songs without a library track use the same Song DTO shape (temporary=true, streamable=true). total equals the matching count when fully fetched, or one past the returned page when more rows remain.'
       operationId: getMeListening
       parameters:
         - description: history, favorites, frequent, radio, unplayed or new (default new)
@@ -4545,7 +4542,7 @@ paths:
         - Me
   /api/v1/me/stars:
     get:
-      description: 'Returns the caller''s starred track alias map: every playable representation (local id, virtual online ref such as prefix:id, or FM preview id) mapped to the canonical id used for edits. Mirrors the stars field of /api/admin/player/music?kind=state.'
+      description: 'Returns the caller''s starred track alias map: every playable representation (local id, plugin temporary song id, or legacy source reference) mapped to the canonical id used for edits. Mirrors the stars field of /api/admin/player/music?kind=state.'
       operationId: getMeStars
       responses:
         "200":
@@ -5787,7 +5784,7 @@ paths:
         - Radio
   /api/v1/radio/stations/{id}/tracks:
     get:
-      description: 'Returns one stateless page of standard Song items for station id "fm", "random", "genre:<name>" or "artist:<artistId>". The fm station builds its queue from stored FM batches newest batch first, deduping by song id and preferring local library metadata for existing tracks; preview entries are marked streamable and downloadable=false, and starred previews still downloading appear in pending. Shuffled stations use a deterministic order derived from the signed 64-bit seed (random/genre/artist; fm uses 0). Pagination is stateless: when hasMore is true the cursor is an opaque base64url JSON token carrying the station id, seed and next offset; supplying cursor overrides seed and preserves the shuffled order. Responses are private and not cached. Unknown stations, empty genre stations and artists without playable tracks return 404; invalid cursor/seed values return 422; fm returns 503 when the online FM service is unavailable. FM star/discover/refresh actions remain on /api/v1/fm.'
+      description: 'Returns one stateless page of standard Song items for station id "fm", "random", "genre:<name>" or "artist:<artistId>". The fm station builds its queue from stored FM batches newest batch first, deduping by song id and preferring local library metadata for existing tracks; plugin temporary entries are marked streamable with the shared temporary-song id and carry downloadState when downloading or failed. Shuffled stations use a deterministic order derived from the signed 64-bit seed (random/genre/artist; fm uses 0). Pagination is stateless: when hasMore is true the cursor is an opaque base64url JSON token carrying the station id, seed and next offset; supplying cursor overrides seed and preserves the shuffled order. Responses are private and not cached. Unknown stations, empty genre stations and artists without playable tracks return 404; invalid cursor/seed values return 422; fm returns 503 when the online FM service is unavailable. FM star/discover/refresh actions remain on /api/v1/fm.'
       operationId: getRadioStationTracks
       parameters:
         - description: 'Station id: fm, random, genre:<name> or artist:<artistId>'
@@ -6380,10 +6377,10 @@ paths:
         - Library
   /api/v1/songs/{id}:
     get:
-      description: Returns a local song, a downloaded virtual source id resolved to its library row, or a resolvable virtual source id (prefix:id) as a source Song when sources are enabled. Unresolvable or unknown ids return 404 not_found.
+      description: Returns a local song, a plugin temporary song (stable so-p-... id or legacy source reference) as a temporary Song when sources are enabled, or a downloaded source reference resolved to its library song. Unresolvable or unknown ids return 404 not_found.
       operationId: getSongDetail
       parameters:
-        - description: Local song id or virtual online ref
+        - description: Local song id, plugin temporary song id, or legacy online source reference
           in: path
           name: id
           required: true
@@ -6983,6 +6980,56 @@ paths:
       summary: Playback decision and signed media URLs
       tags:
         - Media
+  /api/v1/songs/{id}/processing:
+    get:
+      description: Reports processing status for a local song id or a plugin temporary song id (stable so-p-... id or legacy source reference). state is preview/downloading/failed for temporary songs before their library track exists; after download the same id reports indexing/metadata_pending/ready. Top-level state, shouldWait and retryAfterMs are the single polling contract; metadataPending is only set for local tracks waiting for metadata cleanup. cleanup and lyrics carry nested queue states without duplicate polling fields. Responses are not cacheable.
+      operationId: getSongProcessing
+      parameters:
+        - description: Local song id or plugin temporary song id
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties: {}
+                type: object
+          description: Processing status
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Missing or invalid authentication
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Cross-site cookie-authenticated request rejected
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Song not found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unexpected server failure
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
+        - cookieAuth: []
+      summary: Song metadata cleanup and lyric queue status
+      tags:
+        - Library
   /api/v1/songs/{id}/similar:
     get:
       description: Returns songs by the same artist or sharing a genre, excluding the requested song itself.

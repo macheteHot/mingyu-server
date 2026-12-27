@@ -368,10 +368,18 @@ func buildLyricRequestInfo(origin string, outcome store.LyricRequestOutcome, req
 // an explicit conflict instead of creating a task or touching the plugin.
 func (s *Server) rejectTemporaryLyricRequest(w http.ResponseWriter, r *http.Request) bool {
 	id := strings.TrimSpace(r.PathValue("id"))
-	if id == "" || s.online == nil || !s.online.Enabled() {
+	if id == "" {
 		return false
 	}
 	if _, ok := s.resolveTrack(r.Context(), id); ok {
+		return false
+	}
+	if _, ok := s.lookupPluginTrack(r.Context(), id); ok {
+		writeError(w, http.StatusConflict, CodeConflict,
+			"Temporary songs cannot request high-precision lyrics; save the song to the library first", nil)
+		return true
+	}
+	if s.online == nil || !s.online.Enabled() {
 		return false
 	}
 	prefix, sourceID, ok := s.online.ParseRef(id)

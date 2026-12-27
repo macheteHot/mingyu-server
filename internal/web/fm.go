@@ -104,10 +104,10 @@ func (s *Server) handleFM(w http.ResponseWriter, r *http.Request) {
 	for _, id := range ids {
 		starred[id] = ann[id].Starred()
 	}
-	pending := map[string]bool{}
 	for i, b := range m.Batches {
 		available := b.Songs[:0]
 		for _, t := range b.Songs {
+			t.DownloadState = ""
 			if local, ok := tracks[t.ID]; ok && !local.Missing {
 				t.Source = "local"
 				t.ArtistID, t.AlbumID, t.Album = local.ArtistID, local.AlbumID, local.AlbumName
@@ -116,10 +116,8 @@ func (s *Server) handleFM(w http.ResponseWriter, r *http.Request) {
 				}
 			} else if t.Source == "local" {
 				continue
-			} else if starred[t.ID] {
-				if preview, e := s.store.FMPreview(ctx, t.ID); e == nil && s.online.FMDownloading(preview) {
-					pending[t.ID] = true
-				}
+			} else if pt, e := s.store.PluginTrack(ctx, t.ID); e == nil {
+				t.DownloadState = s.online.PluginDownloadState(pt)
 			}
 			available = append(available, t)
 		}
@@ -129,6 +127,5 @@ func (s *Server) handleFM(w http.ResponseWriter, r *http.Request) {
 		store.FMMix
 		Running bool            `json:"running"`
 		Starred map[string]bool `json:"starred"`
-		Pending map[string]bool `json:"pending"`
-	}{m, running, starred, pending})
+	}{m, running, starred})
 }

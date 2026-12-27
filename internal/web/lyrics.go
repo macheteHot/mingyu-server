@@ -458,7 +458,7 @@ func (s *Server) handleLyricParse(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleLyricSettings reads and writes the auto-backfill and provider switches.
+// handleLyricSettings reads and writes the translation and provider switches.
 func (s *Server) handleLyricSettings(w http.ResponseWriter, r *http.Request) {
 	if s.requireAdmin(w, r) == nil {
 		return
@@ -473,7 +473,6 @@ func (s *Server) handleLyricSettings(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, settings)
 	case http.MethodPost:
 		var body struct {
-			Auto      bool `json:"auto"`
 			Translate bool `json:"translate"`
 			Providers []struct {
 				ID      string `json:"id"`
@@ -484,7 +483,7 @@ func (s *Server) handleLyricSettings(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
 			return
 		}
-		settings := lyric.Settings{Auto: body.Auto, Translate: body.Translate}
+		settings := lyric.Settings{Translate: body.Translate}
 		if body.Providers != nil {
 			settings.Providers = make([]lyric.ProviderInfo, 0, len(body.Providers))
 			for _, p := range body.Providers {

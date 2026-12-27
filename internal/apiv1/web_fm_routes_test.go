@@ -127,10 +127,11 @@ func TestFMMixEnrichmentAndPrivateLog(t *testing.T) {
 	ctx := t.Context()
 
 	previewSong := store.FMSong{Title: "Preview", Source: "example", Prefix: "ex", RemoteID: "abcdefghijk"}
-	previewID, err := env.store.ReserveFM(ctx, previewSong)
+	pt, err := env.store.EnsurePluginTrack(ctx, "example", "ex", "abcdefghijk", previewSong.Title, previewSong.Artist, 99)
 	if err != nil {
-		t.Fatalf("reserve FM preview: %v", err)
+		t.Fatalf("reserve plugin track: %v", err)
 	}
+	previewID := pt.ID
 	previewSong.ID = previewID
 	previewSong.Duration = 99
 
@@ -187,8 +188,8 @@ func TestFMMixEnrichmentAndPrivateLog(t *testing.T) {
 	if resp.Starred["so-1"] != true || resp.Starred[previewID] != false {
 		t.Fatalf("starred = %+v", resp.Starred)
 	}
-	if resp.Pending == nil || len(resp.Pending) != 0 {
-		t.Fatalf("pending = %+v", resp.Pending)
+	if strings.Contains(rec.Body.String(), `"pending"`) {
+		t.Fatalf("FM mix still exposes pending map: %s", rec.Body.String())
 	}
 	batchResp := resp.Batches[0]
 	if batchResp.Changed == "" || batchResp.Note != "AI 推荐" || !batchResp.HasLog || len(batchResp.Songs) != 2 {
@@ -210,7 +211,8 @@ func TestFMMixEnrichmentAndPrivateLog(t *testing.T) {
 		gotLocal.Title != "Song One" || gotLocal.Artist != "Artist One" || gotLocal.Duration != 180 {
 		t.Fatalf("local song = %+v", gotLocal)
 	}
-	if gotPreview == nil || gotPreview.Source != "example" || gotPreview.Title != "Preview" || gotPreview.Duration != 99 {
+	if gotPreview == nil || gotPreview.Source != "example" || gotPreview.Title != "Preview" ||
+		gotPreview.Duration != 99 || gotPreview.DownloadState != "" {
 		t.Fatalf("preview song = %+v", gotPreview)
 	}
 
@@ -254,10 +256,11 @@ func TestFMPostActionsAndValidation(t *testing.T) {
 
 	// Publish an explicit batch containing so-1 and a preview so POST actions have known ids.
 	previewSong := store.FMSong{Title: "Preview", Source: "example", Prefix: "ex", RemoteID: "abcdefghijk"}
-	previewID, err := env.store.ReserveFM(ctx, previewSong)
+	pt, err := env.store.EnsurePluginTrack(ctx, "example", "ex", "abcdefghijk", previewSong.Title, previewSong.Artist, 0)
 	if err != nil {
-		t.Fatalf("reserve preview: %v", err)
+		t.Fatalf("reserve plugin track: %v", err)
 	}
+	previewID := pt.ID
 	previewSong.ID = previewID
 	currentMix, err := env.store.FMMix(ctx, env.user.ID)
 	if err != nil {

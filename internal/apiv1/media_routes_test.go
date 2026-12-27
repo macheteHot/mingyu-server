@@ -653,6 +653,9 @@ func TestMediaURLMint(t *testing.T) {
 
 func TestMediaCover(t *testing.T) {
 	env := newTestEnv(t)
+	if _, err := env.store.DB().Exec(`update track set locked = 1`); err != nil {
+		t.Fatal(err)
+	}
 	want := "\xff\xd8\xff\xe0cover-al-1\xff\xd9"
 
 	rec := env.request(t, http.MethodGet, "/api/v1/covers/al-1", nil, nil)

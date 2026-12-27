@@ -186,7 +186,7 @@ func webAuthRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/me/listening",
 			Summary:     "Web listening lists and history",
-			Description: "Web SPA listening projections for the caller: history (most recently played first), favorites (starred tracks, newest star first), frequent (most played first), unplayed, radio (relevance-weighted random) or new (newest added first; default). kind defaults to new. limit defaults to 20000 and is capped at 20000; offset defaults to 0. Local library rows are returned as full Song DTOs; FM preview rows without a library track are returned as minimal playable Song DTOs (streamable=true, downloadable=false). total equals the matching count when fully fetched, or one past the returned page when more rows remain.",
+			Description: "Web SPA listening projections for the caller: history (most recently played first), favorites (starred tracks, newest star first), frequent (most played first), unplayed, radio (relevance-weighted random) or new (newest added first; default). kind defaults to new. limit defaults to 20000 and is capped at 20000; offset defaults to 0. Local library rows are returned as full Song DTOs; plugin temporary songs without a library track use the same Song DTO shape (temporary=true, streamable=true). total equals the matching count when fully fetched, or one past the returned page when more rows remain.",
 			Tag:         TagPlayback,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleMeListening,
@@ -229,7 +229,7 @@ func webAuthRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/me/stars",
 			Summary:     "Star alias map for Web liked state",
-			Description: "Returns the caller's starred track alias map: every playable representation (local id, virtual online ref such as prefix:id, or FM preview id) mapped to the canonical id used for edits. Mirrors the stars field of /api/admin/player/music?kind=state.",
+			Description: "Returns the caller's starred track alias map: every playable representation (local id, plugin temporary song id, or legacy source reference) mapped to the canonical id used for edits. Mirrors the stars field of /api/admin/player/music?kind=state.",
 			Tag:         TagFavorites,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleMeStars,
@@ -734,14 +734,10 @@ func (s *Server) listeningSongList(ctx context.Context, userID string, rows []st
 		return nil, err
 	}
 	localTracks := make([]store.Track, 0, len(tracks))
-	added := make(map[string]bool, len(tracks))
 	for _, row := range rows {
-		t, ok := tracks[row.ID]
-		if !ok || added[row.ID] {
-			continue
+		if t, ok := tracks[row.ID]; ok {
+			localTracks = append(localTracks, t)
 		}
-		added[row.ID] = true
-		localTracks = append(localTracks, t)
 	}
 	localSongs, err := s.SongList(ctx, userID, localTracks)
 	if err != nil {
@@ -751,18 +747,22 @@ func (s *Server) listeningSongList(ctx context.Context, userID string, rows []st
 	for _, song := range localSongs {
 		localByID[song.ID] = song
 	}
-	nonLocalIDs := make([]string, 0)
+	pluginMap, err := s.store.ListPluginTracks(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	pluginList := make([]store.PluginTrack, 0, len(pluginMap))
 	for _, row := range rows {
-		if _, ok := localByID[row.ID]; !ok {
-			nonLocalIDs = append(nonLocalIDs, row.ID)
+		if _, local := tracks[row.ID]; local {
+			continue
+		}
+		if pt, ok := pluginMap[row.ID]; ok {
+			pluginList = append(pluginList, pt)
 		}
 	}
-	ann := map[string]store.Annotation{}
-	if len(nonLocalIDs) > 0 {
-		ann, err = s.store.Annotations(ctx, userID, "track", nonLocalIDs)
-		if err != nil {
-			return nil, err
-		}
+	pluginSongs, err := s.pluginSongsForUser(ctx, userID, pluginList)
+	if err != nil {
+		return nil, err
 	}
 	stars, err := s.store.StarKeys(ctx, userID)
 	if err != nil {
@@ -778,37 +778,14 @@ func (s *Server) listeningSongList(ctx context.Context, userID string, rows []st
 			items = append(items, song)
 			continue
 		}
-		song := Song{
-			ID:            row.ID,
-			Title:         row.Title,
-			SortTitle:     row.Title,
-			ArtistID:      row.ArtistID,
-			Artist:        row.Artist,
-			DisplayArtist: row.Artist,
-			AlbumID:       row.AlbumID,
-			Album:         row.Album,
-			AlbumArtist:   row.Artist,
-			Genres:        []GenreRef{},
-			CoverArt:      s.coverArtRef(row.Cover),
-			Duration:      row.Duration,
-			Source:        row.Source,
-			Streamable:    true,
-			Downloadable:  false,
-			PlayCount:     row.Count,
-			LastPlayedAt:  stringPtrOrNil(row.Played),
+		if song, ok := pluginSongs[row.ID]; ok {
+			song.PlayCount = row.Count
+			song.LastPlayedAt = stringPtrOrNil(row.Played)
+			if _, starred := stars[row.ID]; starred {
+				song.Starred = true
+			}
+			items = append(items, song)
 		}
-		if song.Source == "" {
-			song.Source = "local"
-		}
-		if a, ok := ann[row.ID]; ok && a.StarredAt != "" {
-			song.Starred = true
-			v := a.StarredAt
-			song.StarredAt = &v
-		}
-		if _, starred := stars[row.ID]; starred {
-			song.Starred = true
-		}
-		items = append(items, song)
 	}
 	return items, nil
 }

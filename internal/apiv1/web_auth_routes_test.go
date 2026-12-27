@@ -12,12 +12,13 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/macheteHot/mingyu-server/internal/store"
 	"time"
 
 	"github.com/macheteHot/mingyu-server/internal/config"
 	"github.com/macheteHot/mingyu-server/internal/libraryfs"
 	"github.com/macheteHot/mingyu-server/internal/online"
-	"github.com/macheteHot/mingyu-server/internal/store"
 )
 
 func TestWebAuthServerInfoFlags(t *testing.T) {
@@ -285,13 +286,11 @@ func TestWebAuthListening(t *testing.T) {
 	mustStar("so-1")
 	mustStar("so-2")
 
-	previewID, err := env.store.ReserveFM(ctx, store.FMSong{
-		Source: "example", Prefix: "ex", RemoteID: "previewvid",
-		Title: "Preview Song", Artist: "Preview Artist", Duration: 90,
-	})
+	pt, err := env.store.EnsurePluginTrack(ctx, "example", "ex", "previewvid", "Preview Song", "Preview Artist", 90)
 	if err != nil {
-		t.Fatalf("reserve preview: %v", err)
+		t.Fatalf("reserve plugin track: %v", err)
 	}
+	previewID := pt.ID
 	mustStar(previewID)
 	mustPlay(previewID, base.Add(6*time.Minute))
 
@@ -325,7 +324,7 @@ func TestWebAuthListening(t *testing.T) {
 	localSong := history.Items[1] // so-3
 	if localSong.Title != "Song Three" || localSong.Artist != "Artist Two" || localSong.Album != "Album Two" ||
 		localSong.CoverArt != env.coverRef("al-2") || localSong.Duration != 220 || localSong.Source != "local" ||
-		!localSong.Streamable || !localSong.Downloadable || localSong.PlayCount != 3 ||
+		!localSong.Streamable || localSong.PlayCount != 3 ||
 		localSong.LastPlayedAt == nil || *localSong.LastPlayedAt != base.Add(5*time.Minute).Format(time.RFC3339) ||
 		localSong.Starred || len(localSong.Genres) != 1 || localSong.Genres[0].Name != "Jazz" {
 		t.Fatalf("local listening song = %+v", localSong)
@@ -338,7 +337,8 @@ func TestWebAuthListening(t *testing.T) {
 	preview := history.Items[0]
 	if preview.ID != previewID || preview.Title != "Preview Song" || preview.Artist != "Preview Artist" ||
 		preview.Duration != 90 || preview.Source != "example" || !preview.Streamable ||
-		preview.Downloadable || !preview.Starred || preview.PlayCount != 1 ||
+		!preview.Temporary || preview.MetadataPending || preview.DownloadState != "" ||
+		!preview.Starred || preview.PlayCount != 1 ||
 		preview.LastPlayedAt == nil || *preview.LastPlayedAt != base.Add(6*time.Minute).Format(time.RFC3339) ||
 		preview.Genres == nil {
 		t.Fatalf("preview listening song = %+v", preview)
@@ -409,7 +409,7 @@ func TestWebAuthListening(t *testing.T) {
 	if page.Limit != 20000 || len(page.Items) != 4 {
 		t.Fatalf("history capped limit = %+v", page)
 	}
-	// Default kind is new: only library tracks, no FM previews.
+	// Default kind is new: only library tracks, no plugin temporary songs.
 	page = getListening("")
 	if len(page.Items) != 3 {
 		t.Fatalf("default listening = %+v", page)
@@ -512,11 +512,11 @@ func TestWebAuthStarsAndFrequentArtists(t *testing.T) {
 	if len(artists.Items) != 2 {
 		t.Fatalf("frequent artists = %+v", artists)
 	}
-	if a := artists.Items[0]; a.ID != "ar-1" || a.Name != "Artist One" || a.CoverArt != env.coverRef("al-1") ||
+	if a := artists.Items[0]; a.ID != "ar-1" || a.Name != "Artist One" || a.CoverArt != "" ||
 		a.AlbumCount != 1 || a.SongCount != 2 {
 		t.Fatalf("first frequent artist = %+v", a)
 	}
-	if a := artists.Items[1]; a.ID != "ar-2" || a.Name != "Artist Two" || a.CoverArt != env.coverRef("al-2") ||
+	if a := artists.Items[1]; a.ID != "ar-2" || a.Name != "Artist Two" || a.CoverArt != "" ||
 		a.AlbumCount != 1 || a.SongCount != 1 {
 		t.Fatalf("second frequent artist = %+v", a)
 	}
@@ -757,15 +757,21 @@ func TestWebAuthFavoritesVirtualStars(t *testing.T) {
 		if rec.Code != http.StatusNoContent {
 			t.Fatalf("virtual star %s = %d %s", id, rec.Code, rec.Body.String())
 		}
-		if got := starsOf()[id]; got != id {
-			t.Fatalf("stars after virtual star %s = %v", id, starsOf())
+		stars := starsOf()
+		canonical := stars[id]
+		if !strings.HasPrefix(canonical, store.PluginTrackPrefix) || stars[canonical] != canonical {
+			t.Fatalf("stars after virtual star %s = %v", id, stars)
 		}
 		rec = env.request(t, http.MethodDelete, "/api/v1/favorites/songs/"+id, nil, nil)
 		if rec.Code != http.StatusNoContent {
 			t.Fatalf("virtual unstar %s = %d %s", id, rec.Code, rec.Body.String())
 		}
-		if _, ok := starsOf()[id]; ok {
-			t.Fatalf("virtual id %s still starred: %v", id, starsOf())
+		stars = starsOf()
+		if _, ok := stars[id]; ok {
+			t.Fatalf("virtual id %s still starred: %v", id, stars)
+		}
+		if _, ok := stars[canonical]; ok {
+			t.Fatalf("canonical id %s still starred: %v", canonical, stars)
 		}
 	}
 

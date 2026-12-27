@@ -56,13 +56,13 @@ func favoriteRoutes() []RouteSpec {
 			Method:      http.MethodPut,
 			Pattern:     "/api/v1/favorites/{type}/{id}",
 			Summary:     "Star a song, album or artist",
-			Description: "Idempotently marks an item as starred. For songs, virtual source references (prefix:id and FM preview ids) are accepted when sources are enabled; starring a virtual source track also requests its download into the library. Unknown ids return 404; invalid types return 422.",
+			Description: "Idempotently marks an item as starred. For songs, plugin temporary song ids (and legacy source references) are accepted when sources are enabled; starring a temporary song also requests its download into the library. Unknown ids return 404; invalid types return 422.",
 			Tag:         TagFavorites,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleFavoriteStar,
 			PathParams: []ParamSpec{
 				{Name: "type", Type: "string", Description: "Favorite item type: songs, albums or artists", Required: true},
-				{Name: "id", Type: "string", Description: "Library item id, or a virtual online song id (prefix:id / FM preview)", Required: true},
+				{Name: "id", Type: "string", Description: "Library item id, or a plugin temporary song id (or legacy source reference)", Required: true},
 			},
 			ResponseTypes: []ResponseSpec{
 				{Status: http.StatusNoContent, Type: nil, Description: "Item starred"},
@@ -78,13 +78,13 @@ func favoriteRoutes() []RouteSpec {
 			Method:      http.MethodDelete,
 			Pattern:     "/api/v1/favorites/{type}/{id}",
 			Summary:     "Unstar a song, album or artist",
-			Description: "Idempotently clears an item's starred state. For songs, virtual source references (prefix:id and FM preview ids) are cleared when sources are enabled. Unknown ids return 404; invalid types return 422.",
+			Description: "Idempotently clears an item's starred state. For songs, plugin temporary song ids (and legacy source references) are cleared when sources are enabled. Unknown ids return 404; invalid types return 422.",
 			Tag:         TagFavorites,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleFavoriteUnstar,
 			PathParams: []ParamSpec{
 				{Name: "type", Type: "string", Description: "Favorite item type: songs, albums or artists", Required: true},
-				{Name: "id", Type: "string", Description: "Library item id, or a virtual online song id (prefix:id / FM preview)", Required: true},
+				{Name: "id", Type: "string", Description: "Library item id, or a plugin temporary song id (or legacy source reference)", Required: true},
 			},
 			ResponseTypes: []ResponseSpec{
 				{Status: http.StatusNoContent, Type: nil, Description: "Item unstarred"},
@@ -208,34 +208,96 @@ func (s *Server) handleFavoriteMutation(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	ctx := r.Context()
-	exists, err := s.store.StarTargetExists(ctx, itemType, id)
-	if err != nil {
-		s.writeFavoriteError(w, "check favorite target", err)
-		return
-	}
-	if !exists {
-		if itemType == "track" && s.isVirtualOnlineTrackID(id) {
-			if s.online == nil || !s.online.Enabled() {
-				writeError(w, http.StatusNotFound, CodeNotFound, "Favorite target not found", nil)
-				return
-			}
-			if err := s.online.StarTrack(ctx, user.ID, id, starred); err != nil {
-				if s.log != nil {
-					s.log.Warn("apiv1 favorite virtual star", "user", user.ID, "id", id, "starred", starred, "err", err)
-				}
-				writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable,
-					"Could not update song favorite", nil)
-				return
-			}
-			// online.StarTrack handles FM preview download; write the v1 star
-			// explicitly as well.
-			if err := s.store.SetStarV1(ctx, user.ID, "track", id, starred); err != nil {
+
+	if itemType == "track" {
+		// Local library tracks use the local annotation path.
+		if t, found := s.resolveTrack(ctx, id); found {
+			if err := s.store.SetStarV1(ctx, user.ID, "track", t.ID, starred); err != nil {
 				s.writeFavoriteError(w, "update favorite", err)
 				return
 			}
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
+		// Plugin temporary songs share one identity model. Starring queues the
+		// download into the library while using the same stable id.
+		if pt, found := s.lookupPluginTrack(ctx, id); found {
+			if starred && (s.online == nil || !s.online.Enabled()) {
+				writeError(w, http.StatusNotFound, CodeNotFound, "Favorite target not found", nil)
+				return
+			}
+			if s.online == nil {
+				if err := s.store.SetStarV1(ctx, user.ID, "track", pt.ID, starred); err != nil {
+					s.writeFavoriteError(w, "update favorite", err)
+					return
+				}
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			if err := s.online.StarTrack(ctx, user.ID, pt.ID, starred); err != nil {
+				if s.log != nil {
+					s.log.Warn("apiv1 favorite plugin star", "user", user.ID, "id", pt.ID, "starred", starred, "err", err)
+				}
+				if starred {
+					writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable,
+						"Could not update song favorite", nil)
+					return
+				}
+				s.writeFavoriteError(w, "update favorite", err)
+				return
+			}
+			if err := s.store.SetStarV1(ctx, user.ID, "track", pt.ID, starred); err != nil {
+				s.writeFavoriteError(w, "update favorite", err)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if s.isVirtualOnlineTrackID(ctx, id) {
+			if s.online == nil || !s.online.Enabled() {
+				writeError(w, http.StatusNotFound, CodeNotFound, "Favorite target not found", nil)
+				return
+			}
+			pt, err := s.online.EnsurePluginTrackRef(ctx, id)
+			if err != nil {
+				if s.log != nil {
+					s.log.Warn("apiv1 favorite virtual resolve", "user", user.ID, "id", id, "err", err)
+				}
+				if starred {
+					writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable,
+						"Could not update song favorite", nil)
+					return
+				}
+				writeError(w, http.StatusNotFound, CodeNotFound, "Favorite target not found", nil)
+				return
+			}
+			if starred {
+				if err := s.online.StarTrack(ctx, user.ID, pt.ID, true); err != nil {
+					if s.log != nil {
+						s.log.Warn("apiv1 favorite virtual star", "user", user.ID, "id", pt.ID, "err", err)
+					}
+					writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable,
+						"Could not update song favorite", nil)
+					return
+				}
+			}
+			if err := s.store.SetStarV1(ctx, user.ID, "track", pt.ID, starred); err != nil {
+				s.writeFavoriteError(w, "update favorite", err)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		writeError(w, http.StatusNotFound, CodeNotFound, "Favorite target not found", nil)
+		return
+	}
+
+	exists, err := s.store.StarTargetExists(ctx, itemType, id)
+	if err != nil {
+		s.writeFavoriteError(w, "check favorite target", err)
+		return
+	}
+	if !exists {
 		writeError(w, http.StatusNotFound, CodeNotFound, "Favorite target not found", nil)
 		return
 	}
@@ -247,10 +309,10 @@ func (s *Server) handleFavoriteMutation(w http.ResponseWriter, r *http.Request, 
 }
 
 // isVirtualOnlineTrackID reports whether id is a virtual online song reference
-// that can be starred without a local track row: prefix:id refs, FM preview
-// ids, or any other source-ref shape accepted by online.ParseRef.
-func (s *Server) isVirtualOnlineTrackID(id string) bool {
-	if strings.HasPrefix(id, store.FMPreviewPrefix) {
+// that can be starred without a local track row: prefix:id refs or any other
+// source-ref shape accepted by online.ParseRef.
+func (s *Server) isVirtualOnlineTrackID(ctx context.Context, id string) bool {
+	if _, ok := s.lookupPluginTrack(ctx, id); ok {
 		return true
 	}
 	if s.online == nil {
@@ -264,16 +326,50 @@ func (s *Server) favoriteSongs(ctx context.Context, userID string, limit, offset
 	if s.store == nil {
 		return Paginated[Song]{}, errStoreUnavailable
 	}
-	tracks, total, err := s.store.StarredTracksPage(ctx, userID, limit, offset)
+	page, total, err := s.store.StarredSongsPage(ctx, userID, limit, offset)
 	if err != nil {
 		return Paginated[Song]{}, err
 	}
-	items, err := s.SongList(ctx, userID, tracks)
+	localTracks := make([]store.Track, 0, len(page))
+	plugins := make([]store.PluginTrack, 0, len(page))
+	for _, entry := range page {
+		if entry.Track != nil {
+			localTracks = append(localTracks, *entry.Track)
+		} else if entry.Plugin != nil {
+			plugins = append(plugins, *entry.Plugin)
+		}
+	}
+	localSongs, err := s.SongList(ctx, userID, localTracks)
 	if err != nil {
 		return Paginated[Song]{}, err
 	}
-	if items == nil {
-		items = []Song{}
+	localByID := make(map[string]Song, len(localSongs))
+	for _, song := range localSongs {
+		localByID[song.ID] = song
+	}
+	pluginSongs, err := s.pluginSongsForUser(ctx, userID, plugins)
+	if err != nil {
+		return Paginated[Song]{}, err
+	}
+	items := make([]Song, 0, len(page))
+	for _, entry := range page {
+		if song, ok := localByID[entry.ID]; ok {
+			song.Starred = true
+			if entry.StarredAt != "" {
+				v := entry.StarredAt
+				song.StarredAt = &v
+			}
+			items = append(items, song)
+			continue
+		}
+		if song, ok := pluginSongs[entry.ID]; ok {
+			song.Starred = true
+			if entry.StarredAt != "" {
+				v := entry.StarredAt
+				song.StarredAt = &v
+			}
+			items = append(items, song)
+		}
 	}
 	return Paginated[Song]{Items: items, Total: total, Offset: offset, Limit: limit}, nil
 }

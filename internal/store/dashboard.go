@@ -37,7 +37,7 @@ func (s *Store) LiveTracks(ctx context.Context, now time.Time, userID string) (i
  left join track t on t.id=case
  when spx.origin_type is not null then (select id from track where origin_type=spx.origin_type and origin_id=substr(n.media_id,instr(n.media_id,':')+1))
  else n.media_id end and t.missing=0
- left join fm_preview p on p.id=n.media_id left join artist ar on ar.id=t.artist_id left join album al on al.id=t.album_id
+ left join plugin_track p on p.id=n.media_id left join artist ar on ar.id=t.artist_id left join album al on al.id=t.album_id
  where n.user_id=? and n.state='playing' and n.updated_ms>? and n.media_id not like 'hint:%'
  order by n.updated_ms desc, n.session_id`, userID, now.Add(-45*time.Second).UnixMilli())
 	if err != nil {

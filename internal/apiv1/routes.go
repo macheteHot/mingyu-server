@@ -144,6 +144,7 @@ func AllRoutes() []RouteSpec {
 	routes = append(routes, mediaRoutes()...)
 	routes = append(routes, homeRoutes()...)
 	routes = append(routes, libraryRoutes()...)
+	routes = append(routes, processingRoutes()...)
 	routes = append(routes, radioRoutes()...)
 	routes = append(routes, playlistRoutes()...)
 	routes = append(routes, favoriteRoutes()...)

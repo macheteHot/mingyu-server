@@ -12,6 +12,9 @@ export type PlayerSong = {
   duration: number
   source: string
   local: boolean
+  temporary?: boolean
+  downloadState?: string
+  metadataPending?: boolean
   instrumental?: boolean
   cover?: string
 }

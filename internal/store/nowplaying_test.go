@@ -121,3 +121,24 @@ func TestSQLiteNowPlayingTargetAndCleanup(t *testing.T) {
 		}
 	}
 }
+
+func TestIsPlayingMedia(t *testing.T) {
+	st := newTestStore(t)
+	ctx := t.Context()
+	seedUser(t, st, "u1", "alice")
+	if err := st.SetNowPlaying(ctx, "u1", "s1", "so-p-1", "playing", 1000, 1, "web"); err != nil {
+		t.Fatal(err)
+	}
+	if !st.IsPlayingMedia(ctx, "u1", "so-p-1") || !st.IsPlayingMedia(ctx, "", "so-p-1") {
+		t.Fatal("active playing session not detected")
+	}
+	if st.IsPlayingMedia(ctx, "u2", "so-p-1") || st.IsPlayingMedia(ctx, "u1", "so-p-other") {
+		t.Fatal("unexpected playing match")
+	}
+	if err := st.SetNowPlaying(ctx, "u1", "s1", "so-p-1", "paused", 1000, 1, "web"); err != nil {
+		t.Fatal(err)
+	}
+	if st.IsPlayingMedia(ctx, "u1", "so-p-1") {
+		t.Fatal("paused session counted as playing")
+	}
+}

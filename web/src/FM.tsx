@@ -19,6 +19,7 @@ import { api } from './api'
 import { useT } from './i18n'
 import { BatchPlay, QueueActions, usePlayer, type PlayerSong } from './player'
 import { useMusic } from './Music'
+import { notifySongsSaved } from './saveEvents'
 import { SmartList } from './Listening'
 
 type Song = Omit<PlayerSong, 'album' | 'local'> & { album?: string }
@@ -26,8 +27,13 @@ type Mix = {
   discover: boolean
   running: boolean
   starred: Record<string, boolean>
-  pending: Record<string, boolean>
   batches: { changed: string; note: string; songs: Song[]; hasLog?: boolean }[]
+}
+
+function hasDownloadingSong(mix: Mix) {
+  return mix.batches.some((batch) =>
+    batch.songs.some((song) => song.downloadState === 'downloading'),
+  )
 }
 
 type Recording = {
@@ -92,7 +98,7 @@ export default function FM() {
       try {
         const result = await api<Mix>(path, { signal: controller.signal })
         setMix(result)
-        if (result.running || Object.keys(result.pending).length)
+        if (result.running || hasDownloadingSong(result))
           timer = window.setTimeout(load, 2500)
       } catch (err) {
         if (!controller.signal.aborted) setError(String(err))
@@ -110,6 +116,8 @@ export default function FM() {
     setError('')
     try {
       await api(path, { method: 'POST', body: JSON.stringify(body) })
+      const saved = body as { id?: string; star?: boolean }
+      if (saved.star && saved.id) notifySongsSaved([saved.id])
       music.refresh()
       if (latest) setSelected('')
     } catch (err) {
@@ -223,7 +231,7 @@ export default function FM() {
               width: 100,
               render: (_, row) => {
                 if (!row.local && music.liked(row.id)) {
-                  return mix.pending[row.id] ? (
+                  return row.downloadState === 'downloading' ? (
                     <Tag>{t('下载中')}</Tag>
                   ) : (
                     <Button

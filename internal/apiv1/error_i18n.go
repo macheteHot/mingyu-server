@@ -185,7 +185,6 @@ var errorMessagesZH = map[string]string{
 	"Built-in auth is disabled":                                "内置认证未启用",
 	"Cannot load live listeners":                               "无法读取正在收听的用户",
 	"Cannot load statistics":                                   "无法加载统计数据",
-	"Cannot play FM preview":                                   "无法播放 FM 试听",
 	"Cannot play track":                                        "无法播放歌曲",
 	"Could not complete rebind":                                "完成重新绑定失败",
 	"Could not create handoff code":                            "无法生成 App 登录交接码",

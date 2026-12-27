@@ -719,3 +719,49 @@ func TestSearchByTrackID(t *testing.T) {
 		t.Fatalf("unknown id = %+v, %v", tracks, err)
 	}
 }
+
+func TestUncleanedTracksSinceAndBeforeBaseline(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	lib := seedLibrary(t, s)
+	seedAlbum(t, s, "al-auto", "Artist", "Album")
+	base := Track{
+		LibraryID: int(lib), ArtistID: "ar-Artist", AlbumID: "al-auto",
+		Title: "Song", SortTitle: "Song", Duration: 60, Suffix: "flac",
+		ContentType: "audio/flac", DownloadState: "done", OriginType: "example",
+	}
+	oldTrack := base
+	oldTrack.ID, oldTrack.OriginID, oldTrack.FilePath = "so-old", "old", "old.flac"
+	seedTrack(t, s, oldTrack)
+	newTrack := base
+	newTrack.ID, newTrack.OriginID, newTrack.FilePath = "so-new", "new", "new.flac"
+	seedTrack(t, s, newTrack)
+	local := base
+	local.ID, local.OriginType, local.OriginID, local.FilePath = "so-local", "", "", "local.flac"
+	seedTrack(t, s, local)
+	if _, err := s.DB().Exec(`update track set created_at = ? where id = ?`, "2026-01-01T00:00:00Z", "so-old"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().Exec(`update track set created_at = ? where id = ?`, "2026-02-01T00:00:00Z", "so-new"); err != nil {
+		t.Fatal(err)
+	}
+
+	const baseline = "2026-01-15T00:00:00Z"
+	if n, err := s.CountUncleaned(ctx, "v1:"); err != nil || n != 2 {
+		t.Fatalf("CountUncleaned = %d, %v; want 2", n, err)
+	}
+	if n, err := s.CountUncleanedSince(ctx, "v1:", baseline); err != nil || n != 1 {
+		t.Fatalf("CountUncleanedSince = %d, %v; want 1", n, err)
+	}
+	if n, err := s.CountUncleanedBefore(ctx, "v1:", baseline); err != nil || n != 1 {
+		t.Fatalf("CountUncleanedBefore = %d, %v; want 1", n, err)
+	}
+	fresh, err := s.UncleanedTracksSince(ctx, "v1:", baseline, 10)
+	if err != nil || len(fresh) != 1 || fresh[0].ID != "so-new" {
+		t.Fatalf("UncleanedTracksSince = %+v, %v", fresh, err)
+	}
+	backlog, err := s.UncleanedTracksBefore(ctx, "v1:", baseline, 10)
+	if err != nil || len(backlog) != 1 || backlog[0].ID != "so-old" {
+		t.Fatalf("UncleanedTracksBefore = %+v, %v", backlog, err)
+	}
+}

@@ -27,6 +27,12 @@ func (s *Store) SetSetting(ctx context.Context, key, value string) error {
 	return err
 }
 
+// DeleteSetting removes one settings key. Missing keys are ignored.
+func (s *Store) DeleteSetting(ctx context.Context, key string) error {
+	_, err := s.db.ExecContext(ctx, `delete from setting where key = ?`, key)
+	return err
+}
+
 func (s *Store) SetSettings(ctx context.Context, values map[string]string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

@@ -27,8 +27,10 @@ type Playlist struct {
 const playlistColumns = `id, owner_id, name, comment, public, created_at, changed_at, revision,
  (select username from user where id = playlist.owner_id),
  (select count(*) from playlist_item where playlist_id = playlist.id),
- (select coalesce(sum(t.duration),0) from playlist_item i join track t on t.id=i.track_id
-    where i.playlist_id = playlist.id and t.missing=0)`
+ (select coalesce(sum(coalesce(t.duration,p.duration,0)),0) from playlist_item i
+    left join track t on t.id=i.track_id and t.missing=0
+    left join plugin_track p on p.id=i.track_id and t.id is null
+    where i.playlist_id = playlist.id)`
 
 func scanPlaylist(row interface{ Scan(...any) error }) (*Playlist, error) {
 	var p Playlist

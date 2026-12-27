@@ -27,13 +27,11 @@ func (s *Server) validSongs(ctx context.Context, ids []string) bool {
 		if t, ok := tracks[id]; ok && !t.Missing {
 			continue
 		}
+		if _, ok := s.lookupPluginTrack(ctx, id); ok {
+			continue
+		}
 		if s.online == nil || !s.online.Enabled() {
 			return false
-		}
-		if strings.HasPrefix(id, store.FMPreviewPrefix) {
-			if _, err := s.store.FMPreview(ctx, id); err == nil {
-				continue
-			}
 		}
 		prefix, _, ok := s.online.ParseRef(id)
 		if !ok || prefix == online.HintPrefix || !strings.HasPrefix(id, prefix+":") {
@@ -132,18 +130,17 @@ func (s *Server) handleMusic(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			var err error
-			if s.online != nil {
-				if prefix, remote, ok := s.online.ParseRef(id); ok && prefix != "hint" {
-					source, _ := s.online.SourceName(prefix)
-					id, err = s.store.ReserveFM(ctx, store.FMSong{Source: source, Prefix: prefix, RemoteID: remote, Title: body.Title, Artist: body.Artist, Duration: body.Duration})
+			if _, e := s.store.Track(ctx, id); e != nil {
+				if pt, ok := s.lookupPluginTrack(ctx, id); ok {
+					id = pt.ID
+				} else if pt, e := s.ensurePluginRef(ctx, id); e == nil {
+					id = pt.ID
 				}
 			}
-			if err == nil {
-				if s.online != nil {
-					err = s.online.StarTrack(ctx, uid, id, *body.Star)
-				} else {
-					err = s.store.SetStar(ctx, uid, "track", id, *body.Star)
-				}
+			if s.online != nil {
+				err = s.online.StarTrack(ctx, uid, id, *body.Star)
+			} else {
+				err = s.store.SetStar(ctx, uid, "track", id, *body.Star)
 			}
 			if err != nil {
 				fail(500, "收藏失败，请检查音源及磁盘空间")

@@ -265,6 +265,7 @@ bitrate fits the requested cap.
 | `GET` | `/api/v1/songs` | Library | authenticated | Paginated and filtered song list |
 | `GET` | `/api/v1/songs/random` | Library | authenticated | Random songs |
 | `GET` | `/api/v1/songs/{id}` | Library | authenticated | Single song detail |
+| `GET` | `/api/v1/songs/{id}/processing` | Library | authenticated | Song metadata cleanup and lyric queue status |
 | `GET` | `/api/v1/songs/{id}/similar` | Library | authenticated | Similar songs |
 | `GET` | `/api/v1/radio/stations` | Radio | authenticated | List radio stations |
 | `GET` | `/api/v1/radio/stations/{id}/tracks` | Radio | authenticated | Get radio station tracks |
@@ -1716,19 +1717,45 @@ Returns up to size random visible songs, optionally filtered by exact genre and 
 
 **Summary:** Single song detail
 
-Returns a local song, a downloaded virtual source id resolved to its library row, or a resolvable virtual source id (prefix:id) as a source Song when sources are enabled. Unresolvable or unknown ids return 404 not_found.
+Returns a local song, a plugin temporary song (stable so-p-... id or legacy source reference) as a temporary Song when sources are enabled, or a downloaded source reference resolved to its library song. Unresolvable or unknown ids return 404 not_found.
 
 **Path parameters**
 
 | Name | Type | Required | Description |
 |---|---|---|---|
-| `id` | `string` | yes | Local song id or virtual online ref |
+| `id` | `string` | yes | Local song id, plugin temporary song id, or legacy online source reference |
 
 **Responses**
 
 | Status | Description | Body | Headers |
 |---|---|---|---|
 | 200 | Song detail | [`Song`](#song) (`application/json`) | — |
+| 401 | Missing or invalid authentication | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 404 | Song not found | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 500 | Unexpected server failure | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+
+#### `GET /api/v1/songs/{id}/processing`
+
+- **Operation ID:** `getSongProcessing`
+- **Tag:** Library
+- **Auth:** authenticated: bearer token, `X-API-Key`, or same-origin session cookie
+
+**Summary:** Song metadata cleanup and lyric queue status
+
+Reports processing status for a local song id or a plugin temporary song id (stable so-p-... id or legacy source reference). state is preview/downloading/failed for temporary songs before their library track exists; after download the same id reports indexing/metadata_pending/ready. Top-level state, shouldWait and retryAfterMs are the single polling contract; metadataPending is only set for local tracks waiting for metadata cleanup. cleanup and lyrics carry nested queue states without duplicate polling fields. Responses are not cacheable.
+
+**Path parameters**
+
+| Name | Type | Required | Description |
+|---|---|---|---|
+| `id` | `string` | yes | Local song id or plugin temporary song id |
+
+**Responses**
+
+| Status | Description | Body | Headers |
+|---|---|---|---|
+| 200 | Processing status | `map[string]any` (`application/json`) | — |
 | 401 | Missing or invalid authentication | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 404 | Song not found | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
@@ -1797,7 +1824,7 @@ Lists the caller's radio stations in order: the private "fm" station (AI recomme
 
 **Summary:** Get radio station tracks
 
-Returns one stateless page of standard Song items for station id "fm", "random", "genre:<name>" or "artist:<artistId>". The fm station builds its queue from stored FM batches newest batch first, deduping by song id and preferring local library metadata for existing tracks; preview entries are marked streamable and downloadable=false, and starred previews still downloading appear in pending. Shuffled stations use a deterministic order derived from the signed 64-bit seed (random/genre/artist; fm uses 0). Pagination is stateless: when hasMore is true the cursor is an opaque base64url JSON token carrying the station id, seed and next offset; supplying cursor overrides seed and preserves the shuffled order. Responses are private and not cached. Unknown stations, empty genre stations and artists without playable tracks return 404; invalid cursor/seed values return 422; fm returns 503 when the online FM service is unavailable. FM star/discover/refresh actions remain on /api/v1/fm.
+Returns one stateless page of standard Song items for station id "fm", "random", "genre:<name>" or "artist:<artistId>". The fm station builds its queue from stored FM batches newest batch first, deduping by song id and preferring local library metadata for existing tracks; plugin temporary entries are marked streamable with the shared temporary-song id and carry downloadState when downloading or failed. Shuffled stations use a deterministic order derived from the signed 64-bit seed (random/genre/artist; fm uses 0). Pagination is stateless: when hasMore is true the cursor is an opaque base64url JSON token carrying the station id, seed and next offset; supplying cursor overrides seed and preserves the shuffled order. Responses are private and not cached. Unknown stations, empty genre stations and artists without playable tracks return 404; invalid cursor/seed values return 422; fm returns 503 when the online FM service is unavailable. FM star/discover/refresh actions remain on /api/v1/fm.
 
 **Path parameters**
 
@@ -2281,14 +2308,14 @@ Lists the caller's starred items of one type (songs, albums or artists) with off
 
 **Summary:** Star a song, album or artist
 
-Idempotently marks an item as starred. For songs, virtual source references (prefix:id and FM preview ids) are accepted when sources are enabled; starring a virtual source track also requests its download into the library. Unknown ids return 404; invalid types return 422.
+Idempotently marks an item as starred. For songs, plugin temporary song ids (and legacy source references) are accepted when sources are enabled; starring a temporary song also requests its download into the library. Unknown ids return 404; invalid types return 422.
 
 **Path parameters**
 
 | Name | Type | Required | Description |
 |---|---|---|---|
 | `type` | `string` | yes | Favorite item type: songs, albums or artists |
-| `id` | `string` | yes | Library item id, or a virtual online song id (prefix:id / FM preview) |
+| `id` | `string` | yes | Library item id, or a plugin temporary song id (or legacy source reference) |
 
 **Responses**
 
@@ -2310,14 +2337,14 @@ Idempotently marks an item as starred. For songs, virtual source references (pre
 
 **Summary:** Unstar a song, album or artist
 
-Idempotently clears an item's starred state. For songs, virtual source references (prefix:id and FM preview ids) are cleared when sources are enabled. Unknown ids return 404; invalid types return 422.
+Idempotently clears an item's starred state. For songs, plugin temporary song ids (and legacy source references) are cleared when sources are enabled. Unknown ids return 404; invalid types return 422.
 
 **Path parameters**
 
 | Name | Type | Required | Description |
 |---|---|---|---|
 | `type` | `string` | yes | Favorite item type: songs, albums or artists |
-| `id` | `string` | yes | Library item id, or a virtual online song id (prefix:id / FM preview) |
+| `id` | `string` | yes | Library item id, or a plugin temporary song id (or legacy source reference) |
 
 **Responses**
 
@@ -2339,7 +2366,7 @@ Idempotently clears an item's starred state. For songs, virtual source reference
 
 **Summary:** Star alias map for Web liked state
 
-Returns the caller's starred track alias map: every playable representation (local id, virtual online ref such as prefix:id, or FM preview id) mapped to the canonical id used for edits. Mirrors the stars field of /api/admin/player/music?kind=state.
+Returns the caller's starred track alias map: every playable representation (local id, plugin temporary song id, or legacy source reference) mapped to the canonical id used for edits. Mirrors the stars field of /api/admin/player/music?kind=state.
 
 **Parameters:** none.
 
@@ -2658,7 +2685,7 @@ Playback heartbeats and scrobble events.
 
 **Summary:** Web listening lists and history
 
-Web SPA listening projections for the caller: history (most recently played first), favorites (starred tracks, newest star first), frequent (most played first), unplayed, radio (relevance-weighted random) or new (newest added first; default). kind defaults to new. limit defaults to 20000 and is capped at 20000; offset defaults to 0. Local library rows are returned as full Song DTOs; FM preview rows without a library track are returned as minimal playable Song DTOs (streamable=true, downloadable=false). total equals the matching count when fully fetched, or one past the returned page when more rows remain.
+Web SPA listening projections for the caller: history (most recently played first), favorites (starred tracks, newest star first), frequent (most played first), unplayed, radio (relevance-weighted random) or new (newest added first; default). kind defaults to new. limit defaults to 20000 and is capped at 20000; offset defaults to 0. Local library rows are returned as full Song DTOs; plugin temporary songs without a library track use the same Song DTO shape (temporary=true, streamable=true). total equals the matching count when fully fetched, or one past the returned page when more rows remain.
 
 **Query parameters**
 
@@ -2824,7 +2851,7 @@ Mirrors /api/admin/player/queue for the Web SPA: returns local playable tracks (
 
 **Summary:** Get private FM recommendation mix
 
-Returns the caller's FM mix with batches, running/starred/pending maps and local-library enrichment; missing local tracks are omitted. With query cover=1 returns the FM JPEG cover image instead. With query log=<changed> returns that batch's private recommendation log (404 when missing or expired). Responses are private and not cached; POST /api/v1/fm is used for actions.
+Returns the caller's FM mix with batches, running/starred maps and local-library enrichment; missing local tracks are omitted. With query cover=1 returns the FM JPEG cover image instead. With query log=<changed> returns that batch's private recommendation log (404 when missing or expired). Responses are private and not cached; POST /api/v1/fm is used for actions.
 
 **Query parameters**
 
@@ -2852,7 +2879,7 @@ Returns the caller's FM mix with batches, running/starred/pending maps and local
 
 **Summary:** Update private FM recommendations
 
-Performs one FM action on the caller's current mix: {id, star} stars/unstars a song id present in the current batches (FM previews queue a library download on star); {discover} persists the AI discovery preference and triggers a refresh; {refresh:true} triggers a refresh. A refresh already running returns 409. Success returns 204.
+Performs one FM action on the caller's current mix: {id, star} stars/unstars a song id present in the current batches (plugin temporary songs queue a library download on star); {discover} persists the AI discovery preference and triggers a refresh; {refresh:true} triggers a refresh. A refresh already running returns 409. Success returns 204.
 
 **Parameters:** none.
 
@@ -3044,6 +3071,7 @@ Empty collections encode as `[]`.
 | `cover` | `string` | yes | no |
 | `duration` | `number (double)` | yes | no |
 | `id` | `string` | yes | no |
+| `metadataPending` | `boolean` | yes | no |
 | `name` | `string` | yes | no |
 | `songCount` | `integer (int64)` | yes | no |
 | `year` | `integer (int64)` | yes | no |
@@ -3058,6 +3086,7 @@ Empty collections encode as `[]`.
 | `cover` | `string` | yes | no |
 | `id` | `string` | yes | no |
 | `name` | `string` | yes | no |
+| `portraitPending` | `boolean` | yes | no |
 | `songCount` | `integer (int64)` | yes | no |
 
 ### BrowseCounts
@@ -3098,6 +3127,7 @@ Empty collections encode as `[]`.
 | `duration` | `number (double)` | yes | no |
 | `id` | `string` | yes | no |
 | `locked` | `boolean` | yes | no |
+| `metadataPending` | `boolean` | yes | no |
 | `note` | `string` | yes | no |
 | `originId` | `string` | yes | no |
 | `originType` | `string` | yes | no |
@@ -3204,7 +3234,6 @@ Empty collections encode as `[]`.
 | `batches` | `[]FMBatchDTO` | yes | no |
 | `created` | `string` | yes | no |
 | `discover` | `boolean` | yes | no |
-| `pending` | `map[string]boolean` | yes | no |
 | `running` | `boolean` | yes | no |
 | `starred` | `map[string]boolean` | yes | no |
 
@@ -3217,6 +3246,7 @@ Empty collections encode as `[]`.
 | `artist` | `string` | yes | no |
 | `artistId` | `string` | no | no |
 | `cover` | `string` | no | no |
+| `downloadState` | `string` | no | no |
 | `duration` | `integer (int64)` | yes | no |
 | `id` | `string` | yes | no |
 | `source` | `string` | yes | no |
@@ -3728,7 +3758,6 @@ Empty collections encode as `[]`.
 | `items` | `[]Song` | yes | no |
 | `kind` | `string` | yes | no |
 | `note` | `string` | no | no |
-| `pending` | `map[string]boolean` | no | no |
 | `seed` | `integer (int64)` | yes | no |
 | `stationId` | `string` | yes | no |
 | `total` | `integer (int64)` | yes | no |
@@ -3938,18 +3967,17 @@ Empty collections encode as `[]`.
 | `created` | `string` | yes | no |
 | `discNumber` | `integer (int64)` | yes | no |
 | `displayArtist` | `string` | yes | no |
-| `downloadable` | `boolean` | yes | no |
+| `downloadState` | `string` | no | no |
 | `duration` | `number (double)` | yes | no |
-| `genre` | `string` | yes | no |
 | `genres` | `[]GenreRef` | yes | no |
 | `id` | `string` | yes | no |
 | `instrumental` | `boolean` | yes | no |
 | `lastPlayedAt` | `string` | yes | yes |
 | `lyricRequest` | `LyricRequestInfo` | no | yes |
+| `metadataPending` | `boolean` | no | no |
 | `playCount` | `integer (int64)` | yes | no |
 | `sampleRate` | `integer (int64)` | yes | no |
 | `size` | `integer (int64)` | yes | no |
-| `sortTitle` | `string` | yes | no |
 | `source` | `string` | yes | no |
 | `starred` | `boolean` | yes | no |
 | `starredAt` | `string` | yes | yes |

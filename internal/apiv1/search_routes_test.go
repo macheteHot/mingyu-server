@@ -102,7 +102,7 @@ func TestSearchLocalGETAndPOST(t *testing.T) {
 				if err := json.Unmarshal(it.Item, &song); err != nil {
 					t.Fatal(err)
 				}
-				if song.Source != "local" || song.Temporary || !song.Streamable || !song.Downloadable {
+				if song.Source != "local" || song.Temporary || !song.Streamable {
 					t.Fatalf("song = %+v", song)
 				}
 				seen[song.ID] = true
@@ -328,19 +328,23 @@ func TestSearchAndShareUnauthenticated(t *testing.T) {
 func TestSearchMappingHelpers(t *testing.T) {
 	env := newTestEnv(t)
 
-	// Online DTO carries a virtual id, source name and non-downloadable flags.
-	song := env.srv.onlineSongDTO(online.Track{
+	// Online DTO carries a stable plugin temporary-song id, source name and non-downloadable flags.
+	song, err := env.srv.onlineSongDTO(context.Background(), env.user.ID, online.Track{
 		Source: "example", Prefix: "ex", ID: "abc123", Title: " 夜曲 ",
 		Uploader: "周杰伦", Album: "十一月的萧邦", Duration: 226,
 	})
-	if song.ID != "ex:abc123" || song.Title != "夜曲" || song.Source != "example" ||
-		song.Artist != "周杰伦" || song.Album != "十一月的萧邦" || song.AlbumArtist != "周杰伦" ||
-		song.Duration != 226 || !song.Temporary || !song.Streamable || song.Downloadable ||
-		song.Suffix != "m4a" || song.ContentType != "audio/mp4" {
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(song.ID, store.PluginTrackPrefix) || song.Title != "夜曲" || song.Source != "example" ||
+		song.Artist != "周杰伦" || song.Duration != 226 || !song.Temporary || !song.Streamable || song.DownloadState != "" {
 		t.Fatalf("online song = %+v", song)
 	}
-	webSong := env.srv.onlineSongDTO(online.Track{Source: "web", Prefix: "url", ID: "https://example.com/a.mp3", Title: "Direct"})
-	if webSong.ID != "url:https://example.com/a.mp3" || webSong.Source != "web" || webSong.AlbumArtist != "" || !webSong.Temporary {
+	webSong, err := env.srv.onlineSongDTO(context.Background(), env.user.ID, online.Track{Source: "web", Prefix: "url", ID: "https://example.com/a.mp3", Title: "Direct"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(webSong.ID, store.PluginTrackPrefix) || webSong.Source != "web" || !webSong.Temporary {
 		t.Fatalf("web song = %+v", webSong)
 	}
 
@@ -364,7 +368,7 @@ func TestSearchMappingHelpers(t *testing.T) {
 			Title: "请先登录 Other", Hint: "登录后可搜索 Other", NoticeCode: "login_required",
 		},
 		{Source: "local", ID: "so-1"},
-		{Source: "example", Prefix: "ex", ID: "vid1", Title: "Remote", Uploader: "Uploader", Duration: 100},
+		{Source: "example", Prefix: "ex", ID: "remote-new", Title: "Remote", Uploader: "Uploader", Duration: 100},
 		{Source: "local", ID: "so-3"}, // resolved via the store when absent from the local map
 	}, map[string]store.Track{"so-1": *localTrack})
 	if err != nil {
@@ -382,7 +386,7 @@ func TestSearchMappingHelpers(t *testing.T) {
 	if items[1].Kind != "song" || items[1].Item.(Song).ID != "so-1" || items[1].Item.(Song).Title != "Song One" {
 		t.Fatalf("item 1 = %+v", items[1])
 	}
-	if items[2].Kind != "song" || items[2].Item.(Song).ID != "ex:vid1" || items[2].Item.(Song).Source != "example" {
+	if items[2].Kind != "song" || !strings.HasPrefix(items[2].Item.(Song).ID, store.PluginTrackPrefix) || items[2].Item.(Song).Source != "example" {
 		t.Fatalf("item 2 = %+v", items[2])
 	}
 	if items[3].Kind != "song" || items[3].Item.(Song).ID != "so-3" {
@@ -400,7 +404,7 @@ func TestSearchMappingHelpers(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(shareSongs) != 2 || shareSongs[0].ID != "so-1" || !shareSongs[0].Streamable ||
-		shareSongs[1].ID != "ex:vid2" || !shareSongs[1].Streamable {
+		shareSongs[1].ID != "so-2" || shareSongs[1].Source != "local" || !shareSongs[1].Streamable {
 		t.Fatalf("share songs = %+v", shareSongs)
 	}
 }
@@ -433,8 +437,8 @@ func TestSearchOnlineSongCoverCache(t *testing.T) {
 			break
 		}
 	}
-	if songID != "ex:dQw4w9WgXcQ" || !strings.HasPrefix(coverArt, "oc-") {
-		t.Fatalf("online song id=%q coverArt=%q, want virtual id with online cover", songID, coverArt)
+	if !strings.HasPrefix(songID, store.PluginTrackPrefix) || !strings.HasPrefix(coverArt, "oc-") {
+		t.Fatalf("online song id=%q coverArt=%q, want stable plugin id with online cover", songID, coverArt)
 	}
 	detailRec := env.request(t, http.MethodGet, "/api/v1/songs/"+songID, nil, nil)
 	if detailRec.Code != http.StatusOK {

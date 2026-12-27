@@ -15,9 +15,7 @@ type ArtistStat struct {
 }
 
 const artistStatsSelect = `select a.id, a.name, a.sort_name, a.created_at,
-  coalesce(nullif(a.cover_art_id,''),(select al.cover_art_id from album al
-    where al.artist_id = a.id and al.song_count > 0 and al.cover_art_id <> ''
-    order by al.year, al.name collate nocase limit 1), ''),
+  a.cover_art_id,
   (select count(*) from album al where al.artist_id = a.id and al.song_count > 0),
   (select count(*) from track t where t.artist_id = a.id and t.missing = 0),
   coalesce(ap.bio,''),coalesce(ap.aliases,'')`

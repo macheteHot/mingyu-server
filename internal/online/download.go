@@ -77,46 +77,142 @@ func (s *Service) DownloadTasks() []map[string]string {
 // the library under "<Artist>/<Title> [<id>].<ext>"; the scanner recovers the
 // source and id from the name.
 func (s *Service) EnsureDownload(prefix, id string) *downloadJob {
-	return s.startDownload(prefix, id)
+	return s.startDownload(prefix, id, false)
 }
 
 // Explicit favourites, playlist additions and admin downloads share the queue
-// and disk floor.
-func (s *Service) startDownload(prefix, id string) *downloadJob {
+// and disk floor. A currently playing temporary song is queued in the priority
+// lane so it is dispatched before ordinary background downloads.
+func (s *Service) startDownload(prefix, id string, priority bool) *downloadJob {
 	key := prefix + ":" + id
 	s.dlMu.Lock()
 	if job, ok := s.jobs[key]; ok {
+		if priority {
+			job.setPriority(true)
+			s.promoteDownloadLocked(key)
+		}
 		s.dlMu.Unlock()
 		return job
 	}
+	s.dlMu.Unlock()
 	// Below the configured floor: play without persisting. Serve falls back to
 	// reusing the temporary playback cache, which writes nothing to the library.
 	if s.diskLow() {
-		s.dlMu.Unlock()
 		return nil
 	}
+
+	s.dlMu.Lock()
+	if job, ok := s.jobs[key]; ok {
+		if priority {
+			job.setPriority(true)
+			s.promoteDownloadLocked(key)
+		}
+		s.dlMu.Unlock()
+		return job
+	}
 	job := newDownloadJob()
+	if priority {
+		job.setPriority(true)
+	}
 	s.jobs[key] = job
+	req := &downloadRequest{key: key, prefix: prefix, id: id, job: job}
+	if priority {
+		s.dlHigh = append(s.dlHigh, req)
+	} else {
+		s.dlNormal = append(s.dlNormal, req)
+	}
 	s.dlMu.Unlock()
 
-	go func() {
-		// Queue behind the concurrency limit, then release the slot when done.
-		s.dlSem <- struct{}{}
-		defer func() { <-s.dlSem }()
-
-		path, err := s.download(prefix, id, job)
-		job.setResult(path, err)
-		close(job.done)
-
-		if err != nil {
-			s.log.Warn("download failed", "source", prefix, "id", id, "err", err)
-		}
-
-		s.dlMu.Lock()
-		delete(s.jobs, key)
-		s.dlMu.Unlock()
-	}()
+	sourceName := prefix
+	if src := s.sourceByPrefix(prefix); src != nil {
+		sourceName = src.Def().Name
+	}
+	if s.store != nil {
+		_ = s.store.SetPluginTrackDownloadState(context.Background(), sourceName, id, "downloading", "")
+	}
+	s.dispatchDownloads()
 	return job
+}
+
+// promoteDownloadLocked moves a waiting job to the front of the priority lane.
+func (s *Service) promoteDownloadLocked(key string) {
+	for i, req := range s.dlNormal {
+		if req.key != key {
+			continue
+		}
+		s.dlNormal = append(s.dlNormal[:i], s.dlNormal[i+1:]...)
+		s.dlHigh = append([]*downloadRequest{req}, s.dlHigh...)
+		return
+	}
+	for i, req := range s.dlHigh {
+		if req.key == key && i > 0 {
+			s.dlHigh = append([]*downloadRequest{req}, append(s.dlHigh[:i], s.dlHigh[i+1:]...)...)
+			return
+		}
+	}
+}
+
+func (s *Service) dispatchDownloads() {
+	s.dlMu.Lock()
+	s.dispatchDownloadsLocked()
+	s.dlMu.Unlock()
+}
+
+func (s *Service) dispatchDownloadsLocked() {
+	if s.dlConcurrency <= 0 {
+		s.dlConcurrency = 5
+	}
+	for s.dlRunning < s.dlConcurrency {
+		var req *downloadRequest
+		switch {
+		case len(s.dlHigh) > 0:
+			req = s.dlHigh[0]
+			s.dlHigh = s.dlHigh[1:]
+		case len(s.dlNormal) > 0:
+			req = s.dlNormal[0]
+			s.dlNormal = s.dlNormal[1:]
+		default:
+			return
+		}
+		s.dlRunning++
+		go s.runDownload(req)
+	}
+}
+
+func (s *Service) runDownload(req *downloadRequest) {
+	sourceName := req.prefix
+	if src := s.sourceByPrefix(req.prefix); src != nil {
+		sourceName = src.Def().Name
+	}
+	path, err := s.download(req.prefix, req.id, req.job)
+	req.job.setResult(path, err)
+	close(req.job.done)
+
+	if err != nil {
+		s.log.Warn("download failed", "source", req.prefix, "id", req.id, "err", err)
+		if s.store != nil {
+			_ = s.store.SetPluginTrackDownloadState(context.Background(), sourceName, req.id, "failed", err.Error())
+		}
+	} else if s.store != nil {
+		_ = s.store.SetPluginTrackDownloadState(context.Background(), sourceName, req.id, "done", "")
+	}
+
+	s.dlMu.Lock()
+	delete(s.jobs, req.key)
+	if s.dlRunning > 0 {
+		s.dlRunning--
+	}
+	s.dispatchDownloadsLocked()
+	s.dlMu.Unlock()
+}
+
+// isPlayingForUser reports whether mediaID is the active playing song for one
+// user. An empty userID checks every user.
+func (s *Service) isPlayingForUser(ctx context.Context, userID, mediaID string) bool {
+	if s == nil || s.store == nil {
+		return false
+	}
+	return s.store.IsPlayingMedia(ctx, userID, mediaID)
 }
 
 // Download fetches one reference into the library and waits for it to be
@@ -187,6 +283,14 @@ func (s *Service) download(prefix, id string, job *downloadJob) (string, error) 
 	meta, err := s.Meta(ctx, prefix, id)
 	if err != nil {
 		return "", err
+	}
+
+	// Reserve the eventual library id before indexing so a temporary song
+	// opened from search/FM/radio/download keeps the same id after download.
+	if s.store != nil {
+		if _, err := s.store.EnsurePluginTrack(ctx, src.Def().Name, prefix, id, meta.Title, meta.Uploader, meta.Duration); err != nil {
+			s.log.Warn("reserve plugin track", "source", src.Def().Name, "id", id, "err", err)
+		}
 	}
 
 	// Downloads no longer wait for the model. The track is stored with the
@@ -338,6 +442,13 @@ func (s *Service) download(prefix, id string, job *downloadJob) (string, error) 
 					s.log.Warn("save track note", "id", id, "err", err)
 				}
 				s.applyLyrics(src, id, indexed)
+				cleanPriority := cleanPriorityInteractive
+				if job.isPriority() || s.isPlayingForUser(ctx, "", indexed.ID) {
+					cleanPriority = cleanPriorityPlaying
+				}
+				_ = s.store.EnqueueCleanupTrack(ctx, indexed.ID, cleanPriority)
+				s.NotifyCleanNow()
+				s.NotifyArtistCovers()
 			}
 		}
 	}
@@ -422,7 +533,11 @@ func (s *Service) UpdateMetadata(ctx context.Context, trackID, title, artist, al
 	if _, err := s.reindex(ctx, *t); err != nil {
 		return err
 	}
-	return s.store.SetTrackLocked(ctx, trackID, true)
+	if err := s.store.SetTrackLocked(ctx, trackID, true); err != nil {
+		return err
+	}
+	s.NotifyArtistCovers()
+	return nil
 }
 
 // MetadataOptions lets a confirmed batch edit keep a track locked throughout

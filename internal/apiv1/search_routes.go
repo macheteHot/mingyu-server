@@ -383,11 +383,12 @@ func (s *Server) mapSearchTracks(ctx context.Context, userID string, ordered []o
 	type slot struct {
 		kind     string // hint, local, online
 		hint     HintItem
-		online   online.Track
+		plugin   store.PluginTrack
 		localIdx int
 	}
 	slots := make([]slot, 0, len(ordered))
 	localTracks := make([]store.Track, 0, len(ordered))
+	pluginTracks := make([]store.PluginTrack, 0, len(ordered))
 	for _, t := range ordered {
 		if isHintTrack(t) {
 			slots = append(slots, slot{kind: "hint", hint: hintItem(t)})
@@ -408,13 +409,30 @@ func (s *Server) mapSearchTracks(ctx context.Context, userID string, ordered []o
 			localTracks = append(localTracks, lt)
 			continue
 		}
-		if t.Key() == "" {
+		if t.Key() == "" || t.ID == "" || t.Prefix == "" {
 			continue
 		}
-		slots = append(slots, slot{kind: "online", online: t})
+		pt, err := s.ensureOnlineTrack(ctx, t)
+		if err != nil {
+			if s.log != nil {
+				s.log.Warn("apiv1 ensure plugin track", "source", t.Source, "prefix", t.Prefix, "id", t.ID, "err", err)
+			}
+			continue
+		}
+		if local, found := s.pluginLocalTrack(ctx, pt); found {
+			slots = append(slots, slot{kind: "local", localIdx: len(localTracks)})
+			localTracks = append(localTracks, *local)
+			continue
+		}
+		slots = append(slots, slot{kind: "online", plugin: pt})
+		pluginTracks = append(pluginTracks, pt)
 	}
 
 	localSongs, err := s.SongList(ctx, userID, localTracks)
+	if err != nil {
+		return nil, err
+	}
+	pluginSongs, err := s.pluginSongsForUser(ctx, userID, pluginTracks)
 	if err != nil {
 		return nil, err
 	}
@@ -426,7 +444,9 @@ func (s *Server) mapSearchTracks(ctx context.Context, userID string, ordered []o
 		case "local":
 			items = append(items, SearchResultItem{Kind: "song", Item: localSongs[sl.localIdx]})
 		case "online":
-			items = append(items, SearchResultItem{Kind: "song", Item: s.onlineSongDTO(sl.online)})
+			if song, ok := pluginSongs[sl.plugin.ID]; ok {
+				items = append(items, SearchResultItem{Kind: "song", Item: song})
+			}
 		}
 	}
 	return items, nil
@@ -449,45 +469,23 @@ func hintItem(t online.Track) HintItem {
 	return HintItem{NoticeCode: t.NoticeCode, Title: title, Message: message}
 }
 
-// sourceSongDTO maps a virtual source result to the v1 Song shape. The id is
-// the virtual prefix:id ref accepted by playback/stream/download/song detail.
-func (s *Server) onlineSongDTO(t online.Track) Song {
-	title := online.CleanTitle(t.Title)
-	if title == "" {
-		title = t.Title
+// onlineSongDTO maps a virtual source result to the unified plugin temporary
+// song shape using its stable plugin_track id.
+func (s *Server) onlineSongDTO(ctx context.Context, userID string, t online.Track) (Song, error) {
+	pt, err := s.ensureOnlineTrack(ctx, t)
+	if err != nil {
+		return Song{}, err
 	}
-	albumArtist := ""
-	if t.Album != "" {
-		albumArtist = t.Uploader
-	}
-	coverArt := ""
-	if t.ID != "" {
-		coverPrefix := t.Prefix
-		if coverPrefix == "" {
-			coverPrefix = t.Source
+	if local, found := s.pluginLocalTrack(ctx, pt); found {
+		songs, err := s.SongList(ctx, userID, []store.Track{*local})
+		if err != nil {
+			return Song{}, err
 		}
-		coverArt = s.onlineCoverArtRef(coverPrefix, t.ID)
+		if len(songs) > 0 {
+			return songs[0], nil
+		}
 	}
-	return Song{
-		ID:            t.Key(),
-		Title:         title,
-		SortTitle:     title,
-		Artist:        t.Uploader,
-		DisplayArtist: t.Uploader,
-		Album:         t.Album,
-		AlbumArtist:   albumArtist,
-		CoverArt:      coverArt,
-		Genres:        []GenreRef{},
-		Duration:      float64(t.Duration),
-		Suffix:        "m4a",
-		ContentType:   "audio/mp4",
-		Source:        onlineTrackSourceName(t),
-		Temporary:     true,
-		Streamable:    true,
-		Downloadable:  false,
-		Starred:       false,
-		Created:       "",
-	}
+	return s.pluginSongForUser(ctx, userID, pt)
 }
 
 func onlineTrackSourceName(t online.Track) string {
@@ -650,7 +648,11 @@ func (s *Server) shareSongs(ctx context.Context, userID string, tracks []online.
 		if t.Key() == "" {
 			continue
 		}
-		out = append(out, s.onlineSongDTO(t))
+		song, err := s.onlineSongDTO(ctx, userID, t)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, song)
 	}
 	localSongs, err := s.SongList(ctx, userID, localTracks)
 	if err != nil {

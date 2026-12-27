@@ -67,12 +67,21 @@ type MetadataSource = {
 
 type CleanStatus = {
   pending: number
+  newPending: number
+  backlog: number
+  autoNew: boolean
+  backlogMode: 'manual' | 'low'
   running: boolean
   total: number
   done: number
   lastRun?: string
   lastCount: number
   lastError?: string
+}
+
+type CleanSettings = {
+  autoNew: boolean
+  backlogMode: 'manual' | 'low'
 }
 
 type EditForm = {
@@ -289,6 +298,11 @@ export default function Clean() {
   const [deleting, setDeleting] = useState('')
   const [error, setError] = useState('')
   const [status, setStatus] = useState<CleanStatus | null>(null)
+  const [cleanSettings, setCleanSettings] = useState<CleanSettings>({
+    autoNew: true,
+    backlogMode: 'manual',
+  })
+  const [savingCleanSettings, setSavingCleanSettings] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [starting, setStarting] = useState(false)
   const [sources, setSources] = useState<MetadataSource[]>([])
@@ -370,6 +384,34 @@ export default function Clean() {
   useEffect(() => {
     void loadSources()
   }, [loadSources])
+
+  const loadCleanSettings = useCallback(async () => {
+    try {
+      setCleanSettings(await api<CleanSettings>('/api/admin/ai/clean/settings'))
+    } catch {
+      // optional automatic cleanup settings
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadCleanSettings()
+  }, [loadCleanSettings])
+
+  const saveCleanSettings = async (next: CleanSettings) => {
+    setSavingCleanSettings(true)
+    try {
+      const saved = await api<CleanSettings>('/api/admin/ai/clean/settings', {
+        method: 'POST',
+        body: JSON.stringify(next),
+      })
+      setCleanSettings(saved)
+      void loadStatus()
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t('保存刮削设置失败'))
+    } finally {
+      setSavingCleanSettings(false)
+    }
+  }
 
   useEffect(() => {
     void api<{ sources: AudioSourceOption[] }>('/api/admin/sources')
@@ -771,6 +813,31 @@ export default function Clean() {
               <Typography.Text type="secondary">
                 {t('待刮削: {0} 首', status?.pending ?? '—')}
               </Typography.Text>
+              <Flex vertical gap={10} style={{ marginTop: 16 }}>
+                <Flex align="center" justify="space-between" gap={12}>
+                  <div>
+                    <Typography.Text strong>{t('自动刮削队列')}</Typography.Text>
+                    <Typography.Text
+                      type="secondary"
+                      style={{ display: 'block', fontSize: 12, marginTop: 2 }}
+                    >
+                      {t('新曲和本地曲库入库后自动加入队列；正在播放的曲目会优先处理，模型未启用时队列暂停。')}
+                    </Typography.Text>
+                  </div>
+                  <Switch
+                    checked={cleanSettings.autoNew}
+                    loading={savingCleanSettings}
+                    onChange={(checked) =>
+                      void saveCleanSettings({ ...cleanSettings, autoNew: checked })
+                    }
+                  />
+                </Flex>
+                {status ? (
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    {t('队列中 {0} 首', status.pending)}
+                  </Typography.Text>
+                ) : null}
+              </Flex>
             </div>
             <div style={{ flex: '2 1 420px', minWidth: 300 }}>
               <Flex justify="space-between" align="center" wrap gap={8}>

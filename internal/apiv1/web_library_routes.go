@@ -21,52 +21,55 @@ const (
 
 // BrowseArtist is the Web Library artist row shape.
 type BrowseArtist struct {
-	Bio        string `json:"bio,omitempty"`
-	Aliases    string `json:"aliases,omitempty"`
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	Cover      string `json:"cover"`
-	AlbumCount int    `json:"albumCount"`
-	SongCount  int    `json:"songCount"`
+	Bio             string `json:"bio,omitempty"`
+	Aliases         string `json:"aliases,omitempty"`
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Cover           string `json:"cover"`
+	AlbumCount      int    `json:"albumCount"`
+	SongCount       int    `json:"songCount"`
+	PortraitPending bool   `json:"portraitPending"`
 }
 
 // BrowseAlbum is the Web Library album row shape.
 type BrowseAlbum struct {
-	ID        string  `json:"id"`
-	Name      string  `json:"name"`
-	ArtistID  string  `json:"artistId"`
-	Artist    string  `json:"artist"`
-	Year      int     `json:"year"`
-	SongCount int     `json:"songCount"`
-	Duration  float64 `json:"duration"`
-	Cover     string  `json:"cover"`
+	ID              string  `json:"id"`
+	Name            string  `json:"name"`
+	ArtistID        string  `json:"artistId"`
+	Artist          string  `json:"artist"`
+	Year            int     `json:"year"`
+	SongCount       int     `json:"songCount"`
+	Duration        float64 `json:"duration"`
+	Cover           string  `json:"cover"`
+	MetadataPending bool    `json:"metadataPending"`
 }
 
 // BrowseSong is the Web Library song row shape.
 type BrowseSong struct {
-	AlbumArtist string  `json:"albumArtist"`
-	ID          string  `json:"id"`
-	Title       string  `json:"title"`
-	ArtistID    string  `json:"artistId"`
-	Artist      string  `json:"artist"`
-	AlbumID     string  `json:"albumId"`
-	Album       string  `json:"album"`
-	Track       int     `json:"track"`
-	Disc        int     `json:"disc"`
-	Year        int     `json:"year"`
-	Duration    float64 `json:"duration"`
-	Suffix      string  `json:"suffix"`
-	BitRate     int     `json:"bitRate"`
-	Size        int64   `json:"size"`
-	Source      string  `json:"source"`
-	OriginType  string  `json:"originType"`
-	OriginID    string  `json:"originId"`
-	OriginURL   string  `json:"originUrl"`
-	Staged      bool    `json:"staged"`
-	Locked      bool    `json:"locked"`
-	Note        string  `json:"note"`
-	Cover       string  `json:"cover"`
-	CreatedAt   string  `json:"createdAt"`
+	AlbumArtist     string  `json:"albumArtist"`
+	ID              string  `json:"id"`
+	Title           string  `json:"title"`
+	ArtistID        string  `json:"artistId"`
+	Artist          string  `json:"artist"`
+	AlbumID         string  `json:"albumId"`
+	Album           string  `json:"album"`
+	Track           int     `json:"track"`
+	Disc            int     `json:"disc"`
+	Year            int     `json:"year"`
+	Duration        float64 `json:"duration"`
+	Suffix          string  `json:"suffix"`
+	BitRate         int     `json:"bitRate"`
+	Size            int64   `json:"size"`
+	Source          string  `json:"source"`
+	OriginType      string  `json:"originType"`
+	OriginID        string  `json:"originId"`
+	OriginURL       string  `json:"originUrl"`
+	Staged          bool    `json:"staged"`
+	Locked          bool    `json:"locked"`
+	Note            string  `json:"note"`
+	Cover           string  `json:"cover"`
+	CreatedAt       string  `json:"createdAt"`
+	MetadataPending bool    `json:"metadataPending"`
 }
 
 // BrowseCounts is the full-library total shown next to the browse tabs.
@@ -243,6 +246,7 @@ func (s *Server) handleWebLibraryBrowse(w http.ResponseWriter, r *http.Request) 
 		out.Album = &BrowseAlbum{
 			ID: a.ID, Name: a.Name, ArtistID: a.ArtistID, Artist: a.ArtistName,
 			Year: a.Year, SongCount: a.SongCount, Duration: a.Duration, Cover: s.coverArtRef(a.CoverArtID),
+			MetadataPending: a.Pending,
 		}
 	} else if artistID != "" {
 		a, err := s.store.ArtistStats(ctx, artistID)
@@ -257,7 +261,7 @@ func (s *Server) handleWebLibraryBrowse(w http.ResponseWriter, r *http.Request) 
 		out.Artist = &BrowseArtist{
 			ID: a.ID, Name: a.Name, Cover: s.coverArtRef(a.CoverArtID),
 			AlbumCount: a.AlbumCount, SongCount: a.SongCount,
-			Bio: a.Bio, Aliases: a.Aliases,
+			Bio: a.Bio, Aliases: a.Aliases, PortraitPending: a.CoverArtID == "",
 		}
 	}
 
@@ -273,7 +277,7 @@ func (s *Server) handleWebLibraryBrowse(w http.ResponseWriter, r *http.Request) 
 			out.Artists = append(out.Artists, BrowseArtist{
 				ID: a.ID, Name: a.Name, Cover: s.coverArtRef(a.CoverArtID),
 				AlbumCount: a.AlbumCount, SongCount: a.SongCount,
-				Bio: a.Bio, Aliases: a.Aliases,
+				Bio: a.Bio, Aliases: a.Aliases, PortraitPending: a.CoverArtID == "",
 			})
 		}
 	case "albums":
@@ -287,6 +291,7 @@ func (s *Server) handleWebLibraryBrowse(w http.ResponseWriter, r *http.Request) 
 			out.Albums = append(out.Albums, BrowseAlbum{
 				ID: a.ID, Name: a.Name, ArtistID: a.ArtistID, Artist: a.ArtistName,
 				Year: a.Year, SongCount: a.SongCount, Duration: a.Duration, Cover: s.coverArtRef(a.CoverArtID),
+				MetadataPending: a.Pending,
 			})
 		}
 	case "songs":
@@ -323,29 +328,30 @@ func (s *Server) webBrowseSong(t store.Track) BrowseSong {
 		originURL = s.online.PageURL(t.OriginType, t.OriginID)
 	}
 	return BrowseSong{
-		AlbumArtist: t.AlbumArtistName,
-		ID:          t.ID,
-		Title:       t.Title,
-		ArtistID:    t.ArtistID,
-		Artist:      t.ArtistName,
-		AlbumID:     t.AlbumID,
-		Album:       t.AlbumName,
-		Track:       t.TrackNo,
-		Disc:        t.DiscNo,
-		Year:        t.Year,
-		Duration:    t.Duration,
-		Suffix:      t.Suffix,
-		BitRate:     t.BitRate,
-		Size:        t.Size,
-		Source:      source,
-		OriginType:  t.OriginType,
-		OriginID:    t.OriginID,
-		OriginURL:   originURL,
-		Staged:      strings.HasPrefix(t.FilePath, libraryfs.IncomingDir+"/"),
-		Locked:      t.Locked,
-		Note:        t.Note,
-		Cover:       cover,
-		CreatedAt:   t.CreatedAt,
+		AlbumArtist:     t.AlbumArtistName,
+		ID:              t.ID,
+		Title:           t.Title,
+		ArtistID:        t.ArtistID,
+		Artist:          t.ArtistName,
+		AlbumID:         t.AlbumID,
+		Album:           t.AlbumName,
+		Track:           t.TrackNo,
+		Disc:            t.DiscNo,
+		Year:            t.Year,
+		Duration:        t.Duration,
+		Suffix:          t.Suffix,
+		BitRate:         t.BitRate,
+		Size:            t.Size,
+		Source:          source,
+		OriginType:      t.OriginType,
+		OriginID:        t.OriginID,
+		OriginURL:       originURL,
+		Staged:          strings.HasPrefix(t.FilePath, libraryfs.IncomingDir+"/"),
+		Locked:          t.Locked,
+		Note:            t.Note,
+		Cover:           cover,
+		CreatedAt:       t.CreatedAt,
+		MetadataPending: !t.Locked,
 	}
 }
 

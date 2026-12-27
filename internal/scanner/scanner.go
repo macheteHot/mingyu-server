@@ -25,6 +25,7 @@ type Scanner struct {
 	log       *slog.Logger
 	coversDir string
 	lyrics    *lyric.Service
+	onChange  func()
 
 	mu        sync.Mutex
 	scanning  bool
@@ -48,6 +49,23 @@ type Status struct {
 	Count     int
 	LastScan  time.Time
 	LastError string
+}
+
+// SetOnLibraryChange registers a callback used by the core to wake the
+// metadata cleanup and artist portrait queues after new tracks are indexed.
+func (s *Scanner) SetOnLibraryChange(fn func()) {
+	s.mu.Lock()
+	s.onChange = fn
+	s.mu.Unlock()
+}
+
+func (s *Scanner) notifyChange() {
+	s.mu.Lock()
+	fn := s.onChange
+	s.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
 }
 
 func (s *Scanner) Status() Status {
@@ -92,6 +110,7 @@ func (s *Scanner) Start(ctx context.Context) bool {
 			s.lastError = ""
 		}
 		s.mu.Unlock()
+		s.notifyChange()
 	}()
 	return true
 }
@@ -232,6 +251,7 @@ func (s *Scanner) Run(ctx context.Context) (int, error) {
 	}
 	s.log.Info("scan finished", "library", lib.Name, "scanned", scanned,
 		"unchanged", unchanged, "moved", moved, "skipped", failed, "visible", count)
+	s.notifyChange()
 	return count, nil
 }
 
@@ -416,6 +436,10 @@ func (s *Scanner) IndexFileOrigin(ctx context.Context, lib store.Library, path, 
 		s.log.Warn("refresh album stats", "err", err)
 	}
 	s.ensureCovers(ctx, map[string]string{t.AlbumID: path})
+	if fresh, err := s.store.Track(ctx, id); err == nil {
+		t = *fresh
+	}
+	s.notifyChange()
 	return t, nil
 }
 

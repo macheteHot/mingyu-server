@@ -79,9 +79,9 @@ func (s *Server) handlePlayerPlayed(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.URL.Query().Get("id")
 	t, err := s.trackForLyrics(r.Context(), id)
-	if err == store.ErrNotFound && strings.HasPrefix(id, store.FMPreviewPrefix) {
-		if _, e := s.store.FMPreview(r.Context(), id); e == nil {
-			t = &store.Track{ID: id}
+	if err == store.ErrNotFound {
+		if pt, ok := s.lookupPluginTrack(r.Context(), id); ok {
+			t = &store.Track{ID: pt.ID}
 			err = nil
 		}
 	}
@@ -167,14 +167,20 @@ func (s *Server) handlePlayerSearch(w http.ResponseWriter, r *http.Request) {
 			out = append(out, song)
 			continue
 		}
-		out = append(out, playerSong{
-			ID:       t.Key(),
-			Title:    online.CleanTitle(t.Title),
-			Artist:   t.Uploader,
-			Cover:    s.onlineCoverRef(t.Prefix, t.ID),
-			Duration: t.Duration,
-			Source:   t.Source,
-		})
+		pt, err := s.online.EnsurePluginTrackFor(ctx, t)
+		if err != nil {
+			if s.log != nil {
+				s.log.Warn("web player search plugin track", "source", t.Source, "id", t.ID, "err", err)
+			}
+			continue
+		}
+		if local, err := s.store.Track(ctx, pt.ID); err == nil && local.FilePath != "" {
+			song := s.localPlayerSong(*local)
+			song.Source = t.Source
+			out = append(out, song)
+			continue
+		}
+		out = append(out, s.pluginPlayerSong(pt))
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{"songs": out})
@@ -212,37 +218,43 @@ func (s *Server) handlePlayerStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if prefix, sourceID, ok := s.online.ParseRef(id); ok && s.online.Enabled() {
-		if prefix == online.HintPrefix {
-			http.Error(w, s.online.HintText(r.Context(), sourceID), http.StatusServiceUnavailable)
+	if t, err := s.store.Track(r.Context(), id); err == nil {
+		if s.online != nil {
+			s.online.PromotePlayingTrack(r.Context(), t.ID)
+		}
+		s.servePlayerFile(w, r, *t)
+		return
+	}
+	if pt, ok := s.lookupPluginTrack(r.Context(), id); ok {
+		if s.online == nil || !s.online.Enabled() {
+			http.Error(w, "sources are disabled", http.StatusServiceUnavailable)
 			return
 		}
-		if sourceName, found := s.online.SourceName(prefix); found {
-			if t, err := s.store.TrackByOrigin(r.Context(), sourceName, sourceID); err == nil && t.FilePath != "" {
-				s.servePlayerFile(w, r, *t)
+		if err := s.online.ServePluginTrack(w, r, pt); err != nil {
+			http.Error(w, "cannot play track: "+err.Error(), http.StatusBadGateway)
+		}
+		return
+	}
+	if s.online != nil && s.online.Enabled() {
+		if prefix, sourceID, ok := s.online.ParseRef(id); ok {
+			if prefix == online.HintPrefix {
+				http.Error(w, s.online.HintText(r.Context(), sourceID), http.StatusServiceUnavailable)
 				return
 			}
-			if err := s.online.Serve(w, r, prefix, sourceID); err != nil {
-				http.Error(w, "cannot play track: "+err.Error(), http.StatusBadGateway)
-			}
-			return
-		}
-	}
-
-	t, err := s.store.Track(r.Context(), id)
-	if err != nil {
-		if strings.HasPrefix(id, store.FMPreviewPrefix) {
-			if preview, e := s.store.FMPreview(r.Context(), id); e == nil {
-				if e := s.online.ServeFM(w, r, preview); e != nil {
-					http.Error(w, "无法试听", 502)
+			if sourceName, found := s.online.SourceName(prefix); found {
+				if t, err := s.store.TrackByOrigin(r.Context(), sourceName, sourceID); err == nil && t.FilePath != "" {
+					s.online.PromotePlayingTrack(r.Context(), t.ID)
+					s.servePlayerFile(w, r, *t)
+					return
+				}
+				if err := s.online.Serve(w, r, prefix, sourceID); err != nil {
+					http.Error(w, "cannot play track: "+err.Error(), http.StatusBadGateway)
 				}
 				return
 			}
 		}
-		http.Error(w, "song not found", http.StatusNotFound)
-		return
 	}
-	s.servePlayerFile(w, r, *t)
+	http.Error(w, "song not found", http.StatusNotFound)
 }
 
 func (s *Server) servePlayerFile(w http.ResponseWriter, r *http.Request, t store.Track) {

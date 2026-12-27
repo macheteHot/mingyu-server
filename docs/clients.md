@@ -205,7 +205,7 @@ unsatisfiable ranges return `416` with `Content-Range: bytes */<total>`.
 Transcoded streams wait for the shared transcode cache and then serve the
 complete file, so HEAD and GET share the same headers and a probe followed by
 playback runs ffmpeg only once. Source tracks that are already downloaded use the
-local file; while a first-play proxy or FM preview cannot support a requested
+local file; while a first-play proxy or plugin temporary song cannot support a requested
 range it answers explicitly (`Accept-Ranges: none` + `503` for a Range request)
 instead of returning an unseekable `200`.
 

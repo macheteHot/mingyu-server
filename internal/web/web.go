@@ -158,6 +158,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleAIModels(w, r)
 	case r.URL.Path == "/api/admin/ai/clean":
 		s.handleClean(w, r)
+	case r.URL.Path == "/api/admin/ai/clean/settings":
+		s.handleCleanSettings(w, r)
 	case r.URL.Path == "/api/admin/ai/clean/sources":
 		s.handleCleanSources(w, r)
 	case r.URL.Path == "/api/admin/ai/clean/tracks":

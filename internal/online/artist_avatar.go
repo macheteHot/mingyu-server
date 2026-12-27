@@ -405,12 +405,17 @@ func (s *Service) backfillOneArtistAvatar(ctx context.Context, plugins []artistA
 // BackfillArtistCovers fills missing artist portraits by asking plugins that
 // declare artist.avatar. Failed lookups are recorded so retries wait a week.
 func (s *Service) BackfillArtistCovers(ctx context.Context, limit int) int {
+	_, filled := s.backfillArtistCoversPage(ctx, limit)
+	return filled
+}
+
+func (s *Service) backfillArtistCoversPage(ctx context.Context, limit int) (processed, filled int) {
 	if s == nil || s.store == nil {
-		return 0
+		return 0, 0
 	}
 	plugins := s.artistAvatarPlugins()
 	if len(plugins) == 0 {
-		return 0
+		return 0, 0
 	}
 	if limit <= 0 || limit > 100 {
 		limit = artistCoverBatch
@@ -421,9 +426,8 @@ func (s *Service) BackfillArtistCovers(ctx context.Context, limit int) int {
 		if s.log != nil {
 			s.log.Warn("listing artists needing covers failed", "err", err)
 		}
-		return 0
+		return 0, 0
 	}
-	filled := 0
 	for i, a := range artists {
 		if i >= limit || ctx.Err() != nil {
 			break
@@ -439,6 +443,7 @@ func (s *Service) BackfillArtistCovers(ctx context.Context, limit int) int {
 		if name == "" {
 			continue
 		}
+		processed++
 		if s.backfillOneArtistAvatar(ctx, plugins, a.ID, name, splitArtistAliases(aliasesRaw, name)) {
 			filled++
 			continue
@@ -447,26 +452,43 @@ func (s *Service) BackfillArtistCovers(ctx context.Context, limit int) int {
 			_ = s.store.MarkArtistCoverAttempt(ctx, a.ID)
 		}
 	}
-	return filled
+	return processed, filled
 }
 
-// RunArtistCovers periodically backfills missing artist portraits in the
-// background. It starts after a short delay so startup work finishes first.
+// NotifyArtistCovers wakes the portrait worker when new or cleaned artists
+// enter the library so their portraits do not wait for the periodic sweep.
+func (s *Service) NotifyArtistCovers() {
+	if s == nil || s.artistCoverNotify == nil {
+		return
+	}
+	select {
+	case s.artistCoverNotify <- struct{}{}:
+	default:
+	}
+}
+
+// RunArtistCovers drains the artist portrait queue. There is no timetable:
+// startup and new/renamed/cleaned artists wake the worker, which processes
+// eligible missing portraits until the queue is empty.
 func (s *Service) RunArtistCovers(ctx context.Context) {
 	if s == nil || s.store == nil {
 		return
 	}
-	timer := time.NewTimer(time.Minute)
-	defer timer.Stop()
+	s.NotifyArtistCovers()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-timer.C:
-			if filled := s.BackfillArtistCovers(ctx, artistCoverBatch); filled > 0 && s.log != nil {
-				s.log.Info("artist avatar backfill", "filled", filled)
+		case <-s.artistCoverNotify:
+			for ctx.Err() == nil {
+				processed, filled := s.backfillArtistCoversPage(ctx, artistCoverBatch)
+				if filled > 0 && s.log != nil {
+					s.log.Info("artist avatar backfill", "filled", filled)
+				}
+				if processed == 0 {
+					break
+				}
 			}
-			timer.Reset(6 * time.Hour)
 		}
 	}
 }

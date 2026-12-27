@@ -342,36 +342,50 @@ func (s *Service) setError(err error) {
 	s.mu.Unlock()
 }
 
-// Start launches the background worker. It runs one bounded sweep shortly after
-// startup and then every backfillEvery, so downloaded tracks get lyrics without
-// the admin having to press anything.
+// Start launches the background workers. Lyrics are matched from a wake
+// queue rather than a periodic timer: startup, Enqueue, playback requests and
+// saved settings wake the worker immediately.
 func (s *Service) Start(ctx context.Context) {
 	go s.runRematches(ctx)
 	go s.runTranslationQueue(ctx)
 	go func() {
 		s.migrateLegacyLyrics(ctx)
 		s.backfillTranslationStates(ctx)
-		timer := time.NewTimer(90 * time.Second)
-		defer timer.Stop()
-		ticker := time.NewTicker(backfillEvery)
-		defer ticker.Stop()
+		s.signalBackfill()
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case <-timer.C:
-			case <-ticker.C:
+			case <-s.backfillWake:
 			}
-			settings, err := s.Settings(ctx)
-			if err != nil || !settings.Auto {
-				continue
+			for ctx.Err() == nil {
+				if !s.beginSweep() {
+					// Explicit rematch or another sweep owns the provider slot;
+					// wait briefly and retry the queued work.
+					select {
+					case <-ctx.Done():
+						return
+					case <-time.After(100 * time.Millisecond):
+					}
+					continue
+				}
+				before := s.pendingLyricCount(ctx)
+				s.runBackfill(ctx, false, s.onlineBatch())
+				after := s.pendingLyricCount(ctx)
+				if after == 0 || after >= before {
+					break
+				}
 			}
-			if !s.beginSweep() {
-				continue
-			}
-			go s.runBackfill(ctx, false, s.onlineBatch())
 		}
 	}()
+}
+
+func (s *Service) pendingLyricCount(ctx context.Context) int {
+	counts, err := s.st.LyricCounts(ctx)
+	if err != nil {
+		return 0
+	}
+	return counts[store.LyricPending] + counts[store.LyricNone]
 }
 
 // migrateLegacyLyrics converts pre-i18n merged bilingual rows into a

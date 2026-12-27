@@ -52,7 +52,8 @@ func (s *Store) AlbumsByArtist(ctx context.Context, artistID string) ([]Album, e
 }
 
 const albumColumns = `al.id, al.name, al.artist_id, coalesce(ar.name, ''), al.cover_art_id,
-	al.year, al.song_count, al.duration, al.created_at`
+	al.year, al.song_count, al.duration, al.created_at,
+	exists (select 1 from track tp where tp.album_id = al.id and tp.missing = 0 and tp.locked = 0)`
 
 const albumJoins = ` from album al left join artist ar on ar.id = al.artist_id`
 
@@ -73,7 +74,7 @@ func scanAlbums(rows *sql.Rows) ([]Album, error) {
 	for rows.Next() {
 		var a Album
 		if err := rows.Scan(&a.ID, &a.Name, &a.ArtistID, &a.ArtistName, &a.CoverArtID,
-			&a.Year, &a.SongCount, &a.Duration, &a.CreatedAt); err != nil {
+			&a.Year, &a.SongCount, &a.Duration, &a.CreatedAt, &a.Pending); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -85,7 +86,7 @@ func (s *Store) Album(ctx context.Context, id string) (*Album, error) {
 	row := s.db.QueryRowContext(ctx, `select `+albumColumns+albumJoins+` where al.id = ?`, id)
 	var a Album
 	err := row.Scan(&a.ID, &a.Name, &a.ArtistID, &a.ArtistName, &a.CoverArtID,
-		&a.Year, &a.SongCount, &a.Duration, &a.CreatedAt)
+		&a.Year, &a.SongCount, &a.Duration, &a.CreatedAt, &a.Pending)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}

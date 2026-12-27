@@ -102,7 +102,7 @@ Admin → Lyrics is split into secondary tabs:
 
 - **Tracks**: browse/filter tracks, edit lyrics, upload lyric files, manual
   match, batch play.
-- **Sources & Settings**: automatic backfill and translation switches; drag-sortable
+- **Sources & Settings**: automatic translation switch; drag-sortable
   lyric source priority (enabled sources first with fixed outside numbering,
   disabled sources below and excluded from ordering); cooldown notices.
 - **Backfill Tasks**: start backfill, refill timestamps, progress counters, and match

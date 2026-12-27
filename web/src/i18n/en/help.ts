@@ -184,7 +184,7 @@ export const en: Record<string, string> = {
   '每 5 分钟检查已下载的歌曲。启用模型时先刮削，再按艺人和专辑归档。模型不可用时先按现有标签归档。已有本地音乐只在手动整理全库时移动。':
     'Checks downloaded songs every 5 minutes. With a model enabled, it cleans metadata first, then files by artist and album. If the model is unavailable, it files by existing tags first. Existing local music is moved only when manually organizing the whole library.',
   '定时任务': 'Scheduled jobs',
-  '按服务器当地时间，03:00 扫描暂存区，04:00 补刮削元数据，05:00 补全歌词。':
+  '按服务器当地时间，03:00 扫描暂存区；元数据刮削和歌词补全都由队列自动处理。':
     "In the server's local time, scans the staging folder at 03:00, backfills metadata at 04:00 and backfills lyrics at 05:00.",
   '已复制': 'Copied',
   '复制失败，请手动选择文字': 'Copy failed. Please select the text manually.',

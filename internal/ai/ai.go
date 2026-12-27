@@ -103,12 +103,19 @@ type Service struct {
 	client     *http.Client
 }
 
+const modelRequestMaxAttempts = 3
+
+var (
+	modelRetryBaseDelay = 2 * time.Second
+	modelAttemptTimeout = 90 * time.Second
+)
+
 func New(st *store.Store, key []byte, log *slog.Logger) *Service {
 	return &Service{
 		store:  st,
 		key:    key,
 		log:    log,
-		client: &http.Client{Timeout: 60 * time.Second},
+		client: &http.Client{Timeout: 120 * time.Second},
 	}
 }
 
@@ -396,7 +403,7 @@ func (s *Service) chat(ctx context.Context, cfg Settings, payload map[string]any
 func (s *Service) chatWithUsage(ctx context.Context, cfg Settings, payload map[string]any, usage *tokenUsage) (string, error) {
 	url := cfg.BaseURL + "/chat/completions"
 
-	send := func(withFormat bool) (string, int, error) {
+	send := func(attemptCtx context.Context, withFormat bool) (string, int, error) {
 		p := payload
 		if !withFormat {
 			clone := make(map[string]any, len(payload))
@@ -409,7 +416,7 @@ func (s *Service) chatWithUsage(ctx context.Context, cfg Settings, payload map[s
 			p = clone
 		}
 		data, _ := json.Marshal(p)
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(data))
+		req, err := http.NewRequestWithContext(attemptCtx, http.MethodPost, url, bytes.NewReader(data))
 		if err != nil {
 			return "", 0, err
 		}
@@ -447,14 +454,60 @@ func (s *Service) chatWithUsage(ctx context.Context, cfg Settings, payload map[s
 		return out.Choices[0].Message.Content, resp.StatusCode, nil
 	}
 
-	content, status, err := send(true)
-	// Some servers reject response_format; retry once without it.
-	if err != nil && status == http.StatusBadRequest {
-		s.log.Debug("retrying model without response_format", "err", err)
-		retry, _, retryErr := send(false)
-		return retry, retryErr
+	var lastErr error
+	for attempt := 1; attempt <= modelRequestMaxAttempts; attempt++ {
+		attemptCtx, cancel := ctx, context.CancelFunc(func() {})
+		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > modelAttemptTimeout {
+			attemptCtx, cancel = context.WithTimeout(ctx, modelAttemptTimeout)
+		}
+		content, status, err := send(attemptCtx, true)
+		// Some servers reject response_format; retry once without it.
+		if err != nil && status == http.StatusBadRequest {
+			if s.log != nil {
+				s.log.Debug("retrying model without response_format", "err", err)
+			}
+			content, status, err = send(attemptCtx, false)
+		}
+		cancel()
+		if err == nil {
+			return content, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		if attempt == modelRequestMaxAttempts || !retryableModelAttempt(status, err) {
+			return "", err
+		}
+		delay := modelRetryBaseDelay * time.Duration(1<<(attempt-1))
+		if s.log != nil {
+			s.log.Warn("model request failed, retrying",
+				"attempt", attempt, "status", status, "delay", delay,
+				"err", truncate(err.Error(), 240))
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return "", ctx.Err()
+		case <-timer.C:
+		}
 	}
-	return content, err
+	return "", lastErr
+}
+
+func retryableModelAttempt(status int, err error) bool {
+	if err == nil {
+		return false
+	}
+	// Transport errors/timeouts surface with status 0; malformed 2xx replies are
+	// also worth retrying once rather than discarding the whole AI task.
+	if status == 0 || status == http.StatusRequestTimeout ||
+		status == http.StatusTooManyRequests || status >= http.StatusInternalServerError ||
+		(status >= 200 && status < 300) {
+		return true
+	}
+	return false
 }
 
 // recordUsage accumulates one response's token counts. Providers without a
