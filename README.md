@@ -18,6 +18,25 @@ Mingyu Server is a self-hosted music server built around a local library, with f
 - **Web app**: React 19 + TypeScript + Vite + Ant Design, Chinese and English UI
 - **Storage**: SQLite (`AppDataPath/mingyu.db`) in WAL mode; no CGO
 
+## ID conventions (client contract)
+
+Entity IDs are stable, opaque, URL-safe strings. Clients may rely on the fixed prefixes below, but must treat the remainder as opaque: do not parse, construct, alter case or infer metadata from it, and always URL-encode IDs in URL paths and query parameters.
+
+| Entity | Prefix | Current format | Notes |
+|---|---|---|---|
+| Locally scanned song | `so-` | `so-` + 16 lowercase hex | Stable library ID |
+| Plugin temporary song | `so-p-` | `so-p-` + 32 lowercase hex | Stable across preview, download and indexing; the downloaded library track keeps the same ID |
+| Artist | `ar-` | `ar-` + 16 lowercase hex | |
+| Album | `al-` | `al-` + 16 lowercase hex | `coverArt` may append `~<hash>` |
+| Playlist | — | 32 lowercase hex | Playlist cover IDs use `pl-<playlistId>` |
+
+Client requirements:
+
+- Every song ID starts with `so-`; a `so-p-` ID means the song originated as a plugin temporary song.
+- A `so-p-…` song can become a local library song without changing its ID. Clients must update the same queue/item/playlist entry in place instead of treating it as a new song, and use `temporary`, `downloadState`, `metadataPending` and `GET /api/v1/songs/{id}/processing` to follow the transition.
+- Legacy `<source-prefix>:<remote-id>` references remain accepted by several endpoints for compatibility with older clients, but new clients should use the stable `so-…` song ID returned by the API.
+- The fixed prefixes above are part of the client contract; any future ID format change will keep these prefixes or introduce a new explicit prefix.
+
 ## Architecture
 
 ```
