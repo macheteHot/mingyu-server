@@ -20,7 +20,7 @@ import (
 
 const (
 	ServerName    = "Mingyu Server"
-	ServerVersion = "1.0.2"
+	ServerVersion = "1.0.3"
 	APIVersion    = "v1"
 )
 
