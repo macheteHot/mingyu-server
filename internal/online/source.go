@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 
@@ -48,6 +49,25 @@ type URLResolver interface {
 // and may be reset before each backend attempt.
 type Downloader interface {
 	Download(ctx context.Context, id, dir string) error
+}
+
+// StreamOpener opens the source's stream endpoint for a direct or ranged
+// playback request. Plugins that support Range return 206 for ranged calls.
+type StreamOpener interface {
+	OpenStream(ctx context.Context, id, rangeHeader string) (*http.Response, error)
+}
+
+// StreamInput describes how to let ffmpeg/ffprobe read a source stream directly
+// instead of downloading the whole file into the playback cache first.
+type StreamInput struct {
+	URL     string
+	Headers map[string]string
+	Proxy   string
+}
+
+// StreamInputter reports a direct ffmpeg/ffprobe input for a source track.
+type StreamInputter interface {
+	StreamInput(ctx context.Context, id string) (StreamInput, error)
 }
 
 // Thumbnailer writes a cover next to destBase (which has no extension).
@@ -156,6 +176,47 @@ func (c *Chain) ResolveURL(ctx context.Context, rawURL string) (string, error) {
 		}
 	}
 	return "", c.capabilityError("url resolve", errs)
+}
+
+func (c *Chain) OpenStream(ctx context.Context, id, rangeHeader string) (*http.Response, error) {
+	var errs []error
+	for _, b := range c.backends {
+		o, ok := b.(StreamOpener)
+		if !ok {
+			continue
+		}
+		resp, err := o.OpenStream(ctx, id, rangeHeader)
+		if err == nil {
+			return resp, nil
+		}
+		errs = append(errs, fmt.Errorf("%s: %w", b.Def().Name, err))
+	}
+	return nil, c.capabilityError("stream", errs)
+}
+
+func (c *Chain) StreamInput(ctx context.Context, id string) (StreamInput, error) {
+	var errs []error
+	for _, b := range c.backends {
+		in, ok := b.(StreamInputter)
+		if !ok {
+			continue
+		}
+		resolved, err := in.StreamInput(ctx, id)
+		if err == nil {
+			return resolved, nil
+		}
+		errs = append(errs, fmt.Errorf("%s: %w", b.Def().Name, err))
+	}
+	return StreamInput{}, c.capabilityError("stream input", errs)
+}
+
+func (c *Chain) hasStreamOpener() bool {
+	for _, b := range c.backends {
+		if _, ok := b.(StreamOpener); ok {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Chain) Download(ctx context.Context, id, dir string) error {

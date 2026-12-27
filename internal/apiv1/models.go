@@ -352,6 +352,18 @@ type PlaybackDecision struct {
 	ExpiresAt   string  `json:"expiresAt"`
 }
 
+type PrewarmRequest struct {
+	Quality string `json:"quality"`
+}
+
+type PrewarmResponse struct {
+	State      string `json:"state"`
+	Mode       string `json:"mode"`
+	Format     string `json:"format,omitempty"`
+	BitRate    int    `json:"bitRate,omitempty"`
+	SampleRate int    `json:"sampleRate,omitempty"`
+}
+
 type MediaURLRequest struct {
 	Kind    string `json:"kind"`
 	ID      string `json:"id"`

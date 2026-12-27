@@ -82,6 +82,29 @@ func mediaRoutes() []RouteSpec {
 		},
 		{
 			Method:      http.MethodPost,
+			Pattern:     "/api/v1/songs/{id}/prewarm",
+			Summary:     "Prewarm a transcode cache entry",
+			Description: "Starts or reuses a background transcode job without waiting for ffmpeg. The returned state is started, queued, running, cached or skipped. Prewarm requests are low priority behind foreground stream requests and do not record playback activity.",
+			Tag:         TagMedia,
+			Auth:        AuthUser,
+			Handler:     (*Server).handleSongPrewarm,
+			PathParams: []ParamSpec{
+				{Name: "id", Type: "string", Description: "Song id (local or virtual online ref)", Required: true},
+			},
+			RequestType: PrewarmRequest{},
+			ResponseTypes: []ResponseSpec{
+				{Status: http.StatusOK, Type: PrewarmResponse{}, Description: "Prewarm state and output metadata"},
+				{Status: http.StatusBadRequest, Type: ErrorResponse{}, Description: "Missing song id or malformed JSON body"},
+				{Status: http.StatusUnauthorized, Type: ErrorResponse{}, Description: "Missing or invalid token"},
+				{Status: http.StatusForbidden, Type: ErrorResponse{}, Description: "Cross-site cookie-authenticated request rejected"},
+				{Status: http.StatusNotFound, Type: ErrorResponse{}, Description: "Song not found"},
+				{Status: http.StatusUnprocessableEntity, Type: ErrorResponse{}, Description: "Invalid quality tier"},
+				{Status: http.StatusServiceUnavailable, Type: ErrorResponse{}, Description: "Transcoder unavailable"},
+				{Status: http.StatusInternalServerError, Type: ErrorResponse{}, Description: "Could not start prewarm"},
+			},
+		},
+		{
+			Method:      http.MethodPost,
 			Pattern:     "/api/v1/media-url",
 			Summary:     "Mint a signed media URL",
 			Description: "Mints a short-lived signed URL for stream, download, cover or avatar media endpoints.",
@@ -568,6 +591,95 @@ func (s *Server) handleSongStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeError(w, http.StatusNotFound, CodeNotFound, "Song not found", nil)
+}
+
+func (s *Server) handleSongPrewarm(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, "Song id is required", nil)
+		return
+	}
+	var req PrewarmRequest
+	if r.ContentLength != 0 {
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, CodeBadRequest, err.Error(), nil)
+			return
+		}
+	}
+	quality, ok := mediaNormalizeQuality(req.Quality, mediaDefaultPlaybackQuality)
+	if !ok {
+		writeError(w, http.StatusUnprocessableEntity, CodeValidationFailed, "Invalid quality tier", nil)
+		return
+	}
+	if t, found := s.resolveTrack(r.Context(), id); found && t.FilePath != "" {
+		s.prewarmLocalTrack(w, r, *t, quality, user.ID)
+		return
+	}
+	if _, _, online := s.resolveOnlineRef(r.Context(), id); online {
+		writeJSON(w, http.StatusOK, PrewarmResponse{State: "skipped", Mode: "online"})
+		return
+	}
+	if s.store != nil {
+		if _, err := s.store.PluginTrack(r.Context(), id); err == nil {
+			writeJSON(w, http.StatusOK, PrewarmResponse{State: "skipped", Mode: "online"})
+			return
+		}
+	}
+	writeError(w, http.StatusNotFound, CodeNotFound, "Song not found", nil)
+}
+
+func (s *Server) prewarmLocalTrack(w http.ResponseWriter, r *http.Request, t store.Track, quality, userID string) {
+	path, err := s.mediaTrackPath(&t)
+	if err != nil {
+		s.log.Warn("prewarm track path invalid", "id", t.ID, "path", t.FilePath, "err", err)
+		writeError(w, http.StatusInternalServerError, CodeInternalError, "Invalid track path", nil)
+		return
+	}
+	planFormat, planBitRate := mediaQualityPlan(quality, t.Suffix, t.Codec)
+	format, bitRate, needsTranscode := transcode.Plan(t.Suffix, t.Codec, t.BitRate, planFormat, planBitRate)
+	if !needsTranscode {
+		writeJSON(w, http.StatusOK, PrewarmResponse{
+			State:      "skipped",
+			Mode:       "direct",
+			Format:     mediaSourceFormat(t, path),
+			BitRate:    t.BitRate,
+			SampleRate: t.SampleRate,
+		})
+		return
+	}
+	if s.transcoder == nil {
+		writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable, "Transcoding is unavailable", nil)
+		return
+	}
+	state, err := s.transcoder.Prewarm(transcode.Input{
+		Key:   t.ID,
+		Path:  path,
+		MTime: t.FileMTime,
+	}, format, bitRate, 0, userID)
+	if err != nil {
+		s.log.Warn("prewarm transcode failed", "id", t.ID, "format", format, "err", err)
+		writeError(w, http.StatusInternalServerError, CodeInternalError, "Could not start prewarm", nil)
+		return
+	}
+	sampleRate := t.SampleRate
+	if format == "flac" && mediaIsDSDSuffix(t.Suffix) {
+		sampleRate = 88200
+	}
+	outBitRate := 0
+	if mediaIsLossyFormat(format) {
+		outBitRate = bitRate
+	}
+	writeJSON(w, http.StatusOK, PrewarmResponse{
+		State:      state,
+		Mode:       "transcode",
+		Format:     mediaTranscodeContainer(format),
+		BitRate:    outBitRate,
+		SampleRate: sampleRate,
+	})
 }
 
 // serveMediaTrack serves a local track either directly or through the shared

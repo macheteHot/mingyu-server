@@ -111,11 +111,23 @@ GET /v1/source/meta?id=track-123
 GET /v1/source/stream?id=track-123
 ```
 
-以流式 `200` 响应返回完整原始音频字节，并带合适的 `Content-Type`（`audio/mp4`、
-`audio/mpeg`、`audio/webm`、`audio/flac`、`audio/ogg` 等）。核心会把内容一次性下载到
-核心管理的临时播放缓存，再做探测，只在需要时重封装/转码，并由核心提供
-`Range`/`Seek`。插件不需要实现 `Range`、faststart、转码、缓存过期清理或入库。
-插件可以维护自己的上游授权状态，但不能依赖核心回调或缓存通知。
+不带 `Range` 时以流式 `200` 返回完整原始音频字节，并带合适的 `Content-Type`
+（`audio/mp4`、`audio/mpeg`、`audio/webm`、`audio/flac`、`audio/ogg` 等）。
+**强烈建议支持 `Range` / `Accept-Ranges`**：核心会先发 `Range: bytes=0-0` 探测，支持时
+会直接代理流、边下边缓存或作为转码输入，显著降低首声延迟；不支持时核心回退为完整下载，
+首声明显变慢。实现要点：
+
+- `Range: bytes=start-end`（含后缀范围）返回 `206` + `Content-Range` + `Accept-Ranges: bytes`；
+- `HEAD` 返回与对应 `GET` 一致的头；
+- 无法满足返回 `416`（可确定总长度时带 `Content-Range: bytes */<total>`）；
+- 如上游需要额外解析，可在进程内短暂缓存解析出的上游媒体 URL（可选，非协议要求；
+  丢失或过期时必须能重新解析，不得持久化到磁盘），避免每个 Range/探测请求都重新解析或
+  启动完整下载；
+- 上游忽略 Range 返回 `200` 时，可按总长度切片返回 `206`。
+
+核心仍负责内容探测、只在需要时重封装/转码、临时缓存以及面向客户端的 `Range`/`Seek`/`ETag`。
+插件不需要实现 faststart、转码、缓存过期清理或入库。插件可以维护自己的上游授权状态，
+但不能依赖核心回调或缓存通知。
 
 ### source.thumbnail
 
@@ -279,7 +291,7 @@ server.listen(port, '127.0.0.1', () => {
 })
 ```
 
-`source.stream` 要流式写出，便于核心边收边落缓存；不需要支持 `Range`、faststart 或转码。通过 `url_patterns` 路由时 `?id=` 可能是完整的 URL，注意正确编码和解码。
+`source.stream` 要流式写出；强烈建议实现 `Range`/`HEAD` 支持并缓存解析后的上游地址（例如 `Range: bytes=0-0` 返回 `206`），便于核心快速探测和边转码/边缓存输出；不需要实现 faststart 或转码。通过 `url_patterns` 路由时 `?id=` 可能是完整的 URL，注意正确编码和解码。
 
 ## 9. 本地测试
 

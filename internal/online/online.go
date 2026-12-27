@@ -21,6 +21,7 @@ import (
 	"github.com/macheteHot/mingyu-server/internal/scanner"
 	"github.com/macheteHot/mingyu-server/internal/sourcecfg"
 	"github.com/macheteHot/mingyu-server/internal/store"
+	"github.com/macheteHot/mingyu-server/internal/transcode"
 )
 
 var (
@@ -166,6 +167,7 @@ type Service struct {
 	ai         *ai.Service
 	store      *store.Store
 	lyrics     *lyric.Service
+	transcoder *transcode.Service
 
 	sources  map[string]*Chain
 	byPrefix map[string]*Chain
@@ -190,6 +192,8 @@ type Service struct {
 	cacheMu         sync.Mutex
 	cacheJobs       map[string]*playbackCacheJob
 	prepareJobs     map[string]*playbackPrepareJob
+	remoteProbeMu   sync.Mutex
+	remoteProbes    map[string]remoteProbeEntry
 	coverMu         sync.Mutex
 	coverJobs       map[string]*onlineCoverJob
 	coverRefs       map[string]onlineCoverRef
@@ -260,6 +264,7 @@ func New(cfg config.External, dataDir, libraryDir string, st *store.Store, aiSvc
 		cacheDir:          filepath.Join(dataDir, "cache"),
 		cacheJobs:         map[string]*playbackCacheJob{},
 		prepareJobs:       map[string]*playbackPrepareJob{},
+		remoteProbes:      map[string]remoteProbeEntry{},
 		coverJobs:         map[string]*onlineCoverJob{},
 		coverRefs:         map[string]onlineCoverRef{},
 		cooldown:          map[string]time.Time{},
@@ -281,6 +286,14 @@ func New(cfg config.External, dataDir, libraryDir string, st *store.Store, aiSvc
 		s.searchTextPlugin,
 	}
 	return s
+}
+
+// SetTranscoder wires the shared local transcode cache so plugin playback can
+// reuse its progressive streaming and concurrency limit.
+func (s *Service) SetTranscoder(tr *transcode.Service) {
+	if s != nil {
+		s.transcoder = tr
+	}
 }
 
 func (s *Service) Enabled() bool { return s.cfg.Enabled }

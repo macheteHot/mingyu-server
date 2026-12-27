@@ -390,25 +390,37 @@ func TestMediaStreamRangeSignedAndTranscode(t *testing.T) {
 		t.Fatalf("invalid quality stream = %d %s", rec.Code, rec.Body.String())
 	}
 
-	// Transcode path through the shared cache with a fake ffmpeg.
+	// Transcode path through the shared cache with a fake ffmpeg. The first
+	// bytes=0-1 probe is answered progressively as 200; once cached, the same
+	// Range request gets exact 206 cache semantics.
 	mediaTestInstallFakeFFmpeg(t)
 	mediaTestUpdateTrack(t, env, "so-2", func(track *store.Track) { track.BitRate = 320 })
 	rec = env.request(t, http.MethodGet, "/api/v1/songs/so-2/stream?quality=256", nil,
 		http.Header{"Range": {"bytes=0-1"}})
-	if rec.Code != http.StatusPartialContent || rec.Body.String() != "tr" {
+	if rec.Code != http.StatusOK || rec.Body.String() != "transcoded-bytes" {
 		t.Fatalf("transcoded stream = %d %q body=%s", rec.Code, rec.Body.String(), rec.Body.String())
 	}
 	h = rec.Header()
-	if h.Get("Content-Range") != "bytes 0-1/16" ||
-		h.Get("Content-Length") != "2" ||
+	if h.Get("Content-Range") != "" || h.Get("Content-Length") != "" || h.Get("ETag") != "" ||
 		h.Get("Content-Type") != "audio/mpeg" ||
 		h.Get("X-Mingyu-Format") != "mp3" ||
 		h.Get("X-Mingyu-BitRate") != "256" ||
 		h.Get("X-Mingyu-SampleRate") != "44100" ||
+		h.Get("X-Mingyu-Size") != "" ||
+		h.Get("X-Mingyu-Transcoded") != "true" {
+		t.Fatalf("progressive transcode headers = %v", h)
+	}
+	rec = env.request(t, http.MethodGet, "/api/v1/songs/so-2/stream?quality=256", nil,
+		http.Header{"Range": {"bytes=0-1"}})
+	if rec.Code != http.StatusPartialContent || rec.Body.String() != "tr" {
+		t.Fatalf("cached transcoded range = %d %q body=%s", rec.Code, rec.Body.String(), rec.Body.String())
+	}
+	h = rec.Header()
+	if h.Get("Content-Range") != "bytes 0-1/16" ||
+		h.Get("Content-Length") != "2" ||
 		h.Get("X-Mingyu-Size") != "16" ||
-		h.Get("X-Mingyu-Transcoded") != "true" ||
 		h.Get("ETag") == "" || h.Get("Last-Modified") == "" {
-		t.Fatalf("transcoded stream headers = %v", h)
+		t.Fatalf("cached transcoded headers = %v", h)
 	}
 	// HEAD uses the cached transcode and its metadata.
 	rec = env.request(t, http.MethodHead, "/api/v1/songs/so-2/stream?quality=256", nil, nil)
@@ -417,6 +429,102 @@ func TestMediaStreamRangeSignedAndTranscode(t *testing.T) {
 		rec.Header().Get("X-Mingyu-Transcoded") != "true" ||
 		rec.Header().Get("X-Mingyu-Format") != "mp3" {
 		t.Fatalf("transcoded HEAD = %d body=%q headers=%v", rec.Code, rec.Body.String(), rec.Header())
+	}
+}
+
+func TestMediaPrewarm(t *testing.T) {
+	env := newTestEnv(t)
+	dir := t.TempDir()
+	binDir := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	release := filepath.Join(dir, "release")
+	runs := filepath.Join(dir, "runs")
+	t.Setenv("PREWARM_RELEASE", release)
+	t.Setenv("PREWARM_RUNS", runs)
+	script := "#!/bin/sh\necho RUN >> \"$PREWARM_RUNS\"\nwhile [ ! -f \"$PREWARM_RELEASE\" ]; do sleep 0.02; done\nprintf 'transcoded-bytes'\n"
+	if err := os.WriteFile(filepath.Join(binDir, "ffmpeg"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	defer func() { _ = os.WriteFile(release, []byte("go"), 0o644) }()
+	mediaTestUpdateTrack(t, env, "so-2", func(track *store.Track) { track.BitRate = 320 })
+
+	decodePrewarm := func(rec *httptest.ResponseRecorder) PrewarmResponse {
+		t.Helper()
+		if rec.Code != http.StatusOK {
+			t.Fatalf("prewarm = %d %s", rec.Code, rec.Body.String())
+		}
+		var out PrewarmResponse
+		mediaTestDecodeJSON(t, rec, &out)
+		return out
+	}
+
+	rec := env.request(t, http.MethodPost, "/api/v1/songs/so-2/prewarm",
+		map[string]string{"quality": "256"}, nil)
+	out := decodePrewarm(rec)
+	if out.State != "started" || out.Mode != "transcode" || out.Format != "mp3" ||
+		out.BitRate != 256 || out.SampleRate != 44100 {
+		t.Fatalf("prewarm response = %+v", out)
+	}
+	rec = env.request(t, http.MethodPost, "/api/v1/songs/so-2/prewarm",
+		map[string]string{"quality": "256"}, nil)
+	if out = decodePrewarm(rec); out.State != "running" {
+		t.Fatalf("second prewarm state = %q, want running", out.State)
+	}
+
+	// A direct-playable track needs no prewarm.
+	rec = env.request(t, http.MethodPost, "/api/v1/songs/so-1/prewarm",
+		map[string]string{"quality": "original"}, nil)
+	if out = decodePrewarm(rec); out.State != "skipped" || out.Mode != "direct" {
+		t.Fatalf("direct prewarm = %+v", out)
+	}
+	// Validation and error model.
+	rec = env.request(t, http.MethodPost, "/api/v1/songs/so-2/prewarm",
+		map[string]string{"quality": "bogus"}, nil)
+	if rec.Code != http.StatusUnprocessableEntity || env.decodeError(t, rec).Code != CodeValidationFailed {
+		t.Fatalf("invalid quality = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = env.request(t, http.MethodPost, "/api/v1/songs/so-missing/prewarm",
+		map[string]string{"quality": "320"}, nil)
+	if rec.Code != http.StatusNotFound || env.decodeError(t, rec).Code != CodeNotFound {
+		t.Fatalf("missing song = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = env.requestNoAuth(t, http.MethodPost, "/api/v1/songs/so-2/prewarm",
+		map[string]string{"quality": "320"}, nil)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated prewarm = %d %s", rec.Code, rec.Body.String())
+	}
+
+	if err := os.WriteFile(release, []byte("go"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		rec = env.request(t, http.MethodPost, "/api/v1/songs/so-2/prewarm",
+			map[string]string{"quality": "256"}, nil)
+		out = decodePrewarm(rec)
+		if out.State == "cached" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("prewarm did not become cached, last=%+v", out)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// The stream request reuses the prewarmed cache file with exact Range
+	// semantics and never starts a second ffmpeg.
+	rec = env.request(t, http.MethodGet, "/api/v1/songs/so-2/stream?quality=256", nil,
+		http.Header{"Range": {"bytes=0-1"}})
+	if rec.Code != http.StatusPartialContent || rec.Body.String() != "tr" ||
+		rec.Header().Get("Content-Range") != "bytes 0-1/16" ||
+		rec.Header().Get("Content-Length") != "2" {
+		t.Fatalf("cached stream after prewarm = %d %q %v", rec.Code, rec.Body.String(), rec.Header())
+	}
+	data, err := os.ReadFile(runs)
+	if err != nil || strings.Count(string(data), "RUN") != 1 {
+		t.Fatalf("ffmpeg runs = %q, %v; want 1", data, err)
 	}
 }
 
@@ -740,7 +848,7 @@ func TestMediaCover(t *testing.T) {
 
 func TestMediaRouteMetadata(t *testing.T) {
 	routes := mediaRoutes()
-	if len(routes) != 5 {
+	if len(routes) != 6 {
 		t.Fatalf("media routes = %d", len(routes))
 	}
 	byKey := map[string]RouteSpec{}
@@ -749,6 +857,7 @@ func TestMediaRouteMetadata(t *testing.T) {
 	}
 	wantAuth := map[string]AuthMode{
 		"GET /api/v1/songs/{id}/playback": AuthUser,
+		"POST /api/v1/songs/{id}/prewarm": AuthUser,
 		"POST /api/v1/media-url":          AuthUser,
 		"GET /api/v1/songs/{id}/stream":   AuthUserOrSigned,
 		"GET /api/v1/songs/{id}/download": AuthUserOrSigned,

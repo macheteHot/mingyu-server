@@ -163,9 +163,20 @@ standard HTTP Range:
   return `416` with `Content-Range: bytes */<total>`.
 - `HEAD` returns the same headers as `GET` without a body; `If-None-Match`
   matching returns `304`.
-- Transcoded output is rendered to the shared transcode cache before serving
-  and then served with full Range support; `HEAD`/GET/Range share the same
-  transcode job and never start duplicate ffmpeg work.
+- Progressive 200 output is currently enabled only for `format=mp3`.
+  For an uncached mp3 transcode, a plain `GET`, `Range: bytes=0-`,
+  `Range: bytes=0-1` (the AVPlayer probe), or `progressive=1` streams the
+  growing output as `200` without `Content-Length`/`Content-Range`/`ETag`
+  until the job completes. Other output formats (`flac`, `aac`, `opus`,
+  `wav`) wait for the completed cache and return exact `206`/`200`/`416`
+  with `Content-Length`, `Content-Range`, `ETag` and `Last-Modified`; other
+  finite `Range`, `HEAD` and conditional requests do the same. Once cached,
+  every request uses full Range semantics (including `bytes=0-1` returning
+  exact `206`). All requests share one transcode job and never start
+  duplicate ffmpeg work; a failed progressive stream aborts the connection
+  instead of ending normally. While a transcode is still running, a finite
+  seek/range waits for the shared job, so seek latency equals the remaining
+  transcode time.
 
 Audio responses include actual output metadata headers:
 
@@ -252,6 +263,7 @@ bitrate fits the requested cap.
 | `POST` | `/api/v1/media-url` | Media | authenticated | Mint a signed media URL |
 | `GET` | `/api/v1/songs/{id}/download` | Media | authenticated or signed URL | Signed/authenticated file download |
 | `GET` | `/api/v1/songs/{id}/playback` | Media | authenticated | Playback decision and signed media URLs |
+| `POST` | `/api/v1/songs/{id}/prewarm` | Media | authenticated | Prewarm a transcode cache entry |
 | `GET` | `/api/v1/songs/{id}/stream` | Media | authenticated or signed URL | Signed/authenticated audio stream |
 | `GET` | `/api/v1/home` | Home | authenticated | Aggregate home payload |
 | `GET` | `/api/v1/albums` | Library | authenticated | Paginated and filtered album list |
@@ -1333,6 +1345,43 @@ Returns the actual playback decision (direct, transcode or online) and short-liv
 | 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 404 | Song not found | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 422 | Invalid quality tier | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+
+#### `POST /api/v1/songs/{id}/prewarm`
+
+- **Operation ID:** `postSongPrewarm`
+- **Tag:** Media
+- **Auth:** authenticated: bearer token, `X-API-Key`, or same-origin session cookie
+
+**Summary:** Prewarm a transcode cache entry
+
+Starts or reuses a background transcode job without waiting for ffmpeg. The returned state is started, queued, running, cached or skipped. Prewarm requests are low priority behind foreground stream requests and do not record playback activity.
+
+**Path parameters**
+
+| Name | Type | Required | Description |
+|---|---|---|---|
+| `id` | `string` | yes | Song id (local or virtual online ref) |
+
+**Request body** (`application/json`, required)
+
+Schema: [`PrewarmRequest`](#prewarmrequest)
+
+| Field | Type | Required | Nullable |
+|---|---|---|---|
+| `quality` | `string` | yes | no |
+
+**Responses**
+
+| Status | Description | Body | Headers |
+|---|---|---|---|
+| 200 | Prewarm state and output metadata | [`PrewarmResponse`](#prewarmresponse) (`application/json`) | — |
+| 400 | Missing song id or malformed JSON body | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 401 | Missing or invalid token | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 404 | Song not found | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 422 | Invalid quality tier | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 500 | Could not start prewarm | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 503 | Transcoder unavailable | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 
 #### `GET /api/v1/songs/{id}/stream`
 
@@ -3728,6 +3777,22 @@ Empty collections encode as `[]`.
 | `revision` | `integer (int64)` | yes | no |
 | `songCount` | `integer (int64)` | yes | no |
 | `system` | `boolean` | yes | no |
+
+### PrewarmRequest
+
+| Field | Type | Required | Nullable |
+|---|---|---|---|
+| `quality` | `string` | yes | no |
+
+### PrewarmResponse
+
+| Field | Type | Required | Nullable |
+|---|---|---|---|
+| `bitRate` | `integer (int64)` | no | no |
+| `format` | `string` | no | no |
+| `mode` | `string` | yes | no |
+| `sampleRate` | `integer (int64)` | no | no |
+| `state` | `string` | yes | no |
 
 ### RadioStation
 

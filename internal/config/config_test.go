@@ -176,6 +176,48 @@ func TestLoadAPIConfigDefaultsAndOverrides(t *testing.T) {
 	}
 }
 
+func TestLoadTranscodeConfig(t *testing.T) {
+	clearEnv(t)
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Transcode.MaxConcurrent != 5 || cfg.Transcode.DisableCache {
+		t.Fatalf("default Transcode config = %+v, want MaxConcurrent 5 and DisableCache false", cfg.Transcode)
+	}
+
+	path := filepath.Join(t.TempDir(), "config.toml")
+	content := "[Transcode]\nMaxConcurrent = 4\nDisableCache = true\n"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Transcode.MaxConcurrent != 4 || !cfg.Transcode.DisableCache {
+		t.Fatalf("overridden Transcode config = %+v, want MaxConcurrent 4 and DisableCache true", cfg.Transcode)
+	}
+
+	content = "[Transcode]\nMaxConcurrent = 0\n"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(path)
+	if err != nil || cfg.Transcode.MaxConcurrent != 5 {
+		t.Fatalf("zero Transcode.MaxConcurrent = %d, %v; want default 5", cfg.Transcode.MaxConcurrent, err)
+	}
+
+	content = "[Transcode]\nMaxConcurrent = 999\n"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(path)
+	if err != nil || cfg.Transcode.MaxConcurrent != 32 {
+		t.Fatalf("clamped Transcode.MaxConcurrent = %d, %v; want 32", cfg.Transcode.MaxConcurrent, err)
+	}
+}
+
 func TestLoadRejectsAutheliaMode(t *testing.T) {
 	clearEnv(t)
 	t.Setenv("ND_TOKENKEY", validKey())

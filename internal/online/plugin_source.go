@@ -217,6 +217,32 @@ func (p *pluginSource) ResolveURL(ctx context.Context, rawURL string) (string, e
 	return id, nil
 }
 
+func (p *pluginSource) OpenStream(ctx context.Context, id, rangeHeader string) (*http.Response, error) {
+	if !p.manifest.Has(plugin.CapSourceStream) {
+		return nil, fmt.Errorf("plugin: unsupported: %s has no source.stream", p.def.Name)
+	}
+	return p.client(ctx).OpenStream(ctx, id, rangeHeader)
+}
+
+func (p *pluginSource) StreamInput(ctx context.Context, id string) (StreamInput, error) {
+	if !p.manifest.Has(plugin.CapSourceStream) {
+		return StreamInput{}, fmt.Errorf("plugin: unsupported: %s has no source.stream", p.def.Name)
+	}
+	base := strings.TrimRight(strings.TrimSpace(p.cfg.BaseURL), "/")
+	if base == "" {
+		return StreamInput{}, errors.New("plugin base_url is empty")
+	}
+	headers := map[string]string{}
+	if p.cfg.Token != "" {
+		headers["Authorization"] = "Bearer " + p.cfg.Token
+	}
+	return StreamInput{
+		URL:     base + "/v1/source/stream?" + url.Values{"id": {id}}.Encode(),
+		Headers: headers,
+		Proxy:   p.svc.proxyForSource(ctx, p.def.Name),
+	}, nil
+}
+
 func (p *pluginSource) Download(ctx context.Context, id, dir string) error {
 	if !p.manifest.Has(plugin.CapSourceStream) {
 		return fmt.Errorf("plugin: unsupported: %s has no source.stream", p.def.Name)

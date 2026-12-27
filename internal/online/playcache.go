@@ -3,6 +3,7 @@ package online
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -11,8 +12,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/macheteHot/mingyu-server/internal/media"
@@ -33,14 +36,51 @@ const (
 )
 
 type playbackCacheJob struct {
-	done chan struct{}
-	path string
-	err  error
+	done     chan struct{}
+	progress chan struct{}
+	path     string
+	err      error
+
+	stateMu     sync.Mutex
+	tmpAudio    string
+	contentType string
+}
+
+func (j *playbackCacheJob) setRawState(path, contentType string) {
+	j.stateMu.Lock()
+	j.tmpAudio = path
+	j.contentType = contentType
+	j.stateMu.Unlock()
+}
+
+func (j *playbackCacheJob) rawState() (string, string) {
+	j.stateMu.Lock()
+	defer j.stateMu.Unlock()
+	return j.tmpAudio, j.contentType
+}
+
+func (j *playbackCacheJob) signalProgress() {
+	if j.progress == nil {
+		return
+	}
+	select {
+	case j.progress <- struct{}{}:
+	default:
+	}
 }
 
 type playbackPrepareJob struct {
 	done chan struct{}
 	err  error
+}
+
+type remoteProbeEntry struct {
+	info             probedMedia
+	totalLength      int64
+	contentType      string
+	faststart        bool
+	faststartChecked bool
+	checkedAt        time.Time
 }
 
 type playbackFile struct {
@@ -91,61 +131,7 @@ func (s *Service) ensureCachedRaw(ctx context.Context, prefix, id string) (strin
 		touchCacheDir(dir)
 		return p, nil
 	}
-	s.cacheMu.Lock()
-	if job, ok := s.cacheJobs[key]; ok {
-		s.cacheMu.Unlock()
-		select {
-		case <-job.done:
-			if job.err == nil {
-				touchCacheDir(dir)
-			}
-			return job.path, job.err
-		case <-ctx.Done():
-			return "", ctx.Err()
-		}
-	}
-	if s.cacheJobs == nil {
-		s.cacheJobs = map[string]*playbackCacheJob{}
-	}
-	job := &playbackCacheJob{done: make(chan struct{})}
-	s.cacheJobs[key] = job
-	s.cacheMu.Unlock()
-
-	go func() {
-		jobCtx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
-		defer cancel()
-		tmp := dir + ".tmp"
-		_ = os.RemoveAll(tmp)
-		if err := os.MkdirAll(tmp, 0o700); err != nil {
-			job.err = err
-			s.finishCacheJob(key, job)
-			return
-		}
-		if err := src.Download(jobCtx, id, tmp); err != nil {
-			_ = os.RemoveAll(tmp)
-			job.err = err
-			s.finishCacheJob(key, job)
-			return
-		}
-		produced := findCacheAudio(tmp)
-		if produced == "" {
-			_ = os.RemoveAll(tmp)
-			job.err = errors.New("source.stream produced no audio file")
-			s.finishCacheJob(key, job)
-			return
-		}
-		_ = os.RemoveAll(dir)
-		if err := os.Rename(tmp, dir); err != nil {
-			_ = os.RemoveAll(tmp)
-			job.err = err
-			s.finishCacheJob(key, job)
-			return
-		}
-		job.path = filepath.Join(dir, filepath.Base(produced))
-		touchCacheDir(dir)
-		s.finishCacheJob(key, job)
-	}()
-
+	job := s.findOrStartRawCacheJob(src, id, key, dir)
 	select {
 	case <-job.done:
 		if job.err == nil {
@@ -155,6 +141,109 @@ func (s *Service) ensureCachedRaw(ctx context.Context, prefix, id string) (strin
 	case <-ctx.Done():
 		return "", ctx.Err()
 	}
+}
+
+// findOrStartRawCacheJob returns the shared playback-cache download job for
+// one source track, starting it when none is running.
+func (s *Service) findOrStartRawCacheJob(src *Chain, id, key, dir string) *playbackCacheJob {
+	s.cacheMu.Lock()
+	if job, ok := s.cacheJobs[key]; ok {
+		s.cacheMu.Unlock()
+		return job
+	}
+	if s.cacheJobs == nil {
+		s.cacheJobs = map[string]*playbackCacheJob{}
+	}
+	job := &playbackCacheJob{done: make(chan struct{}), progress: make(chan struct{}, 1)}
+	s.cacheJobs[key] = job
+	s.cacheMu.Unlock()
+	go s.runRawCacheJob(job, src, id, dir, key)
+	return job
+}
+
+func (s *Service) runRawCacheJob(job *playbackCacheJob, src *Chain, id, dir, key string) {
+	jobCtx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	defer cancel()
+	tmp := dir + ".tmp"
+	_ = os.RemoveAll(tmp)
+	if err := os.MkdirAll(tmp, 0o700); err != nil {
+		job.err = err
+		s.finishCacheJob(key, job)
+		return
+	}
+	if src.hasStreamOpener() {
+		resp, err := src.OpenStream(jobCtx, id, "")
+		if err != nil {
+			_ = os.RemoveAll(tmp)
+			job.err = err
+			s.finishCacheJob(key, job)
+			return
+		}
+		defer resp.Body.Close()
+		ext := audioExt(resp.Header.Get("Content-Type"), "")
+		outPath := filepath.Join(tmp, "audio"+ext)
+		f, err := os.Create(outPath)
+		if err != nil {
+			_ = os.RemoveAll(tmp)
+			job.err = err
+			s.finishCacheJob(key, job)
+			return
+		}
+		job.setRawState(outPath, resp.Header.Get("Content-Type"))
+		job.signalProgress()
+		buf := make([]byte, 128*1024)
+		for {
+			n, readErr := resp.Body.Read(buf)
+			if n > 0 {
+				if _, werr := f.Write(buf[:n]); werr != nil {
+					_ = f.Close()
+					_ = os.RemoveAll(tmp)
+					job.err = werr
+					s.finishCacheJob(key, job)
+					return
+				}
+				job.signalProgress()
+			}
+			if readErr == io.EOF {
+				break
+			}
+			if readErr != nil {
+				_ = f.Close()
+				_ = os.RemoveAll(tmp)
+				job.err = readErr
+				s.finishCacheJob(key, job)
+				return
+			}
+		}
+		if err := f.Close(); err != nil {
+			_ = os.RemoveAll(tmp)
+			job.err = err
+			s.finishCacheJob(key, job)
+			return
+		}
+	} else if err := src.Download(jobCtx, id, tmp); err != nil {
+		_ = os.RemoveAll(tmp)
+		job.err = err
+		s.finishCacheJob(key, job)
+		return
+	}
+	produced := findCacheAudio(tmp)
+	if produced == "" {
+		_ = os.RemoveAll(tmp)
+		job.err = errors.New("source.stream produced no audio file")
+		s.finishCacheJob(key, job)
+		return
+	}
+	_ = os.RemoveAll(dir)
+	if err := os.Rename(tmp, dir); err != nil {
+		_ = os.RemoveAll(tmp)
+		job.err = err
+		s.finishCacheJob(key, job)
+		return
+	}
+	job.path = filepath.Join(dir, filepath.Base(produced))
+	touchCacheDir(dir)
+	s.finishCacheJob(key, job)
 }
 
 func (s *Service) finishCacheJob(key string, job *playbackCacheJob) {
@@ -193,8 +282,25 @@ func probeCachedMedia(ctx context.Context, path string) (probedMedia, error) {
 	if err != nil {
 		return probedMedia{}, err
 	}
+	return parseProbedMedia(string(out))
+}
+
+func probeRemoteMedia(ctx context.Context, in StreamInput) (probedMedia, error) {
+	args := []string{"-v", "error"}
+	args = append(args, streamInputArgs(in)...)
+	args = append(args, "-select_streams", "a:0",
+		"-show_entries", "stream=codec_name,bit_rate:format=format_name,bit_rate",
+		"-of", "default=nw=1", in.URL)
+	out, err := exec.CommandContext(ctx, ffprobeBin, args...).Output()
+	if err != nil {
+		return probedMedia{}, err
+	}
+	return parseProbedMedia(string(out))
+}
+
+func parseProbedMedia(output string) (probedMedia, error) {
 	var info probedMedia
-	for _, line := range strings.Split(string(out), "\n") {
+	for _, line := range strings.Split(output, "\n") {
 		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
 		if !ok {
 			continue
@@ -335,34 +441,46 @@ func makePlaybackSpec(format string, bitRate int, srcPath string) (playbackSpec,
 // another request can reuse.
 func (s *Service) prepareCached(ctx context.Context, dir, name string, args []string) (string, error) {
 	dest := filepath.Join(dir, name)
-	if st, err := os.Stat(dest); err == nil && !st.IsDir() {
-		touchCacheDir(dir)
-		return dest, nil
-	}
-	s.cacheMu.Lock()
-	if s.prepareJobs == nil {
-		s.prepareJobs = map[string]*playbackPrepareJob{}
-	}
-	if job, ok := s.prepareJobs[dest]; ok {
-		s.cacheMu.Unlock()
-		select {
-		case <-job.done:
-			if job.err == nil {
-				touchCacheDir(dir)
-			}
-			return dest, job.err
-		case <-ctx.Done():
-			return "", ctx.Err()
+	disableCache := s.transcoder != nil && s.transcoder.CacheDisabled()
+	if !disableCache {
+		if st, err := os.Stat(dest); err == nil && !st.IsDir() {
+			touchCacheDir(dir)
+			return dest, nil
 		}
 	}
-	job := &playbackPrepareJob{done: make(chan struct{})}
-	s.prepareJobs[dest] = job
-	s.cacheMu.Unlock()
+	var job *playbackPrepareJob
+	if !disableCache {
+		s.cacheMu.Lock()
+		if s.prepareJobs == nil {
+			s.prepareJobs = map[string]*playbackPrepareJob{}
+		}
+		if existing, ok := s.prepareJobs[dest]; ok {
+			s.cacheMu.Unlock()
+			select {
+			case <-existing.done:
+				if existing.err == nil {
+					touchCacheDir(dir)
+				}
+				return dest, existing.err
+			case <-ctx.Done():
+				return "", ctx.Err()
+			}
+		}
+		job = &playbackPrepareJob{done: make(chan struct{})}
+		s.prepareJobs[dest] = job
+		s.cacheMu.Unlock()
+	} else {
+		job = &playbackPrepareJob{done: make(chan struct{})}
+	}
 
 	go func() {
 		jobCtx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 		defer cancel()
 		tmp := tempAudioPath(dest)
+		if disableCache {
+			ext := filepath.Ext(dest)
+			tmp = fmt.Sprintf("%s.%d.tmp%s", strings.TrimSuffix(dest, ext), time.Now().UnixNano(), ext)
+		}
 		_ = os.Remove(tmp)
 		err := runFFmpeg(jobCtx, append(args, tmp)...)
 		if err == nil {
@@ -374,11 +492,13 @@ func (s *Service) prepareCached(ctx context.Context, dir, name string, args []st
 			touchCacheDir(dir)
 		}
 		job.err = err
-		s.cacheMu.Lock()
-		if s.prepareJobs[dest] == job {
-			delete(s.prepareJobs, dest)
+		if !disableCache {
+			s.cacheMu.Lock()
+			if s.prepareJobs[dest] == job {
+				delete(s.prepareJobs, dest)
+			}
+			s.cacheMu.Unlock()
 		}
-		s.cacheMu.Unlock()
 		close(job.done)
 	}()
 
@@ -438,6 +558,35 @@ func playbackContentType(format, path string) string {
 	return media.ContentType(path)
 }
 
+// playbackTranscodePlan is the shared playback decision for raw cached files
+// and direct plugin inputs.
+func playbackTranscodePlan(ext string, info probedMedia, requestedFormat, requestedBitRate string) (format string, bitRate int, needsTranscode bool) {
+	playable := media.BrowserPlayable(ext) && media.PlayableCodec(info.codec)
+	reqFormat := strings.ToLower(strings.TrimSpace(requestedFormat))
+	reqRate, _ := strconv.Atoi(strings.TrimSpace(requestedBitRate))
+	if !playable && (reqFormat == "" || reqFormat == "raw" || reqFormat == ext) {
+		if reqRate > 0 {
+			reqFormat = "mp3"
+		} else {
+			reqFormat = "flac"
+		}
+	}
+	format, bitRate, needsTranscode = transcode.Plan(ext, info.codec, info.bitRate, reqFormat, requestedBitRate)
+	if !playable && (!needsTranscode || format == "" || format == "raw") {
+		if reqRate > 0 || bitRate > 0 {
+			format, bitRate = "mp3", reqRate
+		} else {
+			format, bitRate = "flac", 0
+		}
+		needsTranscode = true
+	}
+	return format, bitRate, needsTranscode
+}
+
+func playbackRequestParams(r *http.Request) (string, string) {
+	return r.URL.Query().Get("format"), r.URL.Query().Get("maxBitRate")
+}
+
 // ensurePlayable returns the cached file the client should hear. The raw
 // source.stream bytes stay untouched; faststart remuxes and codec/container
 // conversions are derived playback files in the same cache entry.
@@ -455,25 +604,7 @@ func (s *Service) ensurePlayable(ctx context.Context, prefix, id, requestedForma
 	dir := filepath.Dir(raw)
 	rawExt := strings.ToLower(strings.TrimPrefix(filepath.Ext(raw), "."))
 	ext := playbackSuffix(rawExt, info.format)
-	playable := media.BrowserPlayable(ext) && media.PlayableCodec(info.codec)
-	reqFormat := strings.ToLower(strings.TrimSpace(requestedFormat))
-	reqRate, _ := strconv.Atoi(strings.TrimSpace(requestedBitRate))
-	if !playable && (reqFormat == "" || reqFormat == "raw" || reqFormat == ext) {
-		if reqRate > 0 {
-			reqFormat = "mp3"
-		} else {
-			reqFormat = "flac"
-		}
-	}
-	format, bitRate, needsTranscode := transcode.Plan(ext, info.codec, info.bitRate, reqFormat, requestedBitRate)
-	if !playable && (!needsTranscode || format == "" || format == "raw") {
-		if reqRate > 0 || bitRate > 0 {
-			format, bitRate = "mp3", reqRate
-		} else {
-			format, bitRate = "flac", 0
-		}
-		needsTranscode = true
-	}
+	format, bitRate, needsTranscode := playbackTranscodePlan(ext, info, requestedFormat, requestedBitRate)
 	if needsTranscode {
 		sp, err := makePlaybackSpec(format, bitRate, raw)
 		if err != nil {
@@ -516,13 +647,627 @@ func (s *Service) serveCachedFile(w http.ResponseWriter, r *http.Request, path, 
 
 // Serve streams a cached temporary copy of a source track. It never writes to
 // the library. The core owns probing, remuxing, transcoding and Range/Seek.
+// When plugins expose Range-capable streams, cold playback is served directly
+// (and transcoded through the shared local transcode cache) instead of waiting
+// for a full raw download first.
 func (s *Service) Serve(w http.ResponseWriter, r *http.Request, prefix, id string) error {
+	if !s.Enabled() {
+		return errors.New("sources disabled")
+	}
+	src := s.sourceByPrefix(prefix)
+	if src == nil {
+		return errors.New("unknown source")
+	}
+	key := playbackCacheKey(src.Def().Name, id)
+	dir := filepath.Join(s.cacheDir, "playback", key)
+	if s.transcoder != nil {
+		if raw := findCacheAudio(dir); raw != "" {
+			touchCacheDir(dir)
+			if handled, err := s.serveCachedRawViaTranscoder(w, r, src, prefix, id, key, raw); handled {
+				return err
+			} else if err != nil {
+				s.log.Debug("cached plugin transcode fallback", "id", id, "err", err)
+			}
+		} else if handled, err := s.servePluginRemote(w, r, src, prefix, id, key, dir); handled {
+			return err
+		} else if err != nil {
+			s.log.Debug("plugin remote playback fallback", "id", id, "err", err)
+		}
+	}
 	f, err := s.ensurePlayable(r.Context(), prefix, id,
 		r.URL.Query().Get("format"), r.URL.Query().Get("maxBitRate"))
 	if err != nil {
 		return err
 	}
 	return s.serveCachedFile(w, r, f.path, f.contentType)
+}
+
+func (s *Service) serveCachedRawViaTranscoder(w http.ResponseWriter, r *http.Request, src *Chain, prefix, id, key, raw string) (bool, error) {
+	info, err := probeCachedMedia(r.Context(), raw)
+	if err != nil {
+		return false, nil
+	}
+	rawExt := strings.ToLower(strings.TrimPrefix(filepath.Ext(raw), "."))
+	ext := playbackSuffix(rawExt, info.format)
+	reqFormat, reqRate := playbackRequestParams(r)
+	format, bitRate, needs := playbackTranscodePlan(ext, info, reqFormat, reqRate)
+	if !needs {
+		return false, nil
+	}
+	var mtime int64
+	if st, statErr := os.Stat(raw); statErr == nil {
+		mtime = st.ModTime().UnixNano()
+	}
+	in := transcode.Input{Key: "plugin-" + key, Path: raw, MTime: mtime, Suffix: "." + ext}
+	if err := s.transcoder.ServeInputAt(w, r, in, format, bitRate, 0); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *Service) cachedRemoteProbe(key string) (remoteProbeEntry, bool) {
+	s.remoteProbeMu.Lock()
+	defer s.remoteProbeMu.Unlock()
+	entry, ok := s.remoteProbes[key]
+	if !ok || time.Since(entry.checkedAt) > playbackCacheTTL {
+		return remoteProbeEntry{}, false
+	}
+	return entry, true
+}
+
+func (s *Service) storeRemoteProbe(key string, entry remoteProbeEntry) {
+	s.remoteProbeMu.Lock()
+	defer s.remoteProbeMu.Unlock()
+	if s.remoteProbes == nil {
+		s.remoteProbes = map[string]remoteProbeEntry{}
+	}
+	if len(s.remoteProbes) >= 512 {
+		s.remoteProbes = map[string]remoteProbeEntry{}
+	}
+	entry.checkedAt = time.Now()
+	s.remoteProbes[key] = entry
+}
+
+func probePluginRange(ctx context.Context, src *Chain, id string) (totalLength int64, contentType string, ok bool) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	resp, err := src.OpenStream(ctx, id, "bytes=0-0")
+	if err != nil {
+		return 0, "", false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusPartialContent {
+		return 0, "", false
+	}
+	contentType = resp.Header.Get("Content-Type")
+	if cr := strings.TrimSpace(resp.Header.Get("Content-Range")); cr != "" {
+		if _, total, found := strings.Cut(cr, "/"); found {
+			if n, parseErr := strconv.ParseInt(strings.TrimSpace(total), 10, 64); parseErr == nil && n > 0 {
+				totalLength = n
+			}
+		}
+	}
+	return totalLength, contentType, true
+}
+
+func (s *Service) servePluginRemote(w http.ResponseWriter, r *http.Request, src *Chain, prefix, id, key, dir string) (bool, error) {
+	if r.Method != http.MethodGet {
+		return false, nil
+	}
+	if findCacheAudio(dir) != "" {
+		return false, nil
+	}
+	entry, probed := s.cachedRemoteProbe(key)
+	if !probed {
+		totalLength, contentType, ok := probePluginRange(r.Context(), src, id)
+		if !ok {
+			return false, nil
+		}
+		in, err := src.StreamInput(r.Context(), id)
+		if err != nil {
+			return false, nil
+		}
+		probeCtx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		info, err := probeRemoteMedia(probeCtx, in)
+		cancel()
+		if err != nil {
+			return false, err
+		}
+		entry = remoteProbeEntry{
+			info:        info,
+			totalLength: totalLength,
+			contentType: contentType,
+		}
+		s.storeRemoteProbe(key, entry)
+	}
+	info := entry.info
+	in, err := src.StreamInput(r.Context(), id)
+	if err != nil {
+		return false, nil
+	}
+	ext := playbackSuffix("", info.format)
+	if ext == "" {
+		return false, nil
+	}
+	reqFormat, reqRate := playbackRequestParams(r)
+	format, bitRate, needsTranscode := playbackTranscodePlan(ext, info, reqFormat, reqRate)
+	if needsTranscode {
+		tin := transcode.Input{
+			Key:    "plugin-" + key,
+			Path:   in.URL,
+			Suffix: "." + ext,
+			Args:   streamInputArgs(in),
+		}
+		if err := s.transcoder.ServeInputAt(w, r, tin, format, bitRate, 0); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+	mp4Like := ext == "m4a" || ext == "mp4" || ext == "mov" || ext == "m4b" || strings.Contains(info.format, "mp4")
+	if mp4Like {
+		if !entry.faststartChecked {
+			entry.faststart = remoteFaststart(r.Context(), src, id)
+			entry.faststartChecked = true
+			s.storeRemoteProbe(key, entry)
+		}
+		if !entry.faststart {
+			return false, nil
+		}
+	}
+	rangeHeader := strings.TrimSpace(r.Header.Get("Range"))
+	if rangeHeader == "" || rangeHeader == "bytes=0-" {
+		if findCacheAudio(dir) != "" {
+			return false, nil
+		}
+		job := s.findOrStartRawCacheJob(src, id, key, dir)
+		return s.serveGrowingRaw(w, r, job, src, id, key, dir)
+	}
+	// Finite Range requests (including AVPlayer's bytes=0-1 probe) also start
+	// the single shared raw cache job and stream from the growing cache file,
+	// so upstream is contacted once and replay/seek can reuse the local cache.
+	if entry.totalLength <= 0 {
+		return s.proxyRemoteStream(w, r, src, id, in)
+	}
+	job := s.findOrStartRawCacheJob(src, id, key, dir)
+	return s.serveGrowingRawRange(w, r, job, entry.totalLength, entry.contentType, id, dir)
+}
+
+func parseSingleByteRange(raw string, total int64) (start, end int64, ok bool, unsatisfiable bool) {
+	raw = strings.TrimSpace(raw)
+	if !strings.HasPrefix(strings.ToLower(raw), "bytes=") || total <= 0 {
+		return 0, 0, false, false
+	}
+	spec := strings.TrimSpace(raw[len("bytes="):])
+	if spec == "" || strings.Contains(spec, ",") {
+		return 0, 0, false, false
+	}
+	left, right, found := strings.Cut(spec, "-")
+	if !found {
+		return 0, 0, false, false
+	}
+	if left == "" {
+		n, err := strconv.ParseInt(strings.TrimSpace(right), 10, 64)
+		if err != nil || n <= 0 {
+			return 0, 0, false, false
+		}
+		if n > total {
+			n = total
+		}
+		return total - n, total - 1, true, false
+	}
+	start, err := strconv.ParseInt(strings.TrimSpace(left), 10, 64)
+	if err != nil || start < 0 {
+		return 0, 0, false, false
+	}
+	if start >= total {
+		return 0, 0, true, true
+	}
+	if strings.TrimSpace(right) == "" {
+		return start, total - 1, true, false
+	}
+	end, err = strconv.ParseInt(strings.TrimSpace(right), 10, 64)
+	if err != nil || end < start {
+		return 0, 0, false, false
+	}
+	if end >= total {
+		end = total - 1
+	}
+	return start, end, true, false
+}
+
+// serveGrowingRawRange answers a finite Range request from the shared growing
+// raw cache file with exact 206 headers, streaming bytes as the cache job
+// downloads them. It aborts the connection if the job fails mid-response.
+func (s *Service) serveGrowingRawRange(w http.ResponseWriter, r *http.Request, job *playbackCacheJob, totalLength int64, fallbackContentType, id, dir string) (bool, error) {
+	start, end, ok, unsatisfiable := parseSingleByteRange(r.Header.Get("Range"), totalLength)
+	if !ok {
+		return false, nil
+	}
+	if unsatisfiable {
+		w.Header().Set("Accept-Ranges", "bytes")
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", totalLength))
+		w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+		return true, nil
+	}
+	ctx := r.Context()
+	var f *os.File
+	defer func() {
+		if f != nil {
+			_ = f.Close()
+		}
+	}()
+	contentType := fallbackContentType
+	for f == nil {
+		p, ct := job.rawState()
+		if p != "" {
+			if opened, err := os.Open(p); err == nil {
+				f = opened
+				if ct != "" {
+					contentType = ct
+				}
+			}
+		}
+		if f != nil {
+			break
+		}
+		select {
+		case <-job.done:
+			if job.err != nil {
+				return true, job.err
+			}
+			p := job.path
+			if p == "" {
+				p = findCacheAudio(dir)
+			}
+			if p == "" {
+				return true, errors.New("source.stream produced no audio file")
+			}
+			opened, err := os.Open(p)
+			if err != nil {
+				return true, err
+			}
+			f = opened
+		case <-job.progress:
+		case <-time.After(50 * time.Millisecond):
+		case <-ctx.Done():
+			return true, nil
+		}
+	}
+	for {
+		if st, err := f.Stat(); err == nil && st.Size() > start {
+			break
+		} else if err != nil {
+			return true, err
+		}
+		select {
+		case <-job.done:
+			if job.err != nil {
+				return true, job.err
+			}
+			if st, err := f.Stat(); err != nil || st.Size() <= start {
+				return true, errors.New("source.stream ended before requested range")
+			}
+		case <-job.progress:
+		case <-time.After(50 * time.Millisecond):
+		case <-ctx.Done():
+			return true, nil
+		}
+	}
+	if _, err := f.Seek(start, io.SeekStart); err != nil {
+		return true, err
+	}
+	length := end - start + 1
+	buf := make([]byte, 32*1024)
+	firstWant := int64(len(buf))
+	if length < firstWant {
+		firstWant = length
+	}
+	n, err := f.Read(buf[:firstWant])
+	if n == 0 {
+		if err == nil || err == io.EOF {
+			return true, errors.New("source.stream produced no bytes for requested range")
+		}
+		return true, err
+	}
+	ct := contentType
+	if ct == "" {
+		ct = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Accept-Ranges", "bytes")
+	w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, totalLength))
+	w.Header().Set("Content-Length", strconv.FormatInt(length, 10))
+	w.WriteHeader(http.StatusPartialContent)
+	flusher, _ := w.(http.Flusher)
+	if _, werr := w.Write(buf[:n]); werr != nil {
+		return true, nil
+	}
+	if flusher != nil {
+		flusher.Flush()
+	}
+	written := int64(n)
+	for written < length {
+		want := int64(len(buf))
+		if remaining := length - written; remaining < want {
+			want = remaining
+		}
+		n, rerr := f.Read(buf[:want])
+		if n > 0 {
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				return true, nil
+			}
+			written += int64(n)
+			if flusher != nil {
+				flusher.Flush()
+			}
+			continue
+		}
+		if rerr != nil && rerr != io.EOF {
+			s.log.Warn("playback range read failed", "id", id, "err", rerr)
+			panic(http.ErrAbortHandler)
+		}
+		select {
+		case <-job.progress:
+		case <-job.done:
+			if job.err != nil {
+				s.log.Warn("playback range job failed", "id", id, "err", job.err)
+				panic(http.ErrAbortHandler)
+			}
+			// Drain the final bytes written before done closed.
+			n2, rerr2 := f.Read(buf[:want])
+			if n2 > 0 {
+				if _, werr := w.Write(buf[:n2]); werr != nil {
+					return true, nil
+				}
+				written += int64(n2)
+				if flusher != nil {
+					flusher.Flush()
+				}
+				continue
+			}
+			if rerr2 != nil && rerr2 != io.EOF {
+				s.log.Warn("playback range read failed", "id", id, "err", rerr2)
+				panic(http.ErrAbortHandler)
+			}
+			if written < length {
+				panic(http.ErrAbortHandler)
+			}
+		case <-time.After(50 * time.Millisecond):
+		case <-ctx.Done():
+			return true, nil
+		}
+	}
+	return true, nil
+}
+
+func (s *Service) serveGrowingRaw(w http.ResponseWriter, r *http.Request, job *playbackCacheJob, src *Chain, id, key, dir string) (bool, error) {
+	ctx := r.Context()
+	var f *os.File
+	defer func() {
+		if f != nil {
+			_ = f.Close()
+		}
+	}()
+	var contentType string
+	var tmpPath string
+	for f == nil {
+		tmpPath, contentType = job.rawState()
+		if tmpPath != "" {
+			if opened, err := os.Open(tmpPath); err == nil {
+				f = opened
+			}
+		}
+		if f != nil {
+			break
+		}
+		select {
+		case <-job.done:
+			if job.err != nil {
+				return true, job.err
+			}
+			if p := job.path; p != "" {
+				return true, s.serveCachedFile(w, r, p, "")
+			}
+			if p := findCacheAudio(dir); p != "" {
+				return true, s.serveCachedFile(w, r, p, "")
+			}
+			return false, errors.New("source.stream produced no audio file")
+		case <-job.progress:
+		case <-time.After(50 * time.Millisecond):
+		case <-ctx.Done():
+			return true, ctx.Err()
+		}
+	}
+	buf := make([]byte, 32*1024)
+	var first []byte
+	for {
+		n, err := f.Read(buf)
+		if n > 0 {
+			first = append(first, buf[:n]...)
+			break
+		}
+		if err != nil && err != io.EOF {
+			return true, err
+		}
+		select {
+		case <-job.done:
+			if job.err != nil {
+				return true, job.err
+			}
+			_ = f.Close()
+			f = nil
+			if p := job.path; p != "" {
+				return true, s.serveCachedFile(w, r, p, "")
+			}
+			return false, errors.New("source.stream produced no audio file")
+		case <-job.progress:
+		case <-time.After(50 * time.Millisecond):
+		case <-ctx.Done():
+			return true, ctx.Err()
+		}
+	}
+	if contentType == "" {
+		contentType = media.ContentType(tmpPath)
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.WriteHeader(http.StatusOK)
+	flusher, _ := w.(http.Flusher)
+	if _, err := w.Write(first); err != nil {
+		return true, nil
+	}
+	if flusher != nil {
+		flusher.Flush()
+	}
+	for {
+		n, err := f.Read(buf)
+		if n > 0 {
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				return true, nil
+			}
+			if flusher != nil {
+				flusher.Flush()
+			}
+			continue
+		}
+		if err != nil && err != io.EOF {
+			s.log.Warn("playback progressive read failed", "id", id, "err", err)
+			panic(http.ErrAbortHandler)
+		}
+		select {
+		case <-job.done:
+			for {
+				n, rerr := f.Read(buf)
+				if n > 0 {
+					if _, werr := w.Write(buf[:n]); werr != nil {
+						return true, nil
+					}
+					if flusher != nil {
+						flusher.Flush()
+					}
+					continue
+				}
+				if rerr != nil && rerr != io.EOF {
+					s.log.Warn("playback progressive read failed", "id", id, "err", rerr)
+					panic(http.ErrAbortHandler)
+				}
+				if job.err != nil {
+					s.log.Warn("playback progressive job failed", "id", id, "err", job.err)
+					panic(http.ErrAbortHandler)
+				}
+				return true, nil
+			}
+		case <-job.progress:
+		case <-time.After(50 * time.Millisecond):
+		case <-ctx.Done():
+			return true, nil
+		}
+	}
+}
+
+func (s *Service) proxyRemoteStream(w http.ResponseWriter, r *http.Request, src *Chain, id string, in StreamInput) (bool, error) {
+	resp, err := src.OpenStream(r.Context(), id, r.Header.Get("Range"))
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+		return false, fmt.Errorf("plugin stream status %d", resp.StatusCode)
+	}
+	for _, h := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "ETag", "Last-Modified"} {
+		if v := resp.Header.Get(h); v != "" {
+			w.Header().Set(h, v)
+		}
+	}
+	if w.Header().Get("Content-Type") == "" {
+		w.Header().Set("Content-Type", media.ContentType(in.URL))
+	}
+	w.WriteHeader(resp.StatusCode)
+	if r.Method == http.MethodHead {
+		return true, nil
+	}
+	flusher, _ := w.(http.Flusher)
+	buf := make([]byte, 32*1024)
+	for {
+		n, rerr := resp.Body.Read(buf)
+		if n > 0 {
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				return true, nil
+			}
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+		if rerr == io.EOF {
+			return true, nil
+		}
+		if rerr != nil {
+			s.log.Warn("plugin stream proxy failed", "id", id, "err", rerr)
+			return true, nil
+		}
+	}
+}
+
+func streamInputArgs(in StreamInput) []string {
+	var args []string
+	if proxy := strings.TrimSpace(in.Proxy); proxy != "" {
+		args = append(args, "-http_proxy", proxy)
+	}
+	if len(in.Headers) > 0 {
+		keys := make([]string, 0, len(in.Headers))
+		for k := range in.Headers {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		var b strings.Builder
+		for _, k := range keys {
+			b.WriteString(k)
+			b.WriteString(": ")
+			b.WriteString(in.Headers[k])
+			b.WriteString("\r\n")
+		}
+		args = append(args, "-headers", b.String())
+	}
+	return args
+}
+
+func remoteFaststart(ctx context.Context, src *Chain, id string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	offset := int64(0)
+	for i := 0; i < 64; i++ {
+		resp, err := src.OpenStream(ctx, id, fmt.Sprintf("bytes=%d-%d", offset, offset+15))
+		if err != nil {
+			return false
+		}
+		if resp.StatusCode != http.StatusPartialContent {
+			_ = resp.Body.Close()
+			return false
+		}
+		data, err := io.ReadAll(io.LimitReader(resp.Body, 16))
+		_ = resp.Body.Close()
+		if err != nil || len(data) < 8 {
+			return false
+		}
+		size := int64(binary.BigEndian.Uint32(data[0:4]))
+		typ := string(data[4:8])
+		if size == 1 {
+			if len(data) < 16 {
+				return false
+			}
+			size = int64(binary.BigEndian.Uint64(data[8:16]))
+		}
+		if typ == "moov" {
+			return true
+		}
+		if typ == "mdat" || size < 8 {
+			return false
+		}
+		offset += size
+		if offset > 1<<40 {
+			return false
+		}
+	}
+	return false
 }
 
 // RunPlaybackCache periodically removes expired or oversized temporary

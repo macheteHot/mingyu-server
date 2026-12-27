@@ -124,14 +124,32 @@ calls use the canonical `id`.
 GET /v1/source/stream?id=track-123
 ```
 
-Returns the complete original audio bytes as a streaming `200` response body
-with a suitable `Content-Type` (`audio/mp4`, `audio/mpeg`, `audio/webm`,
-`audio/flac`, `audio/ogg`, ...). The core downloads the body once into a
-core-owned temporary playback cache, probes it, remuxes/transcodes only when
-needed, and serves `Range`/`Seek` itself. Do not implement `Range`, faststart,
-transcoding, cache TTL/cleanup or library saving in the plugin. A plugin may
-have internal upstream state, but must not rely on core callbacks or cache
-notifications.
+Without `Range`, returns the complete original audio bytes as a streaming `200`
+response body with a suitable `Content-Type` (`audio/mp4`, `audio/mpeg`,
+`audio/webm`, `audio/flac`, `audio/ogg`, ...). **Support for `Range` /
+`Accept-Ranges` is strongly recommended**: the core probes with `Range: bytes=0-0`
+and uses Range-capable streams for direct proxying, stream-to-cache and
+progressive transcoding, which greatly reduces first-play latency; without
+Range the core falls back to a complete download.
+
+Implementation notes:
+
+- support `Range: bytes=start-end` (including suffix ranges) with `206` +
+  `Content-Range` + `Accept-Ranges: bytes`;
+- `HEAD` returns the same headers as the corresponding `GET`;
+- unsatisfiable ranges return `416` (with `Content-Range: bytes */<total>` when
+  total length is known);
+- if the upstream needs extra resolution, a short-lived in-memory cache of the
+  resolved URL is optional (not a protocol requirement; must auto re-resolve
+  when missing/expired and never be persisted to disk); do not re-resolve or
+  start a full download for every Range/probe request;
+- if upstream ignores Range and returns `200`, slice it into `206` when total
+  length is known.
+
+The core still owns probing, remux/transcoding when needed, temporary caching and
+client-facing `Range`/`Seek`/`ETag`. Do not implement faststart, transcoding,
+cache TTL/cleanup or library saving in the plugin. A plugin may have internal
+upstream state, but must not rely on core callbacks or cache notifications.
 
 ### source.thumbnail
 
@@ -309,7 +327,7 @@ server.listen(port, '127.0.0.1', () => {
 })
 ```
 
-Use a streaming response for `source.stream` so the core can save bytes as they arrive; you do not need `Range`, faststart or transcoding. Always URL-encode query values (`?id=` may be an entire URL when routed by `url_patterns`).
+Use a streaming response for `source.stream`; strongly prefer implementing `Range`/`HEAD` support and caching the resolved upstream URL (for example `Range: bytes=0-0` -> `206`) so the core can probe and stream/transcode progressively. You do not need faststart or transcoding. Always URL-encode query values (`?id=` may be an entire URL when routed by `url_patterns`).
 
 ## 9. Local testing
 

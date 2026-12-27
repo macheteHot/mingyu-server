@@ -202,12 +202,34 @@ Audio/image endpoints under `/api/v1` follow standard HTTP Range semantics:
 matching `If-None-Match` returns `304`; `Range: bytes=0-1` returns `206` with
 `Content-Range: bytes 0-1/<total>` and `Content-Length: 2`; suffix ranges work;
 unsatisfiable ranges return `416` with `Content-Range: bytes */<total>`.
-Transcoded streams wait for the shared transcode cache and then serve the
-complete file, so HEAD and GET share the same headers and a probe followed by
-playback runs ffmpeg only once. Source tracks that are already downloaded use the
-local file; while a first-play proxy or plugin temporary song cannot support a requested
-range it answers explicitly (`Accept-Ranges: none` + `503` for a Range request)
-instead of returning an unseekable `200`.
+Progressive 200 output is currently enabled only for `format=mp3`. For an
+uncached mp3 transcode, a plain `GET`, open-ended `Range: bytes=0-`, the
+AVPlayer probe `Range: bytes=0-1`, or `?progressive=1` streams the growing
+output as `200` without `Content-Length`, `Content-Range`, `ETag` or
+`X-Mingyu-Size` until the job completes; the probe range is intentionally
+ignored and the body always starts at byte 0. Other output formats (`flac`,
+`aac`, `opus`, `wav`) wait for the completed cache and return exact `206`/`200`/
+`416` responses with `Content-Length`, `Content-Range`, `ETag` and
+`Last-Modified`. Other finite `Range` requests, `HEAD` and conditional requests
+also wait for the completed cache so totals, `Content-Range` and validators are
+exact; once cached, every request is served from the file with full Range
+support (`bytes=0-1` returns exact `206`). All requests share one transcode job,
+so an AVPlayer probe followed by playback runs ffmpeg only once and later
+progressive clients catch up from offset 0. A failed progressive stream aborts
+the connection instead of ending normally. While a transcode is still running,
+finite seek/ranges wait for the shared job, so seek latency equals the remaining
+transcode time. Source
+tracks that are already downloaded use the local file; while a first-play proxy
+or plugin temporary song cannot support a requested range it answers explicitly
+(`Accept-Ranges: none` + `503` for a Range request) instead of returning an
+unseekable `200`.
+
+`POST /api/v1/songs/{id}/prewarm` (authenticated JSON request body `{"quality":"320"}`)
+starts or reuses a background transcode job without waiting for ffmpeg and returns
+`{"state":"started|queued|running|cached|skipped","mode":"transcode|direct|online",...}`.
+Prewarm jobs are low priority behind foreground stream requests, are limited to
+one pending task per user, and never record playback/now-playing/scrobble
+activity or download semantics.
 
 Audio responses carry the actual output metadata:
 

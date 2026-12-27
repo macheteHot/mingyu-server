@@ -1593,6 +1593,31 @@ components:
         - revision
         - coverArt
       type: object
+    PrewarmRequest:
+      properties:
+        quality:
+          type: string
+      required:
+        - quality
+      type: object
+    PrewarmResponse:
+      properties:
+        bitRate:
+          format: int64
+          type: integer
+        format:
+          type: string
+        mode:
+          type: string
+        sampleRate:
+          format: int64
+          type: integer
+        state:
+          type: string
+      required:
+        - state
+        - mode
+      type: object
     RadioStation:
       properties:
         actions:
@@ -6978,6 +7003,79 @@ paths:
         - apiKeyAuth: []
         - cookieAuth: []
       summary: Playback decision and signed media URLs
+      tags:
+        - Media
+  /api/v1/songs/{id}/prewarm:
+    post:
+      description: Starts or reuses a background transcode job without waiting for ffmpeg. The returned state is started, queued, running, cached or skipped. Prewarm requests are low priority behind foreground stream requests and do not record playback activity.
+      operationId: postSongPrewarm
+      parameters:
+        - description: Song id (local or virtual online ref)
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PrewarmRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrewarmResponse'
+          description: Prewarm state and output metadata
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Missing song id or malformed JSON body
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Missing or invalid token
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Cross-site cookie-authenticated request rejected
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Song not found
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Invalid quality tier
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Could not start prewarm
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Transcoder unavailable
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
+        - cookieAuth: []
+      summary: Prewarm a transcode cache entry
       tags:
         - Media
   /api/v1/songs/{id}/processing:

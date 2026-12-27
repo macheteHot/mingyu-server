@@ -82,6 +82,19 @@
 # AppDataPath/lrclib.sqlite3; it is read-only and never bundled/downloaded.
 
 # ---------------------------------------------------------------------------
+# Transcoding
+# ---------------------------------------------------------------------------
+
+# [Transcode]
+# Maximum simultaneous ffmpeg playback transcoding jobs (clamped to 1..32;
+# 0 or negative uses the default 5). Covers local library tracks and
+# Range-capable plugin streams; legacy plugin playback fallback is separate.
+# MaxConcurrent = 5
+# Ignore the transcode cache and transcode again for each new request (testing;
+# concurrent requests for the same target still share one in-flight job).
+# DisableCache = false
+
+# ---------------------------------------------------------------------------
 # HTTP API
 # ---------------------------------------------------------------------------
 

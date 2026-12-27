@@ -27,9 +27,20 @@ type Config struct {
 	// DevMode allows username-only web login. Never enable it on a shared host.
 	DevMode bool `toml:"DevMode"`
 
-	Auth     Auth     `toml:"Auth"`
-	External External `toml:"External"`
-	API      API      `toml:"API"`
+	Auth      Auth      `toml:"Auth"`
+	External  External  `toml:"External"`
+	API       API       `toml:"API"`
+	Transcode Transcode `toml:"Transcode"`
+}
+
+// Transcode controls local-library playback transcoding.
+type Transcode struct {
+	// MaxConcurrent is the maximum number of simultaneous ffmpeg jobs for
+	// local library transcodes (1..32, default 5).
+	MaxConcurrent int `toml:"MaxConcurrent"`
+	// DisableCache ignores existing transcode cache entries and starts a fresh
+	// ffmpeg job for every request. Intended for testing first-play latency.
+	DisableCache bool `toml:"DisableCache"`
 }
 
 // Auth configures the built-in zero-password authentication (Passkey, TOTP,
@@ -135,6 +146,9 @@ func defaults() Config {
 			DownloadDir:   "Online",
 			MaxConcurrent: 5,
 			MinFreeSpace:  "2GB",
+		},
+		Transcode: Transcode{
+			MaxConcurrent: 5,
 		},
 	}
 }
@@ -243,6 +257,12 @@ func (c *Config) normalize() {
 	}
 	if c.API.HomeCacheTTLSeconds <= 0 {
 		c.API.HomeCacheTTLSeconds = 30
+	}
+	if c.Transcode.MaxConcurrent <= 0 {
+		c.Transcode.MaxConcurrent = 5
+	}
+	if c.Transcode.MaxConcurrent > 32 {
+		c.Transcode.MaxConcurrent = 32
 	}
 }
 

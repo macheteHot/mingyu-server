@@ -72,9 +72,14 @@ AI 不属于插件协议：它是核心内置能力，由部署者配置 OpenAI 
 - **超时与取消**：核心按能力设置超时（search/meta/lyrics 约 15 秒，
   metadata 约 10 秒，artist.avatar 约 10 秒，generate 最长 10 分钟，stream 可运行到下载超时）。
   插件必须响应请求取消，请求取消后停止上游工作。
-- **插件保持无状态**：缓存、限流、冷却、代理、链接解析缓存、临时播放缓存、格式探测、
-  faststart 重封装、转码、Range/Seek 与入库持久化全部由核心负责。插件只回传上游数据，
-  不需要 ffmpeg、Range 处理、缓存过期清理或任何核心回调通知。
+- **插件保持无状态，但应优先支持 Range**：持久化状态、限流、冷却、代理、面向客户端的
+  Range/Seek/ETag、临时播放缓存、格式探测、faststart 重封装、转码与入库持久化由核心负责。
+  **强烈建议** `source.stream` 支持 `Range` / `Accept-Ranges`（对范围请求返回 `206` +
+  `Content-Range`），核心会用轻量的 `Range: bytes=0-0` 探测插件能力。不支持 Range 的插件
+  仍可工作，但核心只能回退为完整下载，首次播放会明显变慢。
+  插件不得依赖持久化的磁盘状态；允许在进程内保留可随时丢弃的上游授权/已解析地址临时
+  缓存（重启、过期或丢失后必须能自动重新解析，不能把它作为协议正确性条件）。
+  插件仍不需要 ffmpeg、转码、缓存过期清理或任何核心回调通知。
 - **字段兼容**：客户端忽略未知字段；新增字段不属于破坏性变更。
 
 ## 3. 发现与生命周期
@@ -256,10 +261,40 @@ GET /v1/source/resolve?url=https%3A%2F%2F...
 GET /v1/source/stream?id=track-123
 ```
 
-以 `200` 流式响应返回完整的原始音频字节，并带合适的 `Content-Type`（例如
-`audio/mp4`、`audio/mpeg`、`audio/webm`、`audio/flac`、`audio/ogg`）。核心会把完整流
-一次性下载到自己的临时播放缓存；插件不需要支持 `Range`、`Accept-Ranges`、断点续传、
-faststart、转码或缓存。`Content-Length` 可选。取消/超时和中断读取由核心控制。
+不带 `Range` 时，以 `200` 流式响应返回完整的原始音频字节，并带合适的 `Content-Type`
+（例如 `audio/mp4`、`audio/mpeg`、`audio/webm`、`audio/flac`、`audio/ogg`）。
+
+**强烈建议支持 `Range` / `Accept-Ranges`**（核心会先发 `Range: bytes=0-0` 探测）：
+
+```http
+GET /v1/source/stream?id=track-123
+Range: bytes=0-0
+```
+
+```http
+206 Partial Content
+Accept-Ranges: bytes
+Content-Range: bytes 0-0/1234567
+Content-Length: 1
+Content-Type: audio/mp4
+```
+
+要求：
+
+- 支持任意单段 `Range: bytes=start-end`、后缀范围，以及 `HEAD` 请求返回与对应 `GET` 一致的
+  头信息；
+- 无法满足的范围返回 `416`，能确定总长度时带 `Content-Range: bytes */<total>`；
+- 能透传上游 Range 时优先透传；上游忽略 Range 返回 `200` 时，插件可根据总长度切片返回
+  `206`；
+- 若上游需要额外解析才能支持 Range，可在进程内做短暂、可丢弃的上游地址缓存（可选，
+  非协议要求），避免每个探测/Range 请求都重复调用 yt-dlp 或启动完整下载；缓存丢失或
+  过期时必须能自动重新解析，不得持久化到磁盘或作为正确性前提；
+- 不带 Range 的完整 GET 仍可流式代理或走原有完整流实现。
+
+核心优先把 Range 流直接作为 ffmpeg/ffprobe 输入或转发给客户端，从而加速探测、转码、
+预热和代理播放。不支持 `Range` 的插件仍兼容，但核心会回退为把完整流下载到临时播放
+缓存后再处理，首次播放延迟明显更高。插件不需要实现 faststart、转码或面向客户端的
+`ETag`/`Seek` 语义；`Content-Length` 在 200 响应中可选。取消/超时和中断读取由核心控制。
 
 ### 5.5 source.lyrics
 
@@ -338,8 +373,10 @@ GET /v1/artist/avatar?name=Artist%20Name&aliases=Alias1,Alias2
 - 多后端回退由核心负责；插件之间互不感知。
 - 歌手头像由声明 `artist.avatar` 的插件提供：核心负责并发查询、候选预览、冷却、JPEG 转换与写入，
   自动回填不会覆盖管理员手动上传的头像，也不会对找不到的歌手频繁重试。
-- 播放、临时试听与入库下载都只使用 `source.stream`。核心把原始字节下载到临时播放缓存，
-  探测编码与容器，只在需要时执行 faststart 重封装或转码，并由核心自己提供
-  `Range`/`Seek`/`ETag`。
+- 播放、临时试听与入库下载都只使用 `source.stream`。核心先通过 `Range: bytes=0-0` 探测
+  插件能力：对支持 `Range` 的插件，核心可直接代理原始流、边下边缓存，或把流地址作为
+  共享转码服务的输入，从而显著降低首次播放延迟；不支持 `Range` 时回退为把原始字节完整
+  下载到临时播放缓存。编码/容器探测、faststart 重封装、转码以及面向客户端的
+  `Range`/`Seek`/`ETag` 都由核心负责。
 - 收藏、加入歌单或管理员显式下载时，若临时缓存中已有原始文件则直接复用，不再请求插件；
   之后写入标签并入库。临时缓存过期、容量清理以及入库后的元数据刮削都由核心负责。

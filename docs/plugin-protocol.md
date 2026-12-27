@@ -79,10 +79,19 @@ for pasted URLs or explicit `prefix:id` references.
   (search/meta/lyrics ~15s, metadata ~10s, artist.avatar ~10s, generate up to
   10min; stream can run until the download timeout). Plugins must honor request
   cancellation and stop upstream work when the request is cancelled.
-- **Stateless plugins**: caching, rate limits, cooldowns, proxies, link/meta
-  cache, temporary playback cache, format probing, faststart remux, transcoding,
-  Range/Seek, and library persistence are all owned by the core. Plugins only
-  return upstream data; they do not need ffmpeg, Range handling, cache expiry,
+- **Stateless plugins, with Range strongly recommended**: persistent state,
+  rate limits, cooldowns, proxies, link/meta cache, client-facing
+  Range/Seek/ETag, temporary playback cache, format probing, faststart remux,
+  transcoding, and library persistence are all owned by the core. Plugins are
+  **strongly encouraged** to support `Range` / `Accept-Ranges` on
+  `source.stream` (returning `206` + `Content-Range` for ranged requests); the
+  core probes support with a lightweight `Range: bytes=0-0`. Plugins without
+  Range still work, but the core must fall back to downloading the complete
+  stream, which makes first playback noticeably slower. Plugins must not rely
+  on persistent on-disk state; a plugin may keep an ephemeral in-memory cache
+  of upstream authorization/resolved URLs (safe to drop on restart/expiry and
+  able to re-resolve automatically), but it is not a protocol correctness
+  requirement. Plugins still do not need ffmpeg, transcoding, cache expiry
   cleanup, or core callbacks.
 - **Field compatibility**: clients ignore unknown fields; adding fields is not
   a breaking change.
@@ -286,13 +295,51 @@ the canonical ID used by search/meta and must be directly accepted by
 GET /v1/source/stream?id=track-123
 ```
 
-Returns the complete original audio bytes as a streaming `200` response body
-with a suitable `Content-Type` (for example `audio/mp4`, `audio/mpeg`,
-`audio/webm`, `audio/flac` or `audio/ogg`). The core downloads the full stream
-once into its temporary playback cache; plugins do not need to support `Range`,
-`Accept-Ranges`, resumable downloads, faststart, transcoding, or caching.
-`Content-Length` is optional. The core owns cancel/timeout behavior and stops
-reading when the download is aborted.
+Without `Range`, returns the complete original audio bytes as a streaming
+`200` response body with a suitable `Content-Type` (for example `audio/mp4`,
+`audio/mpeg`, `audio/webm`, `audio/flac` or `audio/ogg`).
+
+**Support for `Range` / `Accept-Ranges` is strongly recommended** (the core
+first probes with `Range: bytes=0-0`):
+
+```http
+GET /v1/source/stream?id=track-123
+Range: bytes=0-0
+```
+
+```http
+206 Partial Content
+Accept-Ranges: bytes
+Content-Range: bytes 0-0/1234567
+Content-Length: 1
+Content-Type: audio/mp4
+```
+
+Requirements:
+
+- support arbitrary single `Range: bytes=start-end`, suffix ranges, and `HEAD`
+  returning the same headers as the corresponding `GET`;
+- return `416` for unsatisfiable ranges, with `Content-Range: bytes */<total>`
+  when the total length is known;
+- proxy upstream Range when available; if upstream ignores Range and returns
+  `200`, slice it into `206` when the total length is known;
+- if the upstream needs extra resolution to support Range, a short-lived,
+  droppable in-memory cache of the resolved upstream URL is optional (not a
+  protocol requirement): avoid re-running yt-dlp or starting a full download
+  for every probe/range request, and always be able to re-resolve when the
+  cache is missing or expired; never persist it to disk or rely on it for
+  correctness;
+- a full GET without Range may still stream the proxy response or the original
+  complete-stream implementation.
+
+The core prefers using this stream directly as ffmpeg/ffprobe input or proxying
+it to clients, which speeds up probing, transcoding, prewarming and playback.
+Plugins without `Range` remain compatible, but the core falls back to
+downloading the full stream into the temporary playback cache first, which
+makes first playback significantly slower. Plugins still do not need to
+implement faststart, transcoding, or client-facing `ETag`/`Seek` semantics;
+`Content-Length` is optional for 200 responses. The core owns cancel/timeout
+behavior and stops reading when the download is aborted.
 
 ### 5.5 source.lyrics
 
@@ -382,9 +429,13 @@ GET /v1/artist/avatar?name=Artist%20Name&aliases=Alias1,Alias2
   writes. Automatic backfill never overwrites an admin-uploaded portrait and
   does not retry missing artists frequently.
 - Playback, temporary previews and library downloads use `source.stream` only.
-  The core downloads the original bytes into a temporary cache, probes the
-  codec/container, applies faststart remux or transcoding only when needed, and
-  serves `Range`/`Seek`/`ETag` itself.
+  The core probes plugin capability with `Range: bytes=0-0`: for Range-capable
+  plugins it can proxy the original stream directly, stream-to-cache while
+  serving, or feed the stream URL into the shared transcode service for
+  progressive playback; otherwise it falls back to downloading the original
+  bytes completely into the temporary cache. Codec/container probing, faststart
+  remux, transcoding and client-facing `Range`/`Seek`/`ETag` are all owned by
+  the core.
 - Saving a track to the library (favorite, playlist addition or explicit admin
   download) reuses the cached original when present, writes tags and indexes
   the library file. Temporary cache expiry, capacity cleanup and later metadata

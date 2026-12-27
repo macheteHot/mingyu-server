@@ -240,10 +240,12 @@ func run() error {
 	go sc.BackfillCodecs(context.Background())
 	aiSvc := ai.New(st, cfg.TokenBytes(), log)
 	lyricGen := lyricgen.New(st, cfg.TokenBytes(), log)
+	transcoder := transcode.New(filepath.Join(cfg.AppDataPath(), "transcode"), log, cfg.Transcode.MaxConcurrent)
+	transcoder.SetDisableCache(cfg.Transcode.DisableCache)
 	on := online.New(cfg.External, cfg.AppDataPath(), libPath, st, aiSvc, sc, lyr, log)
+	on.SetTranscoder(transcoder)
 	lyr.SetSourceFetcher(on.SourceLyrics)
 	lyr.SetTranslator(lyric.NewAITranslator(aiSvc))
-	transcoder := transcode.New(filepath.Join(cfg.AppDataPath(), "transcode"), log)
 
 	var apiV1 http.Handler
 	if cfg.API.Enabled {
