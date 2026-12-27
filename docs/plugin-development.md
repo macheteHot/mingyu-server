@@ -367,3 +367,11 @@ it is a source plugin, enable it and set its order in Sources.
   plugin.
 - Version changes: keep `/v1` paths compatible; add fields instead of renaming
   or removing them.
+
+## 11. Compliance
+
+Plugin developers and users are responsible for ensuring that the content
+accessed, resolved and served by a plugin comes from lawful sources, and for
+complying with applicable copyright laws, platform terms of service and related
+regulations. The Mingyu Server core does not provide or distribute any source
+plugins and is not responsible for the behavior of third-party plugins.

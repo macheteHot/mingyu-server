@@ -325,10 +325,10 @@ Requirements:
   `200`, slice it into `206` when the total length is known;
 - if the upstream needs extra resolution to support Range, a short-lived,
   droppable in-memory cache of the resolved upstream URL is optional (not a
-  protocol requirement): avoid re-running yt-dlp or starting a full download
-  for every probe/range request, and always be able to re-resolve when the
-  cache is missing or expired; never persist it to disk or rely on it for
-  correctness;
+  protocol requirement): avoid re-running an external resolver tool (e.g.
+  yt-dlp, for illustration only) or starting a full download for every
+  probe/range request, and always be able to re-resolve when the cache is
+  missing or expired; never persist it to disk or rely on it for correctness;
 - a full GET without Range may still stream the proxy response or the original
   complete-stream implementation.
 
