@@ -11,13 +11,17 @@ import {
   InputNumber,
   Modal,
   Popconfirm,
+  Progress,
+  Select,
   Space,
+  Switch,
   Table,
   Tag,
   Tooltip,
   Typography,
 } from 'antd'
 import {
+  AudioOutlined,
   DeleteOutlined,
   EditOutlined,
   LockOutlined,
@@ -27,6 +31,8 @@ import {
 } from '@ant-design/icons'
 import { ApiError, api } from './api'
 import { BulkEdit } from './Maintenance'
+import SpectrogramModal from './SpectrogramModal'
+import SongQualityTag from './SongQualityTag'
 import { localSong, type PlayerSong } from './player'
 import { coverUrl } from './v1'
 import { useT } from './i18n'
@@ -45,6 +51,7 @@ type AdminSong = {
   suffix: string
   bitRate: number
   size: number
+  fileMTime: number
   createdAt: string
   source: string
   originType: string
@@ -54,6 +61,21 @@ type AdminSong = {
   locked: boolean
   note: string
   cover: string
+  qualityStatus?: string
+  qualityVerdict?: string
+}
+
+type AudioQualityStatus = {
+  enabled: boolean
+  total: number
+  queued: number
+  running: number
+  done: number
+  failed: number
+  verdicts: Record<string, number>
+  currentTrack?: string
+  currentTitle?: string
+  currentArtist?: string
 }
 
 type SongList = {
@@ -98,6 +120,9 @@ export default function AdminSongs() {
   const [page, setPage] = useState(1)
   const [query, setQuery] = useState('')
   const [debounced, setDebounced] = useState('')
+  const [qualityFilter, setQualityFilter] = useState('')
+  const [qualityStatus, setQualityStatus] = useState<AudioQualityStatus | null>(null)
+  const [togglingQuality, setTogglingQuality] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [coverVersion, setCoverVersion] = useState(0)
@@ -107,6 +132,7 @@ export default function AdminSongs() {
   const [saving, setSaving] = useState(false)
   const [locking, setLocking] = useState('')
   const [deleting, setDeleting] = useState('')
+  const [spectrum, setSpectrum] = useState<AdminSong | null>(null)
   const seq = useRef(0)
 
   useEffect(() => {
@@ -129,6 +155,7 @@ export default function AdminSongs() {
       order: 'asc',
     })
     if (debounced) params.set('q', debounced)
+    if (qualityFilter) params.set('audioQuality', qualityFilter)
     try {
       const next = await api<SongList>(`/api/admin/library/browse?${params.toString()}`)
       if (id !== seq.current) return
@@ -145,11 +172,44 @@ export default function AdminSongs() {
     } finally {
       if (id === seq.current) setLoading(false)
     }
-  }, [page, debounced])
+  }, [page, debounced, qualityFilter])
 
   useEffect(() => {
     void load()
   }, [load])
+
+  useEffect(() => {
+    let cancelled = false
+    const tick = () => {
+      api<AudioQualityStatus>('/api/admin/library/quality/status')
+        .then((next) => {
+          if (!cancelled) setQualityStatus(next)
+        })
+        .catch(() => {})
+    }
+    tick()
+    const timer = window.setInterval(tick, 3000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [])
+
+  const toggleQualityDetection = async (enabled: boolean) => {
+    setTogglingQuality(true)
+    try {
+      await api('/api/admin/library/quality/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ enabled }),
+      })
+      setQualityStatus((prev) => (prev ? { ...prev, enabled } : prev))
+      message.success(enabled ? t('已启用音频质检') : t('已关闭音频质检'))
+    } catch (err) {
+      message.error(err instanceof ApiError ? err.message : t('音频质检设置失败'))
+    } finally {
+      setTogglingQuality(false)
+    }
+  }
 
   const refresh = () => {
     void load()
@@ -237,14 +297,36 @@ export default function AdminSongs() {
   return (
     <Card>
       <Flex justify="space-between" align="center" gap={12} wrap style={{ marginBottom: 16 }}>
-        <Input
-          allowClear
-          prefix={<SearchOutlined />}
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={t('搜索歌曲名、歌手、专辑或 ID')}
-          style={{ maxWidth: 360 }}
-        />
+        <Space wrap>
+          <Input
+            allowClear
+            prefix={<SearchOutlined />}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={t('搜索歌曲名、歌手、专辑或 ID')}
+            style={{ maxWidth: 360 }}
+          />
+          <Select
+            value={qualityFilter}
+            onChange={(value) => {
+              setQualityFilter(value)
+              setPage(1)
+            }}
+            style={{ width: 170 }}
+            options={[
+              { value: '', label: t('全部质检标签') },
+              { value: 'pending', label: t('待检测') },
+              { value: 'genuine', label: t('真无损 / 正常') },
+              { value: 'suspicious', label: t('疑似') },
+              { value: 'fake_lossless', label: t('疑似假无损') },
+              { value: 'fake_bitrate', label: t('疑似假高码率') },
+              { value: 'upsampled', label: t('疑似升频') },
+              { value: 'fake_bitdepth', label: t('疑似假位深') },
+              { value: 'low_bitrate', label: t('低码率') },
+              { value: 'failed', label: t('检测失败') },
+            ]}
+          />
+        </Space>
         <Space wrap>
           {picked.length > 0 ? (
             <>
@@ -268,6 +350,75 @@ export default function AdminSongs() {
           </Button>
         </Space>
       </Flex>
+      {qualityStatus ? (
+        <Card size="small" style={{ marginBottom: 12 }}>
+          <Flex vertical gap={8}>
+            <Flex justify="space-between" align="center" wrap gap={8}>
+              <Space size={10} wrap>
+                <Typography.Text strong>{t('音频质检')}</Typography.Text>
+                <Switch
+                  checked={qualityStatus.enabled}
+                  loading={togglingQuality}
+                  onChange={(checked) => void toggleQualityDetection(checked)}
+                />
+                <Typography.Text type="secondary">
+                  {qualityStatus.enabled ? t('音频质检已启用') : t('音频质检默认关闭')}
+                </Typography.Text>
+              </Space>
+              {qualityStatus.enabled && qualityStatus.total > 0 ? (
+                <Typography.Text type="secondary">
+                  {t('{0} / {1}', qualityStatus.done, qualityStatus.total)}
+                </Typography.Text>
+              ) : null}
+            </Flex>
+            {qualityStatus.enabled ? (
+              qualityStatus.total > 0 ? (
+                <>
+                  <Progress
+                    percent={Math.round((qualityStatus.done / qualityStatus.total) * 100)}
+                    status={qualityStatus.running > 0 ? 'active' : 'normal'}
+                    showInfo={false}
+                  />
+                  <Space wrap size={6}>
+                    <Tag>{t('待检测 {0}', qualityStatus.queued)}</Tag>
+                    <Tag color="processing">{t('检测中 {0}', qualityStatus.running)}</Tag>
+                    <Tag color="green">{t('已完成 {0}', qualityStatus.done)}</Tag>
+                    {qualityStatus.failed > 0 ? <Tag color="red">{t('失败 {0}', qualityStatus.failed)}</Tag> : null}
+                    {(qualityStatus.verdicts.suspicious ?? 0) > 0 ? (
+                      <Tag color="gold">{t('疑似 {0}', qualityStatus.verdicts.suspicious)}</Tag>
+                    ) : null}
+                    {(qualityStatus.verdicts.fake_lossless ?? 0) > 0 ? (
+                      <Tag color="red">{t('假无损 {0}', qualityStatus.verdicts.fake_lossless)}</Tag>
+                    ) : null}
+                    {(qualityStatus.verdicts.upsampled ?? 0) > 0 ? (
+                      <Tag color="red">{t('升频 {0}', qualityStatus.verdicts.upsampled)}</Tag>
+                    ) : null}
+                    {(qualityStatus.verdicts.fake_bitdepth ?? 0) > 0 ? (
+                      <Tag color="red">{t('假位深 {0}', qualityStatus.verdicts.fake_bitdepth)}</Tag>
+                    ) : null}
+                    {(qualityStatus.verdicts.fake_bitrate ?? 0) > 0 ? (
+                      <Tag color="red">{t('假高码率 {0}', qualityStatus.verdicts.fake_bitrate)}</Tag>
+                    ) : null}
+                  </Space>
+                  {qualityStatus.running > 0 && qualityStatus.currentTitle ? (
+                    <Typography.Text type="secondary" ellipsis>
+                      {t('正在检测：{0}', qualityStatus.currentTitle)}
+                    </Typography.Text>
+                  ) : null}
+                </>
+              ) : (
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {t('开启后后台将自动扫描现有歌曲，并自动检测新入库歌曲')}
+                </Typography.Text>
+              )
+            ) : (
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                {t('默认关闭；开启后后台会自动扫描现有歌曲并检测新入库歌曲')}
+              </Typography.Text>
+            )}
+          </Flex>
+        </Card>
+      ) : null}
       {error ? <Alert type="error" showIcon message={error} style={{ marginBottom: 12 }} /> : null}
       <Table<AdminSong>
         rowKey="id"
@@ -308,7 +459,12 @@ export default function AdminSongs() {
                   {song.title}
                 </Typography.Text>
                 {song.staged ? <Tag color="gold">{t('待自动整理')}</Tag> : null}
-                {song.locked ? <Tag color="#3aa76d">{t('已锁定')}</Tag> : null}
+                <SongQualityTag
+                  quality={{
+                    status: song.qualityStatus,
+                    verdict: song.qualityVerdict,
+                  }}
+                />
               </Space>
             ),
           },
@@ -362,10 +518,17 @@ export default function AdminSongs() {
           {
             title: t('操作'),
             key: 'actions',
-            width: 240,
+            width: 320,
             align: 'right',
             render: (_, song) => (
               <Space size={6}>
+                <Button
+                  size="small"
+                  icon={<AudioOutlined />}
+                  onClick={() => setSpectrum(song)}
+                >
+                  {t('频谱')}
+                </Button>
                 <Button
                   size="small"
                   icon={<EditOutlined />}
@@ -460,6 +623,7 @@ export default function AdminSongs() {
           </Descriptions>
         ) : null}
       </Modal>
+      <SpectrogramModal song={spectrum} onClose={() => setSpectrum(null)} />
     </Card>
   )
 }

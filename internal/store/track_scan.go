@@ -172,7 +172,7 @@ func (s *Store) ReplaceMovedTrack(ctx context.Context, oldID string, t Track) er
 	if _, err := tx.ExecContext(ctx, `update track set
 		 library_id = ?, artist_id = ?, album_id = ?, title = ?, sort_title = ?,
 		 track_no = ?, disc_no = ?, year = ?, genre = ?, duration = ?, size = ?,
-		 file_mtime = ?, suffix = ?, content_type = ?, bit_rate = ?, bit_depth = ?, sample_rate = ?,
+		 file_mtime = ?, file_md5 = ?, suffix = ?, content_type = ?, bit_rate = ?, bit_depth = ?, sample_rate = ?,
 		 channels = ?, file_path = ?,
 		 origin_type = case when ? <> '' then ? else origin_type end,
 		 origin_id = case when ? <> '' then ? else origin_id end,
@@ -180,7 +180,7 @@ func (s *Store) ReplaceMovedTrack(ctx context.Context, oldID string, t Track) er
 		 where id = ?`,
 		t.LibraryID, t.ArtistID, t.AlbumID, t.Title, t.SortTitle,
 		t.TrackNo, t.DiscNo, t.Year, t.Genre, t.Duration, t.Size,
-		t.FileMTime, t.Suffix, t.ContentType, t.BitRate, t.BitDepth, t.SampleRate,
+		t.FileMTime, t.FileMD5, t.Suffix, t.ContentType, t.BitRate, t.BitDepth, t.SampleRate,
 		t.Channels, t.FilePath, t.OriginType, t.OriginType, t.OriginID, t.OriginID,
 		t.DownloadState, Now(), oldID); err != nil {
 		return err

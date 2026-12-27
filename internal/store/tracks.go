@@ -45,6 +45,7 @@ type Track struct {
 	Duration      float64
 	Size          int64
 	FileMTime     int64
+	FileMD5       string
 	Suffix        string
 	ContentType   string
 	BitRate       int
@@ -71,7 +72,7 @@ type Track struct {
 }
 
 const trackColumns = `t.id, t.library_id, t.artist_id, t.album_id, t.title, t.sort_title,
-	t.track_no, t.disc_no, t.year, t.genre, t.duration, t.size, t.file_mtime, t.suffix, t.content_type,
+	t.track_no, t.disc_no, t.year, t.genre, t.duration, t.size, t.file_mtime, t.file_md5, t.suffix, t.content_type,
 	t.bit_rate, t.bit_depth, t.codec, t.sample_rate, t.channels, t.file_path, t.origin_type, t.origin_id,
 	t.download_state, t.missing, t.created_at, t.updated_at,
 	coalesce(ar.name, ''), coalesce(al.name, ''), coalesce(al.cover_art_id, '') <> '', t.locked, t.note,
@@ -87,7 +88,7 @@ func scanTrack(row interface{ Scan(...any) error }) (Track, error) {
 	var missing, locked int
 	var hasCover bool
 	err := row.Scan(&t.ID, &t.LibraryID, &t.ArtistID, &t.AlbumID, &t.Title, &t.SortTitle,
-		&t.TrackNo, &t.DiscNo, &t.Year, &t.Genre, &t.Duration, &t.Size, &t.FileMTime, &t.Suffix, &t.ContentType,
+		&t.TrackNo, &t.DiscNo, &t.Year, &t.Genre, &t.Duration, &t.Size, &t.FileMTime, &t.FileMD5, &t.Suffix, &t.ContentType,
 		&t.BitRate, &t.BitDepth, &t.Codec, &t.SampleRate, &t.Channels, &t.FilePath, &t.OriginType, &t.OriginID,
 		&t.DownloadState, &missing, &t.CreatedAt, &t.UpdatedAt,
 		&t.ArtistName, &t.AlbumName, &hasCover, &locked, &t.Note,
@@ -130,14 +131,15 @@ func (s *Store) UpsertTrack(ctx context.Context, t Track) (string, error) {
 	var id string
 	err := s.db.QueryRowContext(ctx,
 		`insert into track (id, library_id, artist_id, album_id, title, alias, sort_title, track_no, disc_no,
-		   year, genre, duration, size, file_mtime, suffix, content_type, bit_rate, bit_depth, codec, sample_rate, channels,
+		   year, genre, duration, size, file_mtime, file_md5, suffix, content_type, bit_rate, bit_depth, codec, sample_rate, channels,
 		   file_path, origin_type, origin_id, download_state, missing, created_at, updated_at)
-		 values (coalesce((select id from plugin_track where source=? and remote_id=?), ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+		 values (coalesce((select id from plugin_track where source=? and remote_id=?), ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
 		 on conflict(id) do update set title = excluded.title, alias = excluded.alias,
 		   sort_title = excluded.sort_title,
 		   artist_id = excluded.artist_id, album_id = excluded.album_id, track_no = excluded.track_no,
 		   disc_no = excluded.disc_no, year = excluded.year, genre = excluded.genre,
-		   duration = excluded.duration, size = excluded.size, file_mtime = excluded.file_mtime, suffix = excluded.suffix,
+		   duration = excluded.duration, size = excluded.size, file_mtime = excluded.file_mtime,
+		   file_md5 = excluded.file_md5, suffix = excluded.suffix,
 		   content_type = excluded.content_type, bit_rate = excluded.bit_rate,
 		   bit_depth = excluded.bit_depth, codec = excluded.codec,
 		   sample_rate = excluded.sample_rate, channels = excluded.channels,
@@ -146,7 +148,8 @@ func (s *Store) UpsertTrack(ctx context.Context, t Track) (string, error) {
 		   title = excluded.title, alias = excluded.alias, sort_title = excluded.sort_title,
 		   artist_id = excluded.artist_id, album_id = excluded.album_id, track_no = excluded.track_no,
 		   disc_no = excluded.disc_no, year = excluded.year, genre = excluded.genre,
-		   duration = excluded.duration, size = excluded.size, file_mtime = excluded.file_mtime, suffix = excluded.suffix,
+		   duration = excluded.duration, size = excluded.size, file_mtime = excluded.file_mtime,
+		   file_md5 = excluded.file_md5, suffix = excluded.suffix,
 		   content_type = excluded.content_type, bit_rate = excluded.bit_rate,
 		   bit_depth = excluded.bit_depth, codec = excluded.codec,
 		   sample_rate = excluded.sample_rate, channels = excluded.channels,
@@ -156,7 +159,8 @@ func (s *Store) UpsertTrack(ctx context.Context, t Track) (string, error) {
 		   title = excluded.title, alias = excluded.alias, sort_title = excluded.sort_title,
 		   artist_id = excluded.artist_id, album_id = excluded.album_id, track_no = excluded.track_no,
 		   disc_no = excluded.disc_no, year = excluded.year, genre = excluded.genre,
-		   duration = excluded.duration, size = excluded.size, file_mtime = excluded.file_mtime, suffix = excluded.suffix,
+		   duration = excluded.duration, size = excluded.size, file_mtime = excluded.file_mtime,
+		   file_md5 = excluded.file_md5, suffix = excluded.suffix,
 		   content_type = excluded.content_type, bit_rate = excluded.bit_rate,
 		   bit_depth = excluded.bit_depth, codec = excluded.codec,
 		   sample_rate = excluded.sample_rate, channels = excluded.channels,
@@ -166,7 +170,7 @@ func (s *Store) UpsertTrack(ctx context.Context, t Track) (string, error) {
 		   origin_id = case when excluded.origin_type <> '' then excluded.origin_id else track.origin_id end
 		 returning id`,
 		t.OriginType, t.OriginID, t.ID, t.LibraryID, t.ArtistID, t.AlbumID, t.Title, textutil.Simplify(t.Title), t.SortTitle, t.TrackNo, t.DiscNo,
-		t.Year, t.Genre, t.Duration, t.Size, t.FileMTime, t.Suffix, t.ContentType, t.BitRate, t.BitDepth, t.Codec, t.SampleRate,
+		t.Year, t.Genre, t.Duration, t.Size, t.FileMTime, t.FileMD5, t.Suffix, t.ContentType, t.BitRate, t.BitDepth, t.Codec, t.SampleRate,
 		t.Channels, t.FilePath, t.OriginType, t.OriginID, t.DownloadState, Now(), Now()).Scan(&id)
 	if err != nil {
 		return "", err
@@ -348,6 +352,53 @@ func (s *Store) DownloadedTracks(ctx context.Context) ([]Track, error) {
 	return s.tracks(ctx, `select `+trackColumns+trackJoins+`
 		where t.missing=0 and t.origin_type<>'' and t.download_state='done' and t.file_path<>''
 		order by ar.sort_name collate nocase,al.name collate nocase,t.disc_no,t.track_no,t.sort_title`)
+}
+
+// losslessTrackSQL matches formats whose bitrate is not a lossy quality
+// ceiling, so a low-bitrate lossless file is never flagged as low quality.
+const losslessTrackSQL = `(lower(coalesce(t.codec,'')) in ('flac','alac','ape','wavpack')
+	or lower(coalesce(t.codec,'')) like 'pcm_%'
+	or lower(coalesce(t.codec,'')) like 'dsd_%'
+	or lower(t.suffix) in ('flac','wav','aiff','aif','ape','dsf','dff'))`
+
+// LowBitrateTracks lists visible lossy tracks whose bitrate is below threshold
+// kbps, lowest bitrate first.
+func (s *Store) LowBitrateTracks(ctx context.Context, threshold int, query string, limit, offset int) ([]Track, int, error) {
+	if threshold <= 0 {
+		threshold = 320
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 30
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	where := `t.missing = 0 and t.file_path <> '' and t.bit_rate > 0 and t.bit_rate < ? and not ` + losslessTrackSQL
+	args := []any{threshold}
+	if q := strings.TrimSpace(query); q != "" {
+		like := "%" + q + "%"
+		where += ` and (t.title like ? or t.alias like ? or t.id like ?
+			or t.file_path like ? or coalesce(ar.name,'') like ?
+			or coalesce(ar.alias,'') like ? or coalesce(al.name,'') like ?
+			or coalesce(al.alias,'') like ? or coalesce(nullif(t.origin_type,''),'local') like ?
+			or t.origin_id like ?)`
+		for range 10 {
+			args = append(args, like)
+		}
+	}
+	var total int
+	if err := s.db.QueryRowContext(ctx,
+		`select count(*)`+trackJoins+` where `+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	list, err := s.tracks(ctx, `select `+trackColumns+trackJoins+` where `+where+`
+		order by t.bit_rate asc, ar.sort_name collate nocase, al.name collate nocase,
+			t.disc_no, t.track_no, t.sort_title, t.id
+		limit ? offset ?`, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	return list, total, nil
 }
 
 // TrackByOrigin finds a downloaded track by its external video id.

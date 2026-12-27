@@ -2,11 +2,13 @@ package scanner
 
 import (
 	"context"
+	"crypto/md5"
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -61,7 +63,48 @@ func probeFile(ctx context.Context, path string) (*ffprobeOut, error) {
 	return &parsed, nil
 }
 
+// ValidateAudioFile checks that path holds a decodable audio stream with a
+// non-zero duration. It is used to reject an upload before touching the old
+// library file.
+// FileMD5 returns the content hash of an audio file.
+func FileMD5(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := md5.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func (s *Scanner) ValidateAudioFile(ctx context.Context, path string) error {
+	probe, err := probeFile(ctx, path)
+	if err != nil {
+		return err
+	}
+	if parseFloat(probe.Format.Duration) <= 0 {
+		return errors.New("no duration")
+	}
+	for _, st := range probe.Streams {
+		if st.CodecType == "audio" {
+			return nil
+		}
+	}
+	return errors.New("no audio stream")
+}
+
 func (s *Scanner) buildTrack(ctx context.Context, lib store.Library, path, rel, ext, contentType string) (store.Track, string, error) {
+	return s.buildTrackWithBase(ctx, lib, path, rel, ext, contentType, nil)
+}
+
+// buildTrackWithBase probes path. When base is non-nil, missing metadata tags
+// keep the existing row values while file properties and present tags are
+// rebuilt from the new file. This keeps cleaned metadata from reverting when
+// an untagged replacement is uploaded.
+func (s *Scanner) buildTrackWithBase(ctx context.Context, lib store.Library, path, rel, ext, contentType string, base *store.Track) (store.Track, string, error) {
 	probe, err := probeFile(ctx, path)
 	if err != nil {
 		return store.Track{}, "", err
@@ -70,6 +113,10 @@ func (s *Scanner) buildTrack(ctx context.Context, lib store.Library, path, rel, 
 	if statErr != nil {
 		return store.Track{}, "", statErr
 	}
+	md5sum, md5Err := FileMD5(path)
+	if md5Err != nil {
+		return store.Track{}, "", md5Err
+	}
 
 	tags := probe.Format.Tags
 	if ext == ".wav" {
@@ -77,39 +124,74 @@ func (s *Scanner) buildTrack(ctx context.Context, lib store.Library, path, rel, 
 		// U+FFFD, so read the chunk itself and recover the names.
 		applyWAVInfo(tags, path)
 	}
-	pathArtist, pathAlbum := pathArtistAlbum(rel)
-	artist := firstNonEmpty(cleanTag(tags["artist"]), cleanTag(tags["album_artist"]),
-		pathArtist, textutil.CleanText(parentDir(rel)))
-	// The album belongs to the album artist, not to a collaboration credit:
-	// "G.E.M.;周興哲" must not fork 摩天動物園 into a second album, and a
-	// compilation keeps one album even when every track names its own singer.
-	albumArtist := firstNonEmpty(cleanTag(tags["album_artist"]), artist)
-	album := firstNonEmpty(cleanTag(tags["album"]), pathAlbum, albumArtist)
-	title := firstNonEmpty(cleanTag(tags["title"]), textutil.CleanText(libraryfs.TitleFromName(path)))
-	number := trackNo(tags["track"], path)
-	if n, cleaned := libraryfs.SplitTrackTitle(title, number); n > 0 {
-		title = cleaned
-		if number == 0 {
-			number = n
+	var (
+		artist, albumArtist, album, title, genre, sortTitle string
+		number, discNo, year                                int
+		artistID, albumID                                   string
+	)
+	if base != nil {
+		// Replacement inherits the existing library metadata and IDs. New file
+		// tags must never move the song to another artist/album or rename it.
+		artist = firstNonEmpty(base.ArtistName, "Unknown")
+		albumArtist = firstNonEmpty(base.AlbumArtistName, artist)
+		album = firstNonEmpty(base.AlbumName, albumArtist)
+		title = firstNonEmpty(base.Title, "Unknown")
+		sortTitle = base.SortTitle
+		number, discNo, year, genre = base.TrackNo, base.DiscNo, base.Year, base.Genre
+		artistID = base.ArtistID
+		if artistID == "" {
+			artistID = idFor("ar", artist)
 		}
-	}
+		albumID = base.AlbumID
+		if albumID == "" {
+			albumID = idFor("al", albumArtist+"\x00"+album)
+		}
+	} else {
+		pathArtist, pathAlbum := pathArtistAlbum(rel)
+		rawArtist := cleanTag(tags["artist"])
+		rawAlbumArtist := cleanTag(tags["album_artist"])
+		rawAlbum := cleanTag(tags["album"])
+		rawTitle := cleanTag(tags["title"])
+		artist = firstNonEmpty(rawArtist, rawAlbumArtist,
+			pathArtist, textutil.CleanText(parentDir(rel)))
+		// The album belongs to the album artist, not to a collaboration credit:
+		// "G.E.M.;周興哲" must not fork 摩天動物園 into a second album, and a
+		// compilation keeps one album even when every track names its own singer.
+		albumArtist = firstNonEmpty(rawAlbumArtist, artist)
+		album = firstNonEmpty(rawAlbum, pathAlbum, albumArtist)
+		title = firstNonEmpty(rawTitle, textutil.CleanText(libraryfs.TitleFromName(path)))
+		number = trackNo(tags["track"], path)
+		if n, cleaned := libraryfs.SplitTrackTitle(title, number); n > 0 {
+			title = cleaned
+			if number == 0 {
+				number = n
+			}
+		}
+		discNo = libraryfs.LeadingInt(tags["disc"])
+		year = yearFrom(tags["date"])
+		genre = tags["genre"]
+		sortTitle = title
 
-	artistID := idFor("ar", artist)
-	albumArtistID := idFor("ar", albumArtist)
-	albumID := idFor("al", albumArtist+"\x00"+album)
+		artistID = idFor("ar", artist)
+		albumArtistID := idFor("ar", albumArtist)
+		albumID = idFor("al", albumArtist+"\x00"+album)
 
-	for _, a := range []struct{ id, name string }{{artistID, artist}, {albumArtistID, albumArtist}} {
-		if err := s.store.UpsertArtist(ctx, store.Artist{
-			ID: a.id, Name: a.name, SortName: a.name,
+		for _, a := range []struct{ id, name string }{{artistID, artist}, {albumArtistID, albumArtist}} {
+			if err := s.store.UpsertArtist(ctx, store.Artist{
+				ID: a.id, Name: a.name, SortName: a.name,
+			}); err != nil {
+				return store.Track{}, "", err
+			}
+		}
+		if err := s.store.UpsertAlbum(ctx, store.Album{
+			ID: albumID, Name: album, ArtistID: albumArtistID, ArtistName: albumArtist,
+			Year: year, CoverArtID: albumID,
 		}); err != nil {
 			return store.Track{}, "", err
 		}
 	}
-	if err := s.store.UpsertAlbum(ctx, store.Album{
-		ID: albumID, Name: album, ArtistID: albumArtistID, ArtistName: albumArtist,
-		Year: yearFrom(tags["date"]), CoverArtID: albumID,
-	}); err != nil {
-		return store.Track{}, "", err
+	if sortTitle == "" {
+		sortTitle = title
 	}
 
 	duration := parseFloat(probe.Format.Duration)
@@ -147,14 +229,15 @@ func (s *Scanner) buildTrack(ctx context.Context, lib store.Library, path, rel, 
 		AlbumArtistName: albumArtist,
 		AlbumName:       album,
 		Title:           title,
-		SortTitle:       title,
+		SortTitle:       sortTitle,
 		TrackNo:         number,
-		DiscNo:          libraryfs.LeadingInt(tags["disc"]),
-		Year:            yearFrom(tags["date"]),
-		Genre:           tags["genre"],
+		DiscNo:          discNo,
+		Year:            year,
+		Genre:           genre,
 		Duration:        duration,
 		Size:            info.Size(),
 		FileMTime:       info.ModTime().UnixNano(),
+		FileMD5:         md5sum,
 		Suffix:          strings.TrimPrefix(ext, "."),
 		ContentType:     contentType,
 		BitRate:         bitRate,
@@ -167,6 +250,34 @@ func (s *Scanner) buildTrack(ctx context.Context, lib store.Library, path, rel, 
 		OriginID:        "",
 		DownloadState:   "done",
 	}, embeddedLyrics(tags), nil
+}
+
+// ReplaceTrackFile re-probes a replacement audio file and updates the existing
+// track row in place. old.ID, artist/album/title metadata, playlists, favorites,
+// play history, lyrics and notes are preserved; only file properties are
+// rebuilt from the new file.
+func (s *Scanner) ReplaceTrackFile(ctx context.Context, lib store.Library, old store.Track, path, rel, ext, contentType string) (store.Track, error) {
+	t, _, err := s.buildTrackWithBase(ctx, lib, path, rel, ext, contentType, &old)
+	if err != nil {
+		return store.Track{}, err
+	}
+	t.ID = old.ID
+	id, err := s.store.UpsertTrack(ctx, t)
+	if err != nil {
+		return store.Track{}, err
+	}
+	if id != old.ID {
+		return store.Track{}, fmt.Errorf("track id changed from %s to %s", old.ID, id)
+	}
+	if err := s.store.RefreshAlbumStats(ctx); err != nil {
+		s.log.Warn("refresh album stats after replace", "id", old.ID, "err", err)
+	}
+	s.ensureCovers(ctx, map[string]string{t.AlbumID: path})
+	if fresh, err := s.store.Track(ctx, old.ID); err == nil {
+		t = *fresh
+	}
+	s.notifyChange()
+	return t, nil
 }
 
 // ---------------------------------------------------------------------------

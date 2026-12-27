@@ -142,6 +142,7 @@ func AllRoutes() []RouteSpec {
 	routes := make([]RouteSpec, 0, 64)
 	routes = append(routes, coreRoutes()...)
 	routes = append(routes, mediaRoutes()...)
+	routes = append(routes, spectrogramRoutes()...)
 	routes = append(routes, homeRoutes()...)
 	routes = append(routes, libraryRoutes()...)
 	routes = append(routes, processingRoutes()...)

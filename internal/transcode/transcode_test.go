@@ -49,6 +49,41 @@ func TestSpecForFLACFromDSD(t *testing.T) {
 	}
 }
 
+func TestRemoveTrackCacheOnlyDeletesThatTrack(t *testing.T) {
+	dir := t.TempDir()
+	svc := New(dir, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	for _, name := range []string{
+		"so-1.123.mp3.192.mp3",
+		"so-1.456.mp3.192.off1.5.mp3",
+		"so-1.789.mp3.192.mp3.tmp",
+		"so-10.123.mp3.192.mp3",
+		"other.123.mp3.192.mp3",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	removed, err := svc.RemoveTrackCache("so-1")
+	if err != nil || removed != 3 {
+		t.Fatalf("RemoveTrackCache = %d, %v; want 3", removed, err)
+	}
+	for _, name := range []string{"so-1.123.mp3.192.mp3", "so-1.456.mp3.192.off1.5.mp3", "so-1.789.mp3.192.mp3.tmp"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Fatalf("%s still exists: %v", name, err)
+		}
+	}
+	for _, name := range []string{"so-10.123.mp3.192.mp3", "other.123.mp3.192.mp3"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Fatalf("%s removed: %v", name, err)
+		}
+	}
+	// A missing cache directory is not an error.
+	empty := New(filepath.Join(t.TempDir(), "missing"), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if n, err := empty.RemoveTrackCache("so-1"); n != 0 || err != nil {
+		t.Fatalf("missing dir = %d, %v", n, err)
+	}
+}
+
 func TestServeAtStreamsBeforeJobFinishes(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "ffmpeg")

@@ -20,6 +20,7 @@ import (
 	"github.com/macheteHot/mingyu-server/internal/ai"
 	"github.com/macheteHot/mingyu-server/internal/apidocs"
 	"github.com/macheteHot/mingyu-server/internal/apiv1"
+	"github.com/macheteHot/mingyu-server/internal/audioquality"
 	"github.com/macheteHot/mingyu-server/internal/auth"
 	"github.com/macheteHot/mingyu-server/internal/authn"
 	"github.com/macheteHot/mingyu-server/internal/config"
@@ -244,6 +245,7 @@ func run() error {
 	transcoder.SetDisableCache(cfg.Transcode.DisableCache)
 	on := online.New(cfg.External, cfg.AppDataPath(), libPath, st, aiSvc, sc, lyr, log)
 	on.SetTranscoder(transcoder)
+	qualitySvc := audioquality.New(st, libPath, log, cfg.AudioQuality.Workers)
 	lyr.SetSourceFetcher(on.SourceLyrics)
 	lyr.SetTranslator(lyric.NewAITranslator(aiSvc))
 
@@ -259,6 +261,7 @@ func run() error {
 		return err
 	}
 	webSrv.SetLyricGenerator(lyricGen)
+	webSrv.SetAudioQuality(qualitySvc)
 	// A scraped download should leave .incoming on its own: cleanup rewrites the
 	// tags, its rescan refreshes the rows, then the download-only organizer
 	// moves the file into <Artist>/<Album>/.
@@ -298,6 +301,7 @@ func run() error {
 	sc.Start(context.Background())
 
 	go scheduleBackup(ctx, st, filepath.Join(cfg.AppDataPath(), "backups"), cfg.BackupKeep, log)
+	qualitySvc.Start(ctx)
 	go on.RunAutoClean(ctx)
 	go webSrv.RunAutoOrganize(ctx)
 	go scheduleScan(ctx, sc, log)

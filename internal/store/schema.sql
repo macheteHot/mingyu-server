@@ -247,6 +247,7 @@ CREATE TABLE IF NOT EXISTS track (
     duration       real not null default 0,
     size           bigint not null default 0,
     file_mtime     integer not null default 0,
+    file_md5       text not null default '',
     suffix         text not null default '',
     content_type   text not null default '',
     bit_rate       integer not null default 0,
@@ -280,6 +281,70 @@ CREATE UNIQUE INDEX IF NOT EXISTS track_origin on track (origin_type, origin_id)
 
 -- index track_path
 CREATE INDEX IF NOT EXISTS track_path on track (library_id, file_path);
+
+-- table audio_quality: background lossless / fake-high-bitrate detection queue + result
+CREATE TABLE IF NOT EXISTS audio_quality (
+    track_id            text primary key references track(id) on delete cascade,
+    status              text not null default 'queued',
+    priority            integer not null default 10,
+    audio_md5           text not null default '',
+    verdict             text not null default '',
+    label               text not null default '',
+    confidence          real not null default 0,
+    cutoff_hz           integer not null default 0,
+    nyquist_hz          integer not null default 0,
+    sample_rate         integer not null default 0,
+    bit_depth           integer not null default 0,
+    effective_bit_depth integer not null default 0,
+    bit_rate            integer not null default 0,
+    codec               text not null default '',
+    reasons             text not null default '',
+    metrics             text not null default '',
+    last_error          text not null default '',
+    attempts            integer not null default 0,
+    queued_at           text not null default '',
+    started_at          text not null default '',
+    analyzed_at         text not null default '',
+    next_at             text not null default '',
+    lease_until         text not null default '',
+    updated_at          text not null default ''
+);
+
+CREATE INDEX IF NOT EXISTS audio_quality_status on audio_quality (status, priority, queued_at);
+CREATE INDEX IF NOT EXISTS audio_quality_verdict on audio_quality (verdict);
+
+-- New tracks with a known md5 enter the quality queue immediately.
+CREATE TRIGGER IF NOT EXISTS audio_quality_track_insert
+AFTER INSERT ON track
+WHEN new.missing = 0 AND new.file_path <> '' AND new.file_md5 <> ''
+BEGIN
+    INSERT INTO audio_quality (track_id, status, priority, audio_md5, queued_at, updated_at)
+    VALUES (new.id, 'queued', 10, new.file_md5, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    ON CONFLICT(track_id) DO UPDATE SET
+        status = 'queued', audio_md5 = excluded.audio_md5, verdict = '', label = '', confidence = 0,
+        cutoff_hz = 0, nyquist_hz = 0, sample_rate = 0, bit_depth = 0, effective_bit_depth = 0,
+        bit_rate = 0, codec = '', reasons = '', metrics = '', last_error = '', attempts = 0,
+        queued_at = excluded.queued_at, started_at = '', analyzed_at = '', next_at = '',
+        lease_until = '', updated_at = excluded.updated_at
+    WHERE audio_quality.status <> 'running';
+END;
+
+-- Changing audio content (md5) queues a fresh analysis; identical files do not.
+CREATE TRIGGER IF NOT EXISTS audio_quality_track_md5_update
+AFTER UPDATE OF file_md5 ON track
+WHEN new.missing = 0 AND new.file_path <> '' AND new.file_md5 <> '' AND new.file_md5 <> old.file_md5
+BEGIN
+    INSERT INTO audio_quality (track_id, status, priority, audio_md5, queued_at, updated_at)
+    VALUES (new.id, 'queued', 10, new.file_md5, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    ON CONFLICT(track_id) DO UPDATE SET
+        priority = 10,
+        status = 'queued', audio_md5 = excluded.audio_md5, verdict = '', label = '', confidence = 0,
+        cutoff_hz = 0, nyquist_hz = 0, sample_rate = 0, bit_depth = 0, effective_bit_depth = 0,
+        bit_rate = 0, codec = '', reasons = '', metrics = '', last_error = '', attempts = 0,
+        queued_at = excluded.queued_at, started_at = '', analyzed_at = '', next_at = '',
+        lease_until = '', updated_at = excluded.updated_at
+    WHERE audio_quality.status <> 'running';
+END;
 
 -- index track_album
 CREATE INDEX IF NOT EXISTS track_album  on track (album_id);

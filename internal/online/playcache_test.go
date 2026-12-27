@@ -91,6 +91,25 @@ func TestPlaybackCacheSharesDownloadAndServesRange(t *testing.T) {
 	}
 }
 
+func TestPurgePlaybackCache(t *testing.T) {
+	svc, dir := newCacheTestService(t, &cacheFakeSource{hits: &atomic.Int64{}, body: []byte("audio")})
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "audio.webm"), []byte("audio"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !svc.PurgePlaybackCache("fake", "song1") {
+		t.Fatal("expected existing playback cache to be purged")
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("playback cache still exists: %v", err)
+	}
+	if svc.PurgePlaybackCache("fake", "song1") {
+		t.Fatal("second purge reported removal")
+	}
+}
+
 func mp4Atom(typ string, payload []byte) []byte {
 	var b bytes.Buffer
 	_ = binary.Write(&b, binary.BigEndian, uint32(8+len(payload)))

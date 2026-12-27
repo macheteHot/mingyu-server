@@ -12,7 +12,7 @@ import (
 
 func songFilter(r *http.Request, uid string) store.SongFilter {
 	q := r.URL.Query()
-	return store.SongFilter{UserID: uid, Source: q.Get("source"), Format: q.Get("format"), Quality: q.Get("quality")}
+	return store.SongFilter{UserID: uid, Source: q.Get("source"), Format: q.Get("format"), Quality: q.Get("quality"), AudioQuality: q.Get("audioQuality")}
 }
 
 func (s *Server) validSongs(ctx context.Context, ids []string) bool {

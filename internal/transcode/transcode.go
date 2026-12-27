@@ -209,7 +209,7 @@ func (s *Service) cacheTarget(in Input, format string, bitRate int, offsetSecond
 	if key == "" {
 		key = in.Path
 	}
-	safe := strings.NewReplacer("/", "_", "\\", "_", ":", "_", " ", "_").Replace(key)
+	safe := cacheSafeKey(key)
 	offsetPart := ""
 	if offsetSeconds > 0 {
 		offsetPart = fmt.Sprintf(".off%s", strconv.FormatFloat(offsetSeconds, 'f', -1, 64))
@@ -228,6 +228,51 @@ func transcodeArgs(in Input, sp spec, offsetSeconds float64, dst string) []strin
 	args = append(args, sp.args...)
 	args = append(args, dst)
 	return args
+}
+
+// cacheSafeKey maps a track key to the filename-safe prefix used in the cache.
+func cacheSafeKey(key string) string {
+	return strings.NewReplacer("/", "_", "\\", "_", ":", "_", " ", "_").Replace(key)
+}
+
+// RemoveTrackCache deletes every cached transcode derived from one track and
+// cancels queued prewarm jobs for it. Running jobs may still finish writing
+// their old (mtime-keyed) output, which a replaced source can never hit again.
+func (s *Service) RemoveTrackCache(trackID string) (int, error) {
+	if s == nil {
+		return 0, nil
+	}
+	trackID = strings.TrimSpace(trackID)
+	if trackID == "" {
+		return 0, nil
+	}
+	prefix := cacheSafeKey(trackID) + "."
+	s.mu.Lock()
+	for _, job := range s.jobs {
+		if job.in.Key == trackID && !job.dispatched {
+			s.cancelQueuedJobLocked(job)
+		}
+	}
+	s.mu.Unlock()
+
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	removed := 0
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), prefix) {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(s.dir, entry.Name())); err != nil && !os.IsNotExist(err) {
+			return removed, err
+		}
+		removed++
+	}
+	return removed, nil
 }
 
 // openTranscode returns either a cached target or a shared in-flight job.

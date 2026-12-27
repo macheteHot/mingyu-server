@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import {
   ApiOutlined,
   ArrowLeftOutlined,
+  AudioOutlined,
   StarOutlined,
   HistoryOutlined,
   HomeOutlined,
@@ -73,6 +74,7 @@ export type Section =
   | 'artistsAdmin'
   | 'albumsAdmin'
   | 'songsAdmin'
+  | 'lowBitrateAdmin'
   | 'playlists'
   | 'fm'
   | 'profile'
@@ -102,6 +104,7 @@ export const adminSections: Section[] = [
   'artistsAdmin',
   'albumsAdmin',
   'songsAdmin',
+  'lowBitrateAdmin',
   'lyrics',
   'clean',
   'sources',
@@ -148,6 +151,7 @@ export default function Layout({ me, section, onSelect, children }: Props) {
         { id: 'artistsAdmin', label: t('歌手'), icon: <UserOutlined /> },
         { id: 'albumsAdmin', label: t('专辑'), icon: <PictureOutlined /> },
         { id: 'songsAdmin', label: t('歌曲'), icon: <UnorderedListOutlined /> },
+        { id: 'lowBitrateAdmin', label: t('低码率管理'), icon: <AudioOutlined /> },
         { id: 'lyrics', label: t('歌词'), icon: <FileTextOutlined /> },
         { id: 'clean', label: t('刮削'), icon: <ThunderboltOutlined /> },
         { id: 'sources', label: t('音源'), icon: <SoundOutlined /> },
@@ -174,6 +178,7 @@ export default function Layout({ me, section, onSelect, children }: Props) {
     artistsAdmin: { title: t('歌手'), desc: t('编辑歌手资料、头像与合并歌手') },
     albumsAdmin: { title: t('专辑'), desc: t('编辑专辑封面与合并专辑') },
     songsAdmin: { title: t('歌曲'), desc: t('编辑歌曲信息、锁定、删除与批量编辑') },
+    lowBitrateAdmin: { title: t('低码率管理'), desc: t('筛选并上传替换低码率歌曲') },
     playlists: { title: t('我的歌单'), desc: t('创建、编辑和整理个人歌单') },
     fm: {
       title: t('私人 FM'),

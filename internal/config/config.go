@@ -27,10 +27,18 @@ type Config struct {
 	// DevMode allows username-only web login. Never enable it on a shared host.
 	DevMode bool `toml:"DevMode"`
 
-	Auth      Auth      `toml:"Auth"`
-	External  External  `toml:"External"`
-	API       API       `toml:"API"`
-	Transcode Transcode `toml:"Transcode"`
+	Auth         Auth         `toml:"Auth"`
+	External     External     `toml:"External"`
+	API          API          `toml:"API"`
+	Transcode    Transcode    `toml:"Transcode"`
+	AudioQuality AudioQuality `toml:"AudioQuality"`
+}
+
+// AudioQuality controls the background lossless/quality detection queue.
+// Detection is disabled by default and enabled from the Web admin UI.
+type AudioQuality struct {
+	// Workers is the number of concurrent analysis jobs (default 4).
+	Workers int `toml:"Workers"`
 }
 
 // Transcode controls local-library playback transcoding.
@@ -150,6 +158,9 @@ func defaults() Config {
 		Transcode: Transcode{
 			MaxConcurrent: 5,
 		},
+		AudioQuality: AudioQuality{
+			Workers: 4,
+		},
 	}
 }
 
@@ -263,6 +274,12 @@ func (c *Config) normalize() {
 	}
 	if c.Transcode.MaxConcurrent > 32 {
 		c.Transcode.MaxConcurrent = 32
+	}
+	if c.AudioQuality.Workers <= 0 {
+		c.AudioQuality.Workers = 4
+	}
+	if c.AudioQuality.Workers > 16 {
+		c.AudioQuality.Workers = 16
 	}
 }
 

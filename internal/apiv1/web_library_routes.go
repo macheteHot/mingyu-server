@@ -60,6 +60,7 @@ type BrowseSong struct {
 	Suffix          string  `json:"suffix"`
 	BitRate         int     `json:"bitRate"`
 	Size            int64   `json:"size"`
+	FileMTime       int64   `json:"fileMTime"`
 	Source          string  `json:"source"`
 	OriginType      string  `json:"originType"`
 	OriginID        string  `json:"originId"`
@@ -70,6 +71,8 @@ type BrowseSong struct {
 	Cover           string  `json:"cover"`
 	CreatedAt       string  `json:"createdAt"`
 	MetadataPending bool    `json:"metadataPending"`
+	QualityStatus   string  `json:"qualityStatus,omitempty"`
+	QualityVerdict  string  `json:"qualityVerdict,omitempty"`
 }
 
 // BrowseCounts is the full-library total shown next to the browse tabs.
@@ -307,8 +310,18 @@ func (s *Server) handleWebLibraryBrowse(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		out.Total = total
+		ids := make([]string, 0, len(list))
 		for _, t := range list {
-			out.Songs = append(out.Songs, s.webBrowseSong(t))
+			ids = append(ids, t.ID)
+		}
+		quality, _ := s.store.AudioQualitySummaries(ctx, ids)
+		for _, t := range list {
+			song := s.webBrowseSong(t)
+			if q, ok := quality[t.ID]; ok {
+				song.QualityStatus = q.Status
+				song.QualityVerdict = q.Verdict
+			}
+			out.Songs = append(out.Songs, song)
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -342,6 +355,7 @@ func (s *Server) webBrowseSong(t store.Track) BrowseSong {
 		Suffix:          t.Suffix,
 		BitRate:         t.BitRate,
 		Size:            t.Size,
+		FileMTime:       t.FileMTime,
 		Source:          source,
 		OriginType:      t.OriginType,
 		OriginID:        t.OriginID,

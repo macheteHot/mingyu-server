@@ -1,6 +1,7 @@
 package apiv1
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -580,7 +581,36 @@ func (s *Server) writeTrackDetail(w http.ResponseWriter, r *http.Request, user *
 		writeError(w, http.StatusNotFound, CodeNotFound, "Song not found", nil)
 		return
 	}
+	if s.store != nil {
+		if q, qerr := s.store.AudioQuality(r.Context(), t.ID); qerr == nil {
+			songs[0].Quality = audioQualityInfo(*q)
+		}
+	}
 	writeJSON(w, http.StatusOK, songs[0])
+}
+
+func audioQualityInfo(q store.AudioQuality) *AudioQualityInfo {
+	info := &AudioQualityInfo{
+		Status:            q.Status,
+		Verdict:           q.Verdict,
+		Confidence:        q.Confidence,
+		CutoffHz:          q.CutoffHz,
+		NyquistHz:         q.NyquistHz,
+		SampleRate:        q.SampleRate,
+		BitDepth:          q.BitDepth,
+		EffectiveBitDepth: q.EffectiveBitDepth,
+		BitRate:           q.BitRate,
+		Codec:             q.Codec,
+		AnalyzedAt:        q.AnalyzedAt,
+		Error:             q.LastError,
+	}
+	if strings.TrimSpace(q.Reasons) != "" {
+		_ = json.Unmarshal([]byte(q.Reasons), &info.Reasons)
+	}
+	if strings.TrimSpace(q.Metrics) != "" {
+		_ = json.Unmarshal([]byte(q.Metrics), &info.Metrics)
+	}
+	return info
 }
 
 func (s *Server) handleSongDetail(w http.ResponseWriter, r *http.Request) {

@@ -16,6 +16,7 @@ import {
   Typography,
 } from 'antd'
 import {
+  AudioOutlined,
   SearchOutlined,
   CopyOutlined,
   PauseCircleOutlined,
@@ -35,6 +36,7 @@ import {
 } from './player'
 import { setQueryParams, useLocation, useQueryNumber, useQueryParam } from './router'
 import { SaveFilter } from './SmartPlaylists'
+import SongQualityTag from './SongQualityTag'
 import { coverUrl } from './v1'
 import { t, useT } from './i18n'
 
@@ -73,6 +75,7 @@ type LibSong = {
   suffix: string
   bitRate: number
   size: number
+  fileMTime: number
   createdAt: string
   source: string
   originType: string
@@ -82,6 +85,8 @@ type LibSong = {
   locked: boolean
   note: string
   cover: string
+  qualityStatus?: string
+  qualityVerdict?: string
 }
 
 type Browse = {
@@ -120,7 +125,7 @@ export default function Library() {
   const [browse, setBrowse] = useState<Browse>(emptyBrowse)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const { current, playing, play, playList } = usePlayer()
+  const { current, playing, play, playList, openSpectrogram } = usePlayer()
   const [picked, setPicked] = useState<PlayerSong[]>([])
   const [sourceOptions, setSourceOptions] = useState<{ name: string; label: string }[]>([])
   const [filtersOpen, toggleFilters] = useState(
@@ -758,6 +763,28 @@ export default function Library() {
                         ),
                       },
                       {
+                        title: t('频谱'),
+                        key: 'spectrum',
+                        width: 86,
+                        align: 'center',
+                        render: (_, song) => (
+                          <Button
+                            size="small"
+                            icon={<AudioOutlined />}
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              openSpectrogram({
+                                id: song.id,
+                                title: song.title,
+                                fileMTime: song.fileMTime,
+                              })
+                            }}
+                          >
+                            {t('频谱')}
+                          </Button>
+                        ),
+                      },
+                      {
                         title: t('标题'),
                         dataIndex: 'title',
                         key: 'title',
@@ -787,6 +814,12 @@ export default function Library() {
                                   {t('待自动整理')}
                                 </Tag>
                               ) : null}
+                              <SongQualityTag
+                                quality={{
+                                  status: song.qualityStatus,
+                                  verdict: song.qualityVerdict,
+                                }}
+                              />
                             </Space>
                             <div className="library-mobile-meta">
                               {entityLink(song.artist, song.artistId, openArtist)} ·{' '}

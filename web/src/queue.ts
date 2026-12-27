@@ -10,6 +10,7 @@ export type PlayerSong = {
   artist: string
   album: string
   duration: number
+  fileMTime?: number
   source: string
   local: boolean
   temporary?: boolean
@@ -36,6 +37,7 @@ export function localSong({
   artist,
   album,
   duration,
+  fileMTime,
   cover,
   instrumental,
 }: Omit<PlayerSong, 'local' | 'source'>): PlayerSong {
@@ -45,6 +47,7 @@ export function localSong({
     artist,
     album,
     duration,
+    fileMTime,
     cover,
     artistId,
     albumId,

@@ -16,6 +16,7 @@ import { copyText } from './clipboard'
 import { Popover, Select } from 'antd'
 import { App, Button, Dropdown, Empty, Flex, Slider, Tooltip } from 'antd'
 import {
+  AudioOutlined,
   DownOutlined,
   FullscreenOutlined,
   FullscreenExitOutlined,
@@ -44,6 +45,7 @@ import { usePlayback } from './usePlayback'
 import { useHover } from './useHover'
 import type { PlayerSong } from './queue'
 import PlayerLyricsPanel from './PlayerLyrics'
+import SpectrogramModal, { type SpectrogramSong } from './SpectrogramModal'
 import { api } from './api'
 import { useT } from './i18n'
 import { coverUrl, toPlayerSongs, type V1LyricRequestResponse, type V1LyricsResponse, type V1Page, type V1Song } from './v1'
@@ -60,6 +62,7 @@ type PlayerControls = { audioRef: Playback['audioProps']['ref'] } & Pick<
   instrumentalOverrides: Record<string, boolean>
   voteInstrumentalSong: (song: PlayerSong, next: boolean) => Promise<boolean | null>
   requestHighPrecisionSong: (song: PlayerSong) => Promise<void>
+  openSpectrogram: (song: SpectrogramSong) => void
 }
 const PlayerContext = createContext<PlayerControls | null>(null)
 const ClockContext = createContext({ time: 0, duration: 0 })
@@ -88,6 +91,7 @@ export function QueueActions({ song, remove }: { song: PlayerSong; remove?: () =
     savingInstrumental,
     voteInstrumentalSong,
     requestHighPrecisionSong,
+    openSpectrogram,
   } = usePlayer()
   const music = useMusic(),
     { message } = App.useApp()
@@ -104,6 +108,10 @@ export function QueueActions({ song, remove }: { song: PlayerSong; remove?: () =
     }
     if (key === 'precision-lyrics') {
       await requestHighPrecisionSong(song)
+      return
+    }
+    if (key === 'spectrum') {
+      openSpectrogram({ id: song.id, title: song.title, fileMTime: song.fileMTime })
       return
     }
     if (key === 'list') music.add([song])
@@ -148,6 +156,9 @@ export function QueueActions({ song, remove }: { song: PlayerSong; remove?: () =
               : []),
             ...(song.local && !markedInstrumental
               ? [{ key: 'precision-lyrics', label: t('请求高精度歌词'), icon: <ThunderboltOutlined /> }]
+              : []),
+            ...(song.local
+              ? [{ key: 'spectrum', label: t('频谱'), icon: <AudioOutlined /> }]
               : []),
             { key: 'next', label: t('下一首播放'), icon: <StepForwardOutlined /> },
             { key: 'end', label: t('加入队列'), icon: <PlusOutlined /> },
@@ -452,6 +463,7 @@ export function PlayerProvider({
       noBlur: false,
     })
   const [instrumental, setInstrumental] = useState(false)
+  const [spectrumSong, setSpectrumSong] = useState<SpectrogramSong | null>(null)
   const [instrumentalOverrides, setInstrumentalOverrides] = useState<Record<string, boolean>>({})
   const [savingInstrumental, setSavingInstrumental] = useState(false)
   const [lyricsReload, setLyricsReload] = useState(0)
@@ -521,6 +533,7 @@ export function PlayerProvider({
       instrumentalOverrides,
       voteInstrumentalSong,
       requestHighPrecisionSong,
+      openSpectrogram: setSpectrumSong,
     }),
     [
       current,
@@ -889,6 +902,7 @@ export function PlayerProvider({
     <PlayerContext.Provider value={controls}>
       <ClockContext.Provider value={{ time, duration }}>{children}</ClockContext.Provider>
       <audio {...p.audioProps} />
+      <SpectrogramModal song={spectrumSong} onClose={() => setSpectrumSong(null)} />
       {expanded && current && (
         <section
           ref={sheetRef}

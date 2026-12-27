@@ -47,6 +47,7 @@ type Server struct {
 	online      *online.Service
 	lyrics      *lyric.Service
 	lyricGen    lyricGenerator
+	quality     audioQualityController
 	libraryPath string
 	transcoder  *transcode.Service
 
@@ -68,6 +69,18 @@ func New(cfg config.Config, st *store.Store, a *auth.Service, sc *scanner.Scanne
 // SetLyricGenerator wires the high-precision lyric generator after construction.
 func (s *Server) SetLyricGenerator(g *lyricgen.Service) {
 	s.lyricGen = g
+}
+
+// audioQualityController is the quality worker wake-up surface used by the
+// admin toggle.
+type audioQualityController interface {
+	NotifyEnabledChanged()
+}
+
+// SetAudioQuality wires the background audio quality service so admin settings
+// take effect immediately.
+func (s *Server) SetAudioQuality(q audioQualityController) {
+	s.quality = q
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -116,6 +129,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleLibraryEvents(w, r)
 	case r.URL.Path == "/api/admin/library/track":
 		s.handleLibraryTrack(w, r)
+	case r.URL.Path == "/api/admin/library/low-bitrate":
+		s.handleLowBitrate(w, r)
+	case r.URL.Path == "/api/admin/library/low-bitrate/settings":
+		s.handleLowBitrateSettings(w, r)
+	case r.URL.Path == "/api/admin/library/low-bitrate/replace":
+		s.handleLowBitrateReplace(w, r)
+	case r.URL.Path == "/api/admin/library/quality/status":
+		s.handleAudioQualityStatus(w, r)
+	case r.URL.Path == "/api/admin/library/quality/settings":
+		s.handleAudioQualitySettings(w, r)
 	case r.URL.Path == "/api/admin/library/browse":
 		s.handleLibraryBrowse(w, r)
 	case r.URL.Path == "/api/admin/library/cover":

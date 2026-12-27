@@ -60,6 +60,17 @@
 # SessionTTLHours = 720
 
 # ---------------------------------------------------------------------------
+# Audio quality detection
+# ---------------------------------------------------------------------------
+
+# Background lossless / fake-high-bitrate detection queue.
+# Detection is disabled by default; enable/disable it in the Web admin UI
+# (管理后台 → 歌曲). Workers is the number of concurrent ffmpeg analysis
+# jobs (1-16, default 4).
+# [AudioQuality]
+# Workers = 4
+
+# ---------------------------------------------------------------------------
 # Library and plugins
 # ---------------------------------------------------------------------------
 

@@ -39,7 +39,7 @@ Users and admins have separate sidebars; admins enter the admin area with
 | User | Discover | Home, Search, Private FM |
 | User | My Music | Liked Songs, Recently Played, Library, Playlists |
 | User | Account | Profile, Help |
-| Admin | Content | Dashboard, Library Admin, Lyrics, Metadata, Sources |
+| Admin | Content | Dashboard, Library Admin, Low Bitrate, Lyrics, Metadata, Sources |
 | Admin | System | Models, Plugins, Users |
 
 ## Library and playback
@@ -61,6 +61,68 @@ Users and admins have separate sidebars; admins enter the admin area with
   stored in SQLite.
 - `/api/v1/stats` exposes read-only library counts and live now-playing cards
   for dashboards/widgets.
+
+### Audio quality detection
+
+- Every local track stores its content MD5 (`track.file_md5`). New/changed scans
+  and replacement uploads compute the md5; unchanged content never re-triggers
+  detection even when metadata changes.
+- A lossless file can only be labeled fake when its bitrate is at least half of
+  uncompressed PCM; low-bitrate FLAC with an early rolloff is only marked
+  suspicious, never fake.
+- Releases from `<= 1995` (old recordings) with natural high-frequency rolloff
+  are only marked suspicious with reason code `old_recording_rolloff`, never
+  fake lossless/fake bitrate.
+- A persistent `audio_quality` queue analyzes tracks in the background with
+  FFmpeg PCM decoding + FFT spectral metrics (cutoff frequency, high-frequency
+  energy, upsampled Hi-Res and padded bit depth checks). New tracks and tracks
+  whose md5 changes enter at high priority; existing tracks seed a backlog.
+- Detection is **disabled by default** and is enabled/disabled by the administrator
+  from the toggle in the Songs admin page (`PUT /api/admin/library/quality/settings`).
+  Concurrency is configurable via `[AudioQuality] Workers` (default `4`, max `16`).
+- The Songs admin page shows the enable switch and a read-only quality queue
+  progress card (counts and current track, no manual queue controls), displays
+  one quality label per song, and lets administrators filter songs by quality
+  label. User library lists show the same label, and song detail
+  (`GET /api/v1/songs/{id}`) returns the full `quality` result including cutoff,
+  confidence and `reasons` as stable enum codes (the Web client localizes labels
+  and reasons; the API never returns Chinese display text).
+
+### Low-bitrate management
+
+Admin → Content → Low Bitrate lists lossy library tracks below a configurable
+threshold (default 320 kbps; adjustable 64–1024 kbps), showing each track's
+source, and supports uploading a replacement audio file or deleting a track:
+
+- Replacement re-probes the new file and updates bitrate, codec, sample rate,
+  bit depth, channels, duration, size, suffix and file path. Title, artist,
+  album, album artist, year, genre, track/disc numbers, cover and all other
+  library metadata are inherited from the existing row; tags embedded in the
+  new file never overwrite them.
+- The track ID stays unchanged, so favorites, playlists, play history, lyrics,
+  notes, locks and origin references remain attached.
+- Old transcodes and temporary plugin playback cache entries for the track are
+  cleared automatically, so the next playback uses the replacement file.
+- Replacement resets lyric authority: source/ordinary lyrics (from the plugin
+  source, the current ordinary lyric or archived ordinary versions) are written
+  back as ordinary scraped lyrics; high-precision and manual lyrics, offsets,
+  translations, active generation/translation tasks, review issues and lyric
+  history are invalidated. High-precision lyrics can then be requested and
+  generated again. If no ordinary lyric is available, the track is queued for a
+  fresh lyric lookup.
+- The uploaded file is validated with ffprobe before the old file is swapped
+  and the swap is rolled back if rebuilding the track row fails.
+- Deleting a low-bitrate track reuses the library delete flow: the audio file,
+  cover sidecars, related playlist/favorite rows and transcode/playback caches
+  are removed.
+- Admin **Low Bitrate** / **Songs** rows, the user **Library** song table and
+  the player secondary menu have a **Spectrum** action that requests
+  `GET /api/v1/songs/{id}/spectrogram` as a normal authenticated user (admins use
+  the same endpoint). The server renders a cached log-frequency spectrogram PNG
+  with ffmpeg and the Web UI shows it in a modal with a loading placeholder for
+  checking whether a file has real high-frequency content. The cache expires
+  after 24 hours, is capped at 512 MB, and entries are removed immediately when
+  the song is replaced or deleted.
 
 ## Plugins
 

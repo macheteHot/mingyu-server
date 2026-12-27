@@ -307,6 +307,43 @@ func (s *Store) ClearLyric(ctx context.Context, trackID string) error {
 	return tx.Commit()
 }
 
+// InvalidateLyricWorkflowForReplace voids replacement-specific lyric authority:
+// active high-precision/translation work is cancelled, open manual-review
+// issues are dismissed, and archived versions are dropped. The current lyric
+// row itself is reset separately by the lyric service after this call.
+func (s *Store) InvalidateLyricWorkflowForReplace(ctx context.Context, trackID string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	now := Now()
+	if _, err := tx.ExecContext(ctx,
+		`update lyric_generation_task set status = ?, finished_at = ?, lease_until = '', updated_at = ?
+		 where track_id = ? and status in (?, ?, ?)`,
+		LyricTaskSuperseded, now, now, trackID,
+		LyricTaskWaitingApproval, LyricTaskQueued, LyricTaskProcessing); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx,
+		`update lyric_manual_issue set status = ?, updated_at = ?
+		 where track_id = ? and status in (?, ?)`,
+		LyricIssueDismissed, now, trackID, LyricIssueOpen, LyricIssueInProgress); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx,
+		`update lyric_translation_task set status = ?, finished_at = ?, lease_until = '', updated_at = ?
+		 where track_id = ? and status in (?, ?, ?)`,
+		LyricTaskCancelled, now, now, trackID,
+		LyricTaskWaitingApproval, LyricTaskQueued, LyricTaskProcessing); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `delete from lyric_version_history where track_id = ?`, trackID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // LyricTracks lists file-backed tracks for the admin lyrics page. state is one
 // of the Lyric* constants or "" for all of them.
 // LyricFilter narrows the lyrics page listing. State is a lyric state name or

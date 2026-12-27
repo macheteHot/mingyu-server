@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/macheteHot/mingyu-server/internal/libraryfs"
@@ -163,6 +164,136 @@ func (s *Service) drainRequests(ctx context.Context, current string) bool {
 
 // Never clear a lyric in anticipation of a successful lookup. A timed lyric
 // needs a timed replacement, and edits made during lookup take precedence.
+// DurationChangedEnough reports whether two track durations differ beyond the
+// matcher's tolerance, so timed lyrics matched to the old duration may no
+// longer align with the replaced audio.
+func DurationChangedEnough(oldDuration, newDuration float64) bool {
+	oldSeconds := int(oldDuration + 0.5)
+	newSeconds := int(newDuration + 0.5)
+	if oldSeconds <= 0 || newSeconds <= 0 {
+		return oldSeconds != newSeconds
+	}
+	return !durationMatches(oldSeconds, newSeconds)
+}
+
+type replacementLyricCandidate struct {
+	content  string
+	source   string
+	remoteID string
+}
+
+func ordinaryLyricOrigin(origin, source string) bool {
+	if origin == store.LyricOriginScraped {
+		return true
+	}
+	if origin != "" {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(source)) {
+	case SourceManual, SourceGenerated, "upload":
+		return false
+	}
+	return true
+}
+
+func ordinaryLyricSource(source string) string {
+	source = strings.TrimSpace(source)
+	switch strings.ToLower(source) {
+	case "", SourceManual, SourceGenerated, "upload":
+		return "scraped"
+	}
+	return source
+}
+
+// replacementLyric picks the ordinary lyric to keep when the audio file is
+// replaced: the source-provided lyric is preferred, then the current ordinary
+// lyric, then the most recent archived ordinary version. High-precision and
+// manual lyrics are not carried over.
+func (s *Service) replacementLyric(ctx context.Context, t store.Track) (replacementLyricCandidate, bool) {
+	if t.OriginType != "" && t.OriginID != "" && s.sourceLyrics != nil {
+		fetchCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		text, err := s.sourceLyrics(fetchCtx, t.OriginType, t.OriginID)
+		cancel()
+		if err == nil && strings.TrimSpace(text) != "" {
+			if content, _ := Normalize(text); strings.TrimSpace(content) != "" {
+				return replacementLyricCandidate{
+					content: content, source: ordinaryLyricSource(t.OriginType), remoteID: t.OriginID,
+				}, true
+			}
+		} else if err != nil && s.log != nil {
+			s.log.Warn("lyrics: fetch source lyric after replace", "id", t.ID, "err", err)
+		}
+	}
+	current, err := s.st.Lyric(ctx, t.ID)
+	if err == nil && current != nil && strings.TrimSpace(current.Content) != "" &&
+		ordinaryLyricOrigin(current.Origin, current.Source) {
+		return replacementLyricCandidate{
+			content: current.Content, source: ordinaryLyricSource(current.Source), remoteID: current.RemoteID,
+		}, true
+	}
+	versions, err := s.st.LyricHistory(ctx, t.ID, 200)
+	if err == nil {
+		for _, v := range versions {
+			if strings.TrimSpace(v.Content) == "" || !ordinaryLyricOrigin(v.Origin, v.Source) {
+				continue
+			}
+			return replacementLyricCandidate{
+				content: v.Content, source: ordinaryLyricSource(v.Source),
+			}, true
+		}
+	}
+	return replacementLyricCandidate{}, false
+}
+
+// RebuildAfterReplace resets lyric authority after the audio file is replaced.
+// It invalidates high-precision/manual lyrics, offsets, translations, active
+// generation work and version history; source/ordinary lyrics are written back
+// as ordinary scraped lyrics, otherwise the track is queued for fresh matching.
+// This also allows high-precision generation to be requested again.
+func (s *Service) RebuildAfterReplace(ctx context.Context, trackID string) (bool, error) {
+	if s == nil || s.st == nil {
+		return false, nil
+	}
+	t, err := s.st.Track(ctx, trackID)
+	if err != nil {
+		return false, err
+	}
+	candidate, hasCandidate := s.replacementLyric(ctx, *t)
+	if err := s.st.InvalidateLyricWorkflowForReplace(ctx, trackID); err != nil {
+		return false, err
+	}
+
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	if t.FilePath != "" {
+		audio := filepath.Join(s.libraryDir, filepath.FromSlash(t.FilePath))
+		for _, p := range libraryfs.SidecarLyricPaths(audio) {
+			_ = os.Remove(p)
+		}
+	}
+	if err := s.st.ClearLyric(ctx, trackID); err != nil {
+		return false, err
+	}
+	if hasCandidate {
+		content := candidate.content
+		if off := OffsetMs(content); off != 0 {
+			content = AddOffset(content, -int(off))
+		}
+		if err := s.saveLyricMetaLocked(ctx, trackID, content, ordinaryLyricSource(candidate.source),
+			candidate.remoteID, store.LyricOriginScraped, "", "", "replaced", false); err != nil {
+			if s.log != nil {
+				s.log.Warn("lyrics: restore ordinary lyric after replace", "id", trackID, "err", err)
+			}
+		} else {
+			return true, nil
+		}
+	}
+	if err := s.Enqueue(ctx, trackID); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func (s *Service) rematch(ctx context.Context, req rematchRequest) (store.LyricMatch, error) {
 	m := store.LyricMatch{Result: "missing", Detail: "manual rematch"}
 	match := s.Match

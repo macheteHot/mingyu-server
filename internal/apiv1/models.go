@@ -130,6 +130,27 @@ type Song struct {
 	// LyricRequest is only populated by the single-song detail endpoint; list
 	// endpoints leave it nil to avoid per-song request lookups.
 	LyricRequest *LyricRequestInfo `json:"lyricRequest,omitempty"`
+	// Quality is populated by the single-song detail endpoint when audio
+	// quality detection has a result or is pending.
+	Quality *AudioQualityInfo `json:"quality,omitempty"`
+}
+
+// AudioQualityInfo is the audio quality detection result for one song.
+type AudioQualityInfo struct {
+	Status            string         `json:"status"`
+	Verdict           string         `json:"verdict,omitempty"`
+	Confidence        float64        `json:"confidence,omitempty"`
+	CutoffHz          int            `json:"cutoffHz,omitempty"`
+	NyquistHz         int            `json:"nyquistHz,omitempty"`
+	SampleRate        int            `json:"sampleRate,omitempty"`
+	BitDepth          int            `json:"bitDepth,omitempty"`
+	EffectiveBitDepth int            `json:"effectiveBitDepth,omitempty"`
+	BitRate           int            `json:"bitRate,omitempty"`
+	Codec             string         `json:"codec,omitempty"`
+	Reasons           []string       `json:"reasons,omitempty"`
+	Metrics           map[string]any `json:"metrics,omitempty"`
+	AnalyzedAt        string         `json:"analyzedAt,omitempty"`
+	Error             string         `json:"error,omitempty"`
 }
 
 type GenreRef struct {

@@ -9,6 +9,7 @@ import {
 } from 'react'
 import { App, Button, Flex, Input, Modal, Select, Typography, Descriptions, Alert } from 'antd'
 import { StarOutlined, StarFilled } from '@ant-design/icons'
+import { QUALITY_REASON_KEYS, songQualityText } from './SongQualityTag'
 import type { PlayerSong } from './queue'
 import type { Playlist, Me } from './types'
 import { api } from './api'
@@ -279,6 +280,22 @@ export function MusicProvider({ me, children }: { me: Me; children: ReactNode })
         [t('码率'), detail?.bitRate && `${detail.bitRate} kbps`],
         [t('声道'), detail?.channels],
         [t('大小'), detail?.size && `${(detail.size / 1048576).toFixed(2)} MB`],
+        [
+          t('音频质检'),
+          detail?.quality
+            ? `${t(songQualityText(detail.quality))}${
+                detail.quality.cutoffHz
+                  ? ` · ${t('截止 {0} kHz', (detail.quality.cutoffHz / 1000).toFixed(1))}`
+                  : ''
+              }`
+            : '',
+        ],
+        [
+          t('质检说明'),
+          detail?.quality?.reasons
+            ?.map((reason) => t(QUALITY_REASON_KEYS[reason] ?? reason))
+            .join('；'),
+        ],
       ]
       const originUrl = s.originUrl || ''
       modal.info({

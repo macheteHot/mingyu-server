@@ -255,6 +255,25 @@ func (s *Service) finishCacheJob(key string, job *playbackCacheJob) {
 	close(job.done)
 }
 
+// PurgePlaybackCache removes the temporary playback cache for one source
+// track. It is called after an uploaded library replacement so stale bytes
+// cannot be served from the plugin cache.
+func (s *Service) PurgePlaybackCache(source, id string) bool {
+	if s == nil || s.cacheDir == "" || strings.TrimSpace(source) == "" || strings.TrimSpace(id) == "" {
+		return false
+	}
+	key := playbackCacheKey(strings.TrimSpace(source), strings.TrimSpace(id))
+	dir := filepath.Join(s.cacheDir, "playback", key)
+	_, err := os.Stat(dir)
+	removed := err == nil
+	_ = os.RemoveAll(dir)
+	_ = os.RemoveAll(dir + ".tmp")
+	s.remoteProbeMu.Lock()
+	delete(s.remoteProbes, key)
+	s.remoteProbeMu.Unlock()
+	return removed
+}
+
 // dropCachedRaw discards a cached original that turned out to be unusable, so
 // a later attempt does not reuse the same corrupt or truncated bytes.
 func (s *Service) dropCachedRaw(prefix, id string) {

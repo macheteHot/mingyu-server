@@ -4,6 +4,7 @@ package store
 import (
 	"database/sql"
 	_ "embed"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -38,6 +39,10 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
+	if err := migrateTrackMD5(tx); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("migrating track md5: %w", err)
+	}
 	if _, err := tx.Exec(schema); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("initializing database: %w", err)
@@ -50,11 +55,102 @@ func Open(path string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("migrating plugin tracks: %w", err)
 	}
+	if err := migrateAudioQualityReasons(tx); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("migrating audio quality reasons: %w", err)
+	}
+	if err := migrateAudioQualityRules(tx); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("migrating audio quality rules: %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
 	return &Store{db: db}, nil
+}
+
+// migrateTrackMD5 adds track.file_md5 to databases created before md5
+// tracking existed. It runs before the idempotent schema so triggers that
+// reference new.file_md5 can be created safely.
+func migrateTrackMD5(tx *sql.Tx) error {
+	var table int
+	if err := tx.QueryRow(`select count(*) from sqlite_master where type='table' and name='track'`).Scan(&table); err != nil {
+		return err
+	}
+	if table == 0 {
+		return nil
+	}
+	var col int
+	if err := tx.QueryRow(`select count(*) from pragma_table_info('track') where name='file_md5'`).Scan(&col); err != nil {
+		return err
+	}
+	if col > 0 {
+		return nil
+	}
+	_, err := tx.Exec(`alter table track add column file_md5 text not null default ''`)
+	return err
+}
+
+const audioQualityVersion = "2"
+
+// migrateAudioQualityReasons upgrades pre-release quality rows from Chinese
+// display text to the enum reason/label-free format. It runs once.
+func migrateAudioQualityReasons(tx *sql.Tx) error {
+	var version string
+	err := tx.QueryRow(`select value from setting where key = 'audio_quality.algorithm_version'`).Scan(&version)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if version == audioQualityVersion {
+		return nil
+	}
+	if _, err := tx.Exec(`
+		update audio_quality set label = '',
+		  reasons = case
+		    when status <> 'done' then reasons
+		    when verdict = 'genuine' then '[]'
+		    when verdict = 'low_bitrate' then '["low_bitrate"]'
+		    when verdict = 'fake_bitrate' then '["high_bitrate_lowpass"]'
+		    when verdict = 'upsampled' then '["upsampled_empty_high_band"]'
+		    when verdict = 'fake_bitdepth' then '["bit_depth_padding"]'
+		    when verdict = 'suspicious' then '["rolloff_early"]'
+		    when verdict = 'fake_lossless' and instr(reasons, '有损格式') > 0 then '["lossy_codec_in_lossless_container"]'
+		    when verdict = 'fake_lossless' then '["cutoff_low","high_band_empty"]'
+		    else reasons
+		  end`); err != nil {
+		return err
+	}
+	_, err = tx.Exec(`insert into setting(key, value) values('audio_quality.algorithm_version', ?)
+		on conflict(key) do update set value = excluded.value`, audioQualityVersion)
+	return err
+}
+
+// migrateAudioQualityRules re-runs fake-lossless results once after the
+// bitrate-aware guard was added, so low-bitrate lossless files are no longer
+// labeled fake.
+func migrateAudioQualityRules(tx *sql.Tx) error {
+	var version string
+	err := tx.QueryRow(`select value from setting where key = 'audio_quality.rule_version'`).Scan(&version)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if version == "3" {
+		return nil
+	}
+	now := Now()
+	if _, err := tx.Exec(`
+		update audio_quality set status = 'queued', verdict = '', label = '', confidence = 0,
+		   cutoff_hz = 0, nyquist_hz = 0, sample_rate = 0, bit_depth = 0, effective_bit_depth = 0,
+		   bit_rate = 0, codec = '', reasons = '', metrics = '', last_error = '', attempts = 0,
+		   queued_at = ?, started_at = '', analyzed_at = '', next_at = '', lease_until = '',
+		   updated_at = ?
+		 where verdict in ('fake_lossless', 'fake_bitrate') and status = 'done'`, now, now); err != nil {
+		return err
+	}
+	_, err = tx.Exec(`insert into setting(key, value) values('audio_quality.rule_version', '3')
+		on conflict(key) do update set value = excluded.value`)
+	return err
 }
 
 func (s *Store) Close() error { return s.db.Close() }

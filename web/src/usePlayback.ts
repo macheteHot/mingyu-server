@@ -115,6 +115,50 @@ export function usePlayback(username: string) {
     })
   }, [])
 
+  const refreshCurrentDetail = useCallback(
+    async (id: string) => {
+      if (!id) return
+      try {
+        const detail = await api<V1Song>(`/api/v1/songs/${encodeURIComponent(id)}`)
+        replaceSong(id, toPlayerSong(detail))
+      } catch {
+        // The current song may be a temporary source item or was deleted.
+      }
+    },
+    [replaceSong],
+  )
+
+  // Persisted queues keep old song DTOs (including cover ids) from when they
+  // were queued. Refresh the current item when it changes and after returning
+  // to the page or an explicit replacement/update event.
+  useEffect(() => {
+    const id = current?.id
+    if (id) void refreshCurrentDetail(id)
+  }, [current?.id, refreshCurrentDetail])
+
+  useEffect(() => {
+    const refresh = () => {
+      const id = currentRef.current?.id
+      if (id) void refreshCurrentDetail(id)
+    }
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refresh()
+    }
+    const onUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ id?: string }>).detail
+      const id = currentRef.current?.id
+      if (id && (!detail?.id || detail.id === id)) refresh()
+    }
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('mingyu-song-updated', onUpdated)
+    return () => {
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('mingyu-song-updated', onUpdated)
+    }
+  }, [refreshCurrentDetail])
+
   useEffect(
     () =>
       onSongsSaved((ids) => {

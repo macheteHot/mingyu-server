@@ -218,6 +218,49 @@ components:
         - starred
         - starredAt
       type: object
+    AudioQualityInfo:
+      properties:
+        analyzedAt:
+          type: string
+        bitDepth:
+          format: int64
+          type: integer
+        bitRate:
+          format: int64
+          type: integer
+        codec:
+          type: string
+        confidence:
+          format: double
+          type: number
+        cutoffHz:
+          format: int64
+          type: integer
+        effectiveBitDepth:
+          format: int64
+          type: integer
+        error:
+          type: string
+        metrics:
+          additionalProperties: {}
+          type: object
+        nyquistHz:
+          format: int64
+          type: integer
+        reasons:
+          items:
+            type: string
+          type: array
+        sampleRate:
+          format: int64
+          type: integer
+        status:
+          type: string
+        verdict:
+          type: string
+      required:
+        - status
+      type: object
     AuthInfo:
       properties:
         appHandoff:
@@ -396,6 +439,9 @@ components:
         duration:
           format: double
           type: number
+        fileMTime:
+          format: int64
+          type: integer
         id:
           type: string
         locked:
@@ -409,6 +455,10 @@ components:
         originType:
           type: string
         originUrl:
+          type: string
+        qualityStatus:
+          type: string
+        qualityVerdict:
           type: string
         size:
           format: int64
@@ -442,6 +492,7 @@ components:
         - suffix
         - bitRate
         - size
+        - fileMTime
         - source
         - originType
         - originId
@@ -2117,6 +2168,10 @@ components:
         playCount:
           format: int64
           type: integer
+        quality:
+          anyOf:
+            - $ref: '#/components/schemas/AudioQualityInfo'
+            - type: "null"
         sampleRate:
           format: int64
           type: integer
@@ -7183,6 +7238,68 @@ paths:
       summary: Similar songs
       tags:
         - Library
+  /api/v1/songs/{id}/spectrogram:
+    get:
+      description: Returns a log-frequency spectrogram PNG for a local library song, generated with ffmpeg and cached by track ID and file mtime. Available to any authenticated user (including administrators). The cache expires after 24 hours, is capped at 512 MB, and is cleared when the song is replaced or deleted.
+      operationId: getSongSpectrogram
+      parameters:
+        - description: Song id (local or virtual online ref with a local library file)
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Optional cache-busting version (file mtime)
+          in: query
+          name: v
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            image/jpeg:
+              schema:
+                format: binary
+                type: string
+          description: Spectrogram PNG image
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Missing song id
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Missing or invalid authentication
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Cross-site cookie-authenticated request rejected
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Song or local file not found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Could not generate spectrogram
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
+        - cookieAuth: []
+      summary: Song spectrogram PNG
+      tags:
+        - Media
   /api/v1/songs/{id}/stream:
     get:
       description: Streams local audio (transcoding through the shared cache when needed) or proxies a virtual online song. Supports Range, HEAD, ETag and X-Mingyu-* output metadata headers.

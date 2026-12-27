@@ -38,29 +38,32 @@ type browseAlbum struct {
 }
 
 type browseSong struct {
-	AlbumArtist string  `json:"albumArtist"`
-	ID          string  `json:"id"`
-	Title       string  `json:"title"`
-	ArtistID    string  `json:"artistId"`
-	Artist      string  `json:"artist"`
-	AlbumID     string  `json:"albumId"`
-	Album       string  `json:"album"`
-	Track       int     `json:"track"`
-	Disc        int     `json:"disc"`
-	Year        int     `json:"year"`
-	Duration    float64 `json:"duration"`
-	Suffix      string  `json:"suffix"`
-	BitRate     int     `json:"bitRate"`
-	Size        int64   `json:"size"`
-	Source      string  `json:"source"`
-	OriginType  string  `json:"originType"`
-	OriginID    string  `json:"originId"`
-	OriginURL   string  `json:"originUrl"`
-	Staged      bool    `json:"staged"`
-	Locked      bool    `json:"locked"`
-	Note        string  `json:"note"`
-	Cover       string  `json:"cover"`
-	CreatedAt   string  `json:"createdAt"`
+	AlbumArtist    string  `json:"albumArtist"`
+	ID             string  `json:"id"`
+	Title          string  `json:"title"`
+	ArtistID       string  `json:"artistId"`
+	Artist         string  `json:"artist"`
+	AlbumID        string  `json:"albumId"`
+	Album          string  `json:"album"`
+	Track          int     `json:"track"`
+	Disc           int     `json:"disc"`
+	Year           int     `json:"year"`
+	Duration       float64 `json:"duration"`
+	Suffix         string  `json:"suffix"`
+	BitRate        int     `json:"bitRate"`
+	Size           int64   `json:"size"`
+	FileMTime      int64   `json:"fileMTime"`
+	Source         string  `json:"source"`
+	OriginType     string  `json:"originType"`
+	OriginID       string  `json:"originId"`
+	OriginURL      string  `json:"originUrl"`
+	Staged         bool    `json:"staged"`
+	Locked         bool    `json:"locked"`
+	Note           string  `json:"note"`
+	Cover          string  `json:"cover"`
+	CreatedAt      string  `json:"createdAt"`
+	QualityStatus  string  `json:"qualityStatus,omitempty"`
+	QualityVerdict string  `json:"qualityVerdict,omitempty"`
 }
 
 type browseCounts struct {
@@ -211,8 +214,18 @@ func (s *Server) handleLibraryBrowse(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out.Total = total
+		ids := make([]string, 0, len(list))
 		for _, t := range list {
-			out.Songs = append(out.Songs, s.browseSong(t))
+			ids = append(ids, t.ID)
+		}
+		quality, _ := s.store.AudioQualitySummaries(ctx, ids)
+		for _, t := range list {
+			song := s.browseSong(t)
+			if q, ok := quality[t.ID]; ok {
+				song.QualityStatus = q.Status
+				song.QualityVerdict = q.Verdict
+			}
+			out.Songs = append(out.Songs, song)
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -248,7 +261,8 @@ func (s *Server) browseSong(t store.Track) browseSong {
 		ID:          t.ID, Title: t.Title, ArtistID: t.ArtistID, Artist: t.ArtistName,
 		AlbumID: t.AlbumID, Album: t.AlbumName, Track: t.TrackNo, Disc: t.DiscNo,
 		Year: t.Year, Duration: t.Duration, Suffix: t.Suffix, BitRate: t.BitRate, Size: t.Size,
-		Source: source, OriginType: t.OriginType, OriginID: t.OriginID,
+		FileMTime: t.FileMTime,
+		Source:    source, OriginType: t.OriginType, OriginID: t.OriginID,
 		OriginURL: originURL, Staged: strings.HasPrefix(t.FilePath, libraryfs.IncomingDir+"/"),
 		Locked: t.Locked, Note: t.Note, Cover: cover, CreatedAt: t.CreatedAt,
 	}

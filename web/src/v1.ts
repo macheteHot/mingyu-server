@@ -45,6 +45,22 @@ export type V1Song = {
   lastPlayedAt?: string | null
   created: string
   lyricRequest?: LyricRequestInfo
+  quality?: {
+    status: string
+    verdict?: string
+    confidence?: number
+    cutoffHz?: number
+    nyquistHz?: number
+    sampleRate?: number
+    bitDepth?: number
+    effectiveBitDepth?: number
+    bitRate?: number
+    codec?: string
+    reasons?: string[]
+    metrics?: Record<string, unknown>
+    analyzedAt?: string
+    error?: string
+  }
 }
 
 export type V1Album = {

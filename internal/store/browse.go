@@ -134,7 +134,7 @@ func (s *Store) AlbumPage(ctx context.Context, query, artistID, sortBy string, l
 // SongPage returns a page of visible tracks for the library table. sortBy is
 // one of the sortable columns ("title", "artist", "album", "year", "duration",
 // "format") or "added"; sortOrder is "asc" or "desc".
-type SongFilter struct{ Source, Format, Quality, UserID string }
+type SongFilter struct{ Source, Format, Quality, AudioQuality, UserID string }
 
 func (s *Store) SongPage(ctx context.Context, query, artistID, albumID, sortBy, sortOrder string, limit, offset int, filters ...SongFilter) ([]Track, int, error) {
 	where := `t.missing = 0`
@@ -161,6 +161,16 @@ func (s *Store) SongPage(ctx context.Context, query, artistID, albumID, sortBy, 
 	}
 	if f.Quality == "duplicates" {
 		where += ` and exists(select 1 from track d where d.artist_id=t.artist_id and d.missing=0 and d.id<>t.id and lower(d.sort_title)=lower(t.sort_title) and abs(d.duration-t.duration)<=3)`
+	}
+	switch strings.TrimSpace(f.AudioQuality) {
+	case "":
+	case "pending":
+		where += ` and exists(select 1 from audio_quality q where q.track_id=t.id and q.status in ('queued','running'))`
+	case "failed":
+		where += ` and exists(select 1 from audio_quality q where q.track_id=t.id and q.status='failed')`
+	default:
+		where += ` and exists(select 1 from audio_quality q where q.track_id=t.id and q.status='done' and q.verdict=?)`
+		args = append(args, strings.TrimSpace(f.AudioQuality))
 	}
 	if artistID != "" {
 		where += ` and t.artist_id = ?`

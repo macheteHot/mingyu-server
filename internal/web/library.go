@@ -14,6 +14,7 @@ import (
 	"github.com/macheteHot/mingyu-server/internal/disk"
 	"github.com/macheteHot/mingyu-server/internal/libraryfs"
 	"github.com/macheteHot/mingyu-server/internal/online"
+	"github.com/macheteHot/mingyu-server/internal/spectrogram"
 	"github.com/macheteHot/mingyu-server/internal/store"
 )
 
@@ -202,6 +203,15 @@ func (s *Server) handleLibraryTrack(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot delete song"})
 		return
 	}
+	if s.transcoder != nil {
+		if _, err := s.transcoder.RemoveTrackCache(id); err != nil {
+			s.log.Warn("clear transcode cache after delete", "id", id, "err", err)
+		}
+	}
+	if s.online != nil && t.OriginType != "" && t.OriginID != "" {
+		s.online.PurgePlaybackCache(t.OriginType, t.OriginID)
+	}
+	spectrogram.RemoveTrack(s.cfg.AppDataPath(), id)
 	if err := s.store.RefreshAlbumStats(ctx); err != nil {
 		s.log.Warn("refresh album stats after delete", "id", id, "err", err)
 	}

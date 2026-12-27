@@ -264,6 +264,7 @@ bitrate fits the requested cap.
 | `GET` | `/api/v1/songs/{id}/download` | Media | authenticated or signed URL | Signed/authenticated file download |
 | `GET` | `/api/v1/songs/{id}/playback` | Media | authenticated | Playback decision and signed media URLs |
 | `POST` | `/api/v1/songs/{id}/prewarm` | Media | authenticated | Prewarm a transcode cache entry |
+| `GET` | `/api/v1/songs/{id}/spectrogram` | Media | authenticated | Song spectrogram PNG |
 | `GET` | `/api/v1/songs/{id}/stream` | Media | authenticated or signed URL | Signed/authenticated audio stream |
 | `GET` | `/api/v1/home` | Home | authenticated | Aggregate home payload |
 | `GET` | `/api/v1/albums` | Library | authenticated | Paginated and filtered album list |
@@ -1382,6 +1383,39 @@ Schema: [`PrewarmRequest`](#prewarmrequest)
 | 422 | Invalid quality tier | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 500 | Could not start prewarm | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 503 | Transcoder unavailable | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+
+#### `GET /api/v1/songs/{id}/spectrogram`
+
+- **Operation ID:** `getSongSpectrogram`
+- **Tag:** Media
+- **Auth:** authenticated: bearer token, `X-API-Key`, or same-origin session cookie
+
+**Summary:** Song spectrogram PNG
+
+Returns a log-frequency spectrogram PNG for a local library song, generated with ffmpeg and cached by track ID and file mtime. Available to any authenticated user (including administrators). The cache expires after 24 hours, is capped at 512 MB, and is cleared when the song is replaced or deleted.
+
+**Path parameters**
+
+| Name | Type | Required | Description |
+|---|---|---|---|
+| `id` | `string` | yes | Song id (local or virtual online ref with a local library file) |
+
+**Query parameters**
+
+| Name | Type | Required | Description |
+|---|---|---|---|
+| `v` | `string` | no | Optional cache-busting version (file mtime) |
+
+**Responses**
+
+| Status | Description | Body | Headers |
+|---|---|---|---|
+| 200 | Spectrogram PNG image | binary (`image/jpeg`) | — |
+| 400 | Missing song id | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 401 | Missing or invalid authentication | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 404 | Song or local file not found | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 500 | Could not generate spectrogram | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 
 #### `GET /api/v1/songs/{id}/stream`
 
@@ -3094,6 +3128,25 @@ Empty collections encode as `[]`.
 | `starred` | `boolean` | yes | no |
 | `starredAt` | `string` | yes | yes |
 
+### AudioQualityInfo
+
+| Field | Type | Required | Nullable |
+|---|---|---|---|
+| `analyzedAt` | `string` | no | no |
+| `bitDepth` | `integer (int64)` | no | no |
+| `bitRate` | `integer (int64)` | no | no |
+| `codec` | `string` | no | no |
+| `confidence` | `number (double)` | no | no |
+| `cutoffHz` | `integer (int64)` | no | no |
+| `effectiveBitDepth` | `integer (int64)` | no | no |
+| `error` | `string` | no | no |
+| `metrics` | `map[string]any` | no | no |
+| `nyquistHz` | `integer (int64)` | no | no |
+| `reasons` | `[]string` | no | no |
+| `sampleRate` | `integer (int64)` | no | no |
+| `status` | `string` | yes | no |
+| `verdict` | `string` | no | no |
+
 ### AuthInfo
 
 | Field | Type | Required | Nullable |
@@ -3174,6 +3227,7 @@ Empty collections encode as `[]`.
 | `createdAt` | `string` | yes | no |
 | `disc` | `integer (int64)` | yes | no |
 | `duration` | `number (double)` | yes | no |
+| `fileMTime` | `integer (int64)` | yes | no |
 | `id` | `string` | yes | no |
 | `locked` | `boolean` | yes | no |
 | `metadataPending` | `boolean` | yes | no |
@@ -3181,6 +3235,8 @@ Empty collections encode as `[]`.
 | `originId` | `string` | yes | no |
 | `originType` | `string` | yes | no |
 | `originUrl` | `string` | yes | no |
+| `qualityStatus` | `string` | no | no |
+| `qualityVerdict` | `string` | no | no |
 | `size` | `integer (int64)` | yes | no |
 | `source` | `string` | yes | no |
 | `staged` | `boolean` | yes | no |
@@ -4041,6 +4097,7 @@ Empty collections encode as `[]`.
 | `lyricRequest` | `LyricRequestInfo` | no | yes |
 | `metadataPending` | `boolean` | no | no |
 | `playCount` | `integer (int64)` | yes | no |
+| `quality` | `AudioQualityInfo` | no | yes |
 | `sampleRate` | `integer (int64)` | yes | no |
 | `size` | `integer (int64)` | yes | no |
 | `source` | `string` | yes | no |
