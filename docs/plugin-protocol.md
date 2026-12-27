@@ -20,6 +20,7 @@ routes by capability, never by plugin name.
 |---|---|---|---|
 | `source.search` | `GET /v1/source/search` | for searchable sources | keyword search |
 | `source.meta` | `GET /v1/source/meta` | optional | metadata by id |
+| `source.resolve` | `GET /v1/source/resolve` | optional (recommended for URL routing) | map an external URL to a stable canonical id without fetching metadata |
 | `source.stream` | `GET /v1/source/stream` | for playable sources | returns full original audio bytes |
 | `source.lyrics` | `GET /v1/source/lyrics` | optional | lyrics shipped with the source |
 | `source.thumbnail` | `GET /v1/source/thumbnail` | optional | cover image bytes |
@@ -105,6 +106,7 @@ GET /v1/manifest
   "capabilities": [
     "source.search",
     "source.meta",
+    "source.resolve",
     "source.stream",
     "source.lyrics",
     "lyrics.search"
@@ -124,12 +126,17 @@ GET /v1/manifest
   - When multiple plugins match, the more specific host pattern wins; ties
     follow the configured source order (default source first, then definition
     order).
-  - A matched URL is passed as the original URL in `id` to
-    `GET /v1/source/meta?id=<url-encoded URL>`. The plugin returns a normalized
-    `Track` whose `id` should be a stable canonical id (or the URL if no better
-    id exists); later `meta`, `stream`, `lyrics` and `thumbnail` calls use the
-    returned `id`. The core caches link metadata so repeated pastes do not call
-    the plugin again.
+  - A matched URL is first normalized through `GET /v1/source/resolve?url=<url-encoded URL>`
+    into the plugin's stable canonical id. That id must be accepted directly by
+    `meta`, `stream`, `lyrics` and `thumbnail`, and URL variants (extra query
+    parameters, short links, alternate hosts) must map to the same id. The core
+    checks the local library with this id first and skips `source.meta` when the
+    song is already present.
+  - If `source.resolve` is absent or fails, the core keeps the legacy fallback:
+    it passes the raw URL in `id` to `GET /v1/source/meta?id=<url-encoded URL>`;
+    the plugin returns a normalized `Track` whose `id` is a stable canonical id,
+    and later calls use that `id`. The core caches link metadata so repeated
+    pastes do not call the plugin again.
   - Plugins declaring `url_patterns` must implement `source.meta`; plugins
     without `url_patterns` never receive URL routing.
 - The core fetches and caches the manifest when adding a plugin and at startup.
@@ -255,7 +262,25 @@ GET /v1/source/meta?id=track-123
 
 Returns one `Track`. When routed by `url_patterns`, `id` may be the raw URL.
 
-### 5.3 source.stream
+### 5.3 source.resolve
+
+```http
+GET /v1/source/resolve?url=https%3A%2F%2F...
+```
+
+```json
+{"id": "track-123"}
+```
+
+Maps an external URL (including variants with extra query parameters,
+mobile hosts or short links) to the plugin's stable canonical locator. This
+endpoint should be lightweight and must not fetch title/cover metadata; if a
+short link must be followed, apply a short timeout. The returned `id` must match
+the canonical ID used by search/meta and must be directly accepted by
+`source.meta`, `source.stream`, `source.lyrics` and `source.thumbnail`. Return
+`400` + `invalid_request` or `404` + `not_found` when it cannot be resolved.
+
+### 5.4 source.stream
 
 ```http
 GET /v1/source/stream?id=track-123
@@ -269,7 +294,7 @@ once into its temporary playback cache; plugins do not need to support `Range`,
 `Content-Length` is optional. The core owns cancel/timeout behavior and stops
 reading when the download is aborted.
 
-### 5.4 source.lyrics
+### 5.5 source.lyrics
 
 ```http
 GET /v1/source/lyrics?id=track-123
@@ -279,7 +304,7 @@ GET /v1/source/lyrics?id=track-123
 {"content": "[00:01.00]...", "format": "lrc", "synced": true}
 ```
 
-### 5.5 source.thumbnail
+### 5.6 source.thumbnail
 
 ```http
 GET /v1/source/thumbnail?id=track-123
@@ -287,7 +312,7 @@ GET /v1/source/thumbnail?id=track-123
 
 Returns image bytes (`image/jpeg`, `image/png` or `image/webp`).
 
-### 5.6 lyrics.search
+### 5.7 lyrics.search
 
 ```http
 GET /v1/lyrics/search?title=Song&artist=Artist&album=Album&duration=226&limit=6
@@ -297,7 +322,7 @@ GET /v1/lyrics/search?title=Song&artist=Artist&album=Album&duration=226&limit=6
 {"results": [LyricsResult, ...]}
 ```
 
-### 5.7 lyrics.generate
+### 5.8 lyrics.generate
 
 ```http
 POST /v1/lyrics/generate
@@ -316,7 +341,7 @@ reference=<optional reference lyrics>
 Synchronous in v1 with a long timeout; an async job path can be added later
 without breaking compatibility.
 
-### 5.8 metadata.search
+### 5.9 metadata.search
 
 ```http
 GET /v1/metadata/search?title=Song&artist=Artist&album=Album&duration=226&limit=5
@@ -326,7 +351,7 @@ GET /v1/metadata/search?title=Song&artist=Artist&album=Album&duration=226&limit=
 {"results": [MetadataResult, ...]}
 ```
 
-### 5.9 artist.avatar
+### 5.10 artist.avatar
 
 ```http
 GET /v1/artist/avatar?name=Artist%20Name&aliases=Alias1,Alias2

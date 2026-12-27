@@ -23,6 +23,7 @@ import (
 const (
 	CapSourceSearch    = "source.search"
 	CapSourceMeta      = "source.meta"
+	CapSourceResolve   = "source.resolve"
 	CapSourceStream    = "source.stream"
 	CapSourceLyrics    = "source.lyrics"
 	CapSourceThumbnail = "source.thumbnail"
@@ -312,6 +313,22 @@ func (c *Client) Meta(ctx context.Context, id string) (Track, error) {
 		return Track{}, err
 	}
 	return out, nil
+}
+
+// ResolveURL asks a plugin to map an external page URL to its stable canonical
+// locator. The locator must be accepted by meta/stream/lyrics/thumbnail.
+func (c *Client) ResolveURL(ctx context.Context, rawURL string) (string, error) {
+	var out struct {
+		ID string `json:"id"`
+	}
+	if err := c.getJSON(ctx, "/v1/source/resolve", url.Values{"url": {rawURL}}, &out); err != nil {
+		return "", err
+	}
+	id := strings.TrimSpace(out.ID)
+	if id == "" {
+		return "", errors.New("plugin resolve returned empty id")
+	}
+	return id, nil
 }
 
 // OpenStream opens the plugin's stream endpoint. rangeHeader is forwarded as

@@ -16,6 +16,7 @@ AI 不属于插件协议：它是核心内置能力，由部署者配置 OpenAI 
 |---|---|---|---|
 | `source.search` | `GET /v1/source/search` | 可搜索音源必需 | 关键词搜索 |
 | `source.meta` | `GET /v1/source/meta` | 可选 | 按 id 获取元数据 |
+| `source.resolve` | `GET /v1/source/resolve` | 可选（URL 路由推荐） | 将外部 URL 解析为稳定唯一 ID，不获取元数据 |
 | `source.stream` | `GET /v1/source/stream` | 可播放音源必需 | 回传完整原始音频字节 |
 | `source.lyrics` | `GET /v1/source/lyrics` | 可选 | 音源自带歌词 |
 | `source.thumbnail` | `GET /v1/source/thumbnail` | 可选 | 封面图片字节 |
@@ -95,6 +96,7 @@ GET /v1/manifest
   "capabilities": [
     "source.search",
     "source.meta",
+    "source.resolve",
     "source.stream",
     "source.lyrics",
     "lyrics.search"
@@ -110,10 +112,13 @@ GET /v1/manifest
   - `"*"` 是通用兜底，优先级低于任何具体主机模式。
   - 多个插件匹配时，更具体的主机模式优先；相同时按已配置的音源顺序（默认音源优先，
     然后按定义顺序）。
-  - 匹配到的 URL 会作为原始 URL 通过 `id` 传给 `GET /v1/source/meta?id=<URL编码后的URL>`。
-    插件返回规范化的 `Track`，其中 `id` 应是稳定的规范 ID（没有更好的 ID 时才用 URL）；
-    后续 `meta`、`stream`、`lyrics`、`thumbnail` 都使用返回的 `id`。核心会缓存链接解析结果，
-    同一链接再次粘贴时不会重复请求插件。
+  - 匹配到的 URL 会先交给 `GET /v1/source/resolve?url=<URL编码后的URL>` 解析为插件的
+    稳定唯一 ID；该 ID 可直接用于 `meta`、`stream`、`lyrics`、`thumbnail`，并且各种 URL
+    参数、短链和域名变体都应归一到同一个 ID。核心会先用它在本地曲库匹配已入库歌曲，
+    命中时不调用 `source.meta`。
+  - 未声明 `source.resolve` 或其解析失败时，核心保留兼容回退：把原始 URL 通过 `id`
+    传给 `GET /v1/source/meta?id=<URL编码后的URL>`，插件返回规范化 `Track`（`id` 应
+    为稳定规范 ID），后续调用使用返回的 `id`。
   - 声明 `url_patterns` 的插件必须实现 `source.meta`；未声明 `url_patterns` 的插件不会
     收到 URL 路由。
 - 核心在添加插件和启动时拉取并缓存 manifest。未知能力名称会被忽略。
@@ -229,7 +234,23 @@ GET /v1/source/meta?id=track-123
 
 返回单个 `Track`。当由 `url_patterns` 路由时，`id` 可能为原始 URL。
 
-### 5.3 source.stream
+### 5.3 source.resolve
+
+```http
+GET /v1/source/resolve?url=https%3A%2F%2F...
+```
+
+```json
+{"id": "track-123"}
+```
+
+将一个外部 URL（允许带额外查询参数、移动端域名、短链等变体）解析为该插件内稳定且
+唯一的定位符 `id`。该接口应轻量快速，不获取标题、封面等元数据；需要跟随短链跳转时
+应设置超时。返回的 `id` 必须与搜索/元数据返回的规范 ID 一致，并能直接用于
+`source.meta`、`source.stream`、`source.lyrics`、`source.thumbnail`。无法解析时返回
+`400` + `invalid_request` 或 `404` + `not_found`。
+
+### 5.4 source.stream
 
 ```http
 GET /v1/source/stream?id=track-123
@@ -240,7 +261,7 @@ GET /v1/source/stream?id=track-123
 一次性下载到自己的临时播放缓存；插件不需要支持 `Range`、`Accept-Ranges`、断点续传、
 faststart、转码或缓存。`Content-Length` 可选。取消/超时和中断读取由核心控制。
 
-### 5.4 source.lyrics
+### 5.5 source.lyrics
 
 ```http
 GET /v1/source/lyrics?id=track-123
@@ -250,7 +271,7 @@ GET /v1/source/lyrics?id=track-123
 {"content": "[00:01.00]...", "format": "lrc", "synced": true}
 ```
 
-### 5.5 source.thumbnail
+### 5.6 source.thumbnail
 
 ```http
 GET /v1/source/thumbnail?id=track-123
@@ -258,7 +279,7 @@ GET /v1/source/thumbnail?id=track-123
 
 返回图片字节（`image/jpeg`、`image/png` 或 `image/webp`）。
 
-### 5.6 lyrics.search
+### 5.7 lyrics.search
 
 ```http
 GET /v1/lyrics/search?title=Song&artist=Artist&album=Album&duration=226&limit=6
@@ -268,7 +289,7 @@ GET /v1/lyrics/search?title=Song&artist=Artist&album=Album&duration=226&limit=6
 {"results": [LyricsResult, ...]}
 ```
 
-### 5.7 lyrics.generate
+### 5.8 lyrics.generate
 
 ```http
 POST /v1/lyrics/generate
@@ -286,7 +307,7 @@ reference=<optional reference lyrics>
 
 v1 中为同步调用，使用较长超时；后续可在不破坏兼容性的前提下增加异步任务路径。
 
-### 5.8 metadata.search
+### 5.9 metadata.search
 
 ```http
 GET /v1/metadata/search?title=Song&artist=Artist&album=Album&duration=226&limit=5
@@ -296,7 +317,7 @@ GET /v1/metadata/search?title=Song&artist=Artist&album=Album&duration=226&limit=
 {"results": [MetadataResult, ...]}
 ```
 
-### 5.9 artist.avatar
+### 5.10 artist.avatar
 
 ```http
 GET /v1/artist/avatar?name=Artist%20Name&aliases=Alias1,Alias2

@@ -51,7 +51,17 @@ type pluginSource struct {
 
 	metaMu sync.Mutex
 	metas  map[string]plugin.Track
+
+	resolveMu sync.Mutex
+	resolved  map[string]resolvedURLEntry
 }
+
+type resolvedURLEntry struct {
+	id string
+	at time.Time
+}
+
+const resolvedURLTTL = 10 * time.Minute
 
 func (p *pluginSource) client(ctx context.Context) *plugin.Client {
 	return plugin.NewClient(p.cfg, p.svc.proxyForSource(ctx, p.def.Name))
@@ -164,6 +174,47 @@ func (p *pluginSource) Meta(ctx context.Context, id string) (Track, error) {
 		return Track{}, errors.New("plugin: meta returned empty title")
 	}
 	return p.toTrack(t), nil
+}
+
+// ResolveURL asks the plugin for the stable canonical locator of a pasted URL.
+// The result is cached briefly; a URL that changes query parameters but points
+// to the same resource maps to the same locator inside the plugin.
+func (p *pluginSource) ResolveURL(ctx context.Context, rawURL string) (string, error) {
+	if !p.manifest.Has(plugin.CapSourceResolve) {
+		return "", fmt.Errorf("plugin: unsupported: %s has no source.resolve", p.def.Name)
+	}
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" {
+		return "", errors.New("url is required")
+	}
+	now := time.Now()
+	p.resolveMu.Lock()
+	if e, ok := p.resolved[rawURL]; ok && now.Sub(e.at) < resolvedURLTTL {
+		p.resolveMu.Unlock()
+		return e.id, nil
+	}
+	p.resolveMu.Unlock()
+
+	callCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	id, err := p.client(callCtx).ResolveURL(callCtx, rawURL)
+	if err != nil {
+		return "", err
+	}
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return "", errors.New("plugin: resolve returned empty id")
+	}
+	p.resolveMu.Lock()
+	if p.resolved == nil {
+		p.resolved = map[string]resolvedURLEntry{}
+	}
+	if len(p.resolved) >= 512 {
+		p.resolved = map[string]resolvedURLEntry{}
+	}
+	p.resolved[rawURL] = resolvedURLEntry{id: id, at: now}
+	p.resolveMu.Unlock()
+	return id, nil
 }
 
 func (p *pluginSource) Download(ctx context.Context, id, dir string) error {

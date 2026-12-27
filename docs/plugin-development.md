@@ -112,10 +112,13 @@ Return at most `limit` results; filter invalid/duplicate entries yourself.
 GET /v1/source/meta?id=track-123
 ```
 
-Returns one `Track`. When the core routes a pasted URL via `url_patterns`, `id`
-is the raw URL: follow redirects and resolve it inside `source.meta`, then return
-a stable canonical `id` and metadata. The core caches this link result and uses
-the canonical `id` for later `stream` / `lyrics` / `thumbnail` calls.
+Returns one `Track`. Plugins should also declare `source.resolve` so the core
+can normalize pasted URLs to a stable canonical `id` and match the local library
+before fetching metadata; keep that endpoint lightweight. Without
+`source.resolve`, the core passes the raw URL as `id` when routing via
+`url_patterns`: follow redirects and resolve it inside `source.meta`, then return
+a stable canonical `id` and metadata. Later `stream` / `lyrics` / `thumbnail`
+calls use the canonical `id`.
 
 ```http
 GET /v1/source/stream?id=track-123

@@ -101,9 +101,11 @@ GET /v1/source/search?q=关键词&limit=10
 GET /v1/source/meta?id=track-123
 ```
 
-返回单个 `Track`。核心通过 `url_patterns` 路由粘贴链接时，`id` 是原始 URL：插件应在
-`source.meta` 内跟随重定向并完成二次解析，返回稳定的规范 `id` 与元数据。核心会缓存链接
-解析结果，后续 `stream` / `lyrics` / `thumbnail` 使用规范 `id`。
+返回单个 `Track`。建议同时声明 `source.resolve`，让核心先把粘贴的 URL 解析为稳定的
+规范 `id`，再直接匹配本地曲库；该接口应轻量、不获取元数据。未声明 `source.resolve` 时，
+核心通过 `url_patterns` 路由粘贴链接会把原始 URL 作为 `id` 传给 `source.meta`：插件应在
+`source.meta` 内跟随重定向并完成二次解析，返回稳定的规范 `id` 与元数据。后续 `stream` /
+`lyrics` / `thumbnail` 都使用规范 `id`。
 
 ```http
 GET /v1/source/stream?id=track-123

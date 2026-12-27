@@ -38,6 +38,12 @@ type Lookup interface {
 	Meta(ctx context.Context, id string) (Track, error)
 }
 
+// URLResolver maps an external page URL to the source's stable canonical
+// locator without fetching metadata. Plugins advertise source.resolve for it.
+type URLResolver interface {
+	ResolveURL(ctx context.Context, rawURL string) (string, error)
+}
+
 // Downloader writes the track into dir. The directory is owned by the caller
 // and may be reset before each backend attempt.
 type Downloader interface {
@@ -128,6 +134,28 @@ func (c *Chain) Meta(ctx context.Context, id string) (Track, error) {
 		errs = append(errs, fmt.Errorf("%s: %w", b.Def().Name, err))
 	}
 	return Track{}, c.capabilityError("metadata lookup", errs)
+}
+
+// ResolveURL maps a URL to the plugin's canonical locator when a backend
+// advertises source.resolve.
+func (c *Chain) ResolveURL(ctx context.Context, rawURL string) (string, error) {
+	var errs []error
+	for _, b := range c.backends {
+		r, ok := b.(URLResolver)
+		if !ok {
+			continue
+		}
+		id, err := r.ResolveURL(ctx, rawURL)
+		if err == nil && strings.TrimSpace(id) != "" {
+			return strings.TrimSpace(id), nil
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", b.Def().Name, err))
+		} else {
+			errs = append(errs, fmt.Errorf("%s: empty locator", b.Def().Name))
+		}
+	}
+	return "", c.capabilityError("url resolve", errs)
 }
 
 func (c *Chain) Download(ctx context.Context, id, dir string) error {

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,9 +19,15 @@ import (
 	"github.com/macheteHot/mingyu-server/internal/store"
 )
 
-func fakePluginServer(t *testing.T) (*httptest.Server, *atomic.Int64) {
+type pluginTestHits struct {
+	stream  atomic.Int64
+	resolve atomic.Int64
+	meta    atomic.Int64
+}
+
+func fakePluginServer(t *testing.T) (*httptest.Server, *pluginTestHits) {
 	t.Helper()
-	var streamHits atomic.Int64
+	hits := &pluginTestHits{}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/manifest", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer secret" {
@@ -34,7 +41,7 @@ func fakePluginServer(t *testing.T) (*httptest.Server, *atomic.Int64) {
 			Prefix:     "fk",
 			Aliases:    []string{"fake"},
 			Capabilities: []string{
-				plugin.CapSourceSearch, plugin.CapSourceMeta,
+				plugin.CapSourceSearch, plugin.CapSourceMeta, plugin.CapSourceResolve,
 				plugin.CapSourceStream, plugin.CapSourceLyrics, plugin.CapSourceThumbnail,
 			},
 			URLPatterns: []string{"example.test", "*.alt.example.test"},
@@ -54,14 +61,35 @@ func fakePluginServer(t *testing.T) (*httptest.Server, *atomic.Int64) {
 			Duration: 120, CoverURL: "", PageURL: "https://example.test/song1",
 		}}})
 	})
+	mux.HandleFunc("/v1/source/resolve", func(w http.ResponseWriter, r *http.Request) {
+		hits.resolve.Add(1)
+		u, err := url.Parse(strings.TrimSpace(r.URL.Query().Get("url")))
+		if err != nil || u.Host == "" {
+			http.Error(w, `{"error":{"code":"invalid_request","message":"invalid url"}}`, http.StatusBadRequest)
+			return
+		}
+		id := u.Query().Get("v")
+		if id == "" {
+			parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+			if len(parts) > 0 {
+				id = parts[len(parts)-1]
+			}
+		}
+		if id == "" {
+			http.Error(w, `{"error":{"code":"invalid_request","message":"missing id"}}`, http.StatusBadRequest)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"id": id})
+	})
 	mux.HandleFunc("/v1/source/meta", func(w http.ResponseWriter, r *http.Request) {
+		hits.meta.Add(1)
 		_ = json.NewEncoder(w).Encode(plugin.Track{
 			ID: r.URL.Query().Get("id"), Title: "夜曲", Artist: "周杰伦", Duration: 120,
 			PageURL: "https://example.test/song1",
 		})
 	})
 	mux.HandleFunc("/v1/source/stream", func(w http.ResponseWriter, r *http.Request) {
-		streamHits.Add(1)
+		hits.stream.Add(1)
 		w.Header().Set("Content-Type", "audio/webm")
 		_, _ = io.WriteString(w, "STREAMED")
 	})
@@ -80,7 +108,7 @@ func fakePluginServer(t *testing.T) (*httptest.Server, *atomic.Int64) {
 		w.Header().Set("Content-Type", "text/html")
 		_, _ = io.WriteString(w, "<h1>plugin settings</h1>")
 	})
-	return httptest.NewServer(mux), &streamHits
+	return httptest.NewServer(mux), hits
 }
 
 func newPluginTestService(t *testing.T, srv *httptest.Server) *Service {
@@ -110,7 +138,7 @@ func newPluginTestServiceAt(t *testing.T, baseURL string) *Service {
 }
 
 func TestPluginSourceSearchStreamCacheDownload(t *testing.T) {
-	srv, streamHits := fakePluginServer(t)
+	srv, hits := fakePluginServer(t)
 	defer srv.Close()
 	svc := newPluginTestService(t, srv)
 	ctx := context.Background()
@@ -161,7 +189,7 @@ func TestPluginSourceSearchStreamCacheDownload(t *testing.T) {
 	if rec.Code != http.StatusPartialContent || rec.Body.String() != "STR" {
 		t.Fatalf("range response = %d %q", rec.Code, rec.Body.String())
 	}
-	if got := streamHits.Load(); got != 1 {
+	if got := hits.stream.Load(); got != 1 {
 		t.Fatalf("source.stream calls after two plays = %d, want 1", got)
 	}
 
@@ -179,8 +207,69 @@ func TestPluginSourceSearchStreamCacheDownload(t *testing.T) {
 	if string(data) != "STREAMED" {
 		t.Fatalf("download content = %q", data)
 	}
-	if got := streamHits.Load(); got != 1 {
+	if got := hits.stream.Load(); got != 1 {
 		t.Fatalf("source.stream calls after download = %d, want 1", got)
+	}
+}
+
+func TestPluginResolveSkipsMetaForLocalTrack(t *testing.T) {
+	srv, hits := fakePluginServer(t)
+	defer srv.Close()
+	svc := newPluginTestService(t, srv)
+	ctx := context.Background()
+
+	res, err := svc.store.DB().Exec(
+		`insert into library (name, root_path, created_at) values ('t', '/music', ?)`, store.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	libID, err := res.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.store.DB().Exec(
+		`insert into track (id, library_id, title, duration, file_path, origin_type, origin_id, download_state)
+		 values ('so-local', ?, '夜曲', 120, 'song.m4a', 'fake', 'abc', 'done')`, libID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Extra query parameters and host variants still canonicalize to "abc", so
+	// the local row is found without source.meta.
+	for _, raw := range []string{
+		"https://music.example.test/watch?v=abc&list=PL123&si=xyz",
+		"https://music.example.test/watch?v=abc&si=other",
+	} {
+		got, ok := svc.directMatchURL(ctx, raw)
+		if !ok || len(got) != 1 || got[0].Source != "local" || got[0].ID != "so-local" {
+			t.Fatalf("directMatchURL(%q) = %+v, %v", raw, got, ok)
+		}
+	}
+	if got := hits.resolve.Load(); got != 2 {
+		t.Fatalf("source.resolve calls = %d, want 2", got)
+	}
+	// The exact same URL reuses the short-lived resolve cache.
+	if got, ok := svc.directMatchURL(ctx, "https://music.example.test/watch?v=abc&si=other"); !ok ||
+		len(got) != 1 || got[0].ID != "so-local" {
+		t.Fatalf("cached directMatchURL = %+v, %v", got, ok)
+	}
+	if got := hits.resolve.Load(); got != 2 {
+		t.Fatalf("source.resolve calls after cached search = %d, want 2", got)
+	}
+	if got := hits.meta.Load(); got != 0 {
+		t.Fatalf("source.meta calls for local track = %d, want 0", got)
+	}
+
+	// Share resolution follows the same local-first shortcut.
+	const shared = "https://music.example.test/watch?v=abc&si=share"
+	result, err := svc.resolveShareRef(ctx, "fk", shared, shared, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Songs) != 1 || result.Songs[0].Source != "local" || result.Songs[0].ID != "so-local" {
+		t.Fatalf("resolveShareRef songs = %+v", result.Songs)
+	}
+	if got := hits.meta.Load(); got != 0 {
+		t.Fatalf("source.meta calls after share resolve = %d, want 0", got)
 	}
 }
 

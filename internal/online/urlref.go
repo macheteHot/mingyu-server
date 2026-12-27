@@ -87,7 +87,7 @@ func (s *Service) matchURLSource(ctx context.Context, raw string) (string, bool)
 }
 
 // directMatchURL handles a pasted URL, routing it to the best matching plugin
-// and passing the raw URL as the source id.
+// and resolving it to the plugin's canonical locator when supported.
 func (s *Service) directMatchURL(ctx context.Context, query string) ([]Track, bool) {
 	raw, ok := extractURL(query)
 	if !ok {
@@ -98,4 +98,31 @@ func (s *Service) directMatchURL(ctx context.Context, query string) ([]Track, bo
 		return nil, false
 	}
 	return s.directMatchPrefix(ctx, prefix, raw)
+}
+
+func looksLikeURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}
+
+// canonicalSourceID normalizes a pasted URL to the source's stable locator
+// when the backend supports source.resolve. On failure it keeps the original
+// value so legacy meta(URL) routing still works.
+func (s *Service) canonicalSourceID(ctx context.Context, prefix, id string) string {
+	id = strings.TrimSpace(id)
+	if id == "" || !looksLikeURL(id) {
+		return id
+	}
+	src := s.sourceByPrefix(prefix)
+	if src == nil {
+		return id
+	}
+	locator, err := src.ResolveURL(ctx, id)
+	if err != nil || strings.TrimSpace(locator) == "" {
+		if s.log != nil {
+			s.log.Debug("source resolve failed", "prefix", prefix, "url", id, "err", err)
+		}
+		return id
+	}
+	return strings.TrimSpace(locator)
 }

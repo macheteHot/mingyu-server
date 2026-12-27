@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/macheteHot/mingyu-server/internal/store"
 )
 
 // Share resolution errors. The API layer maps these to HTTP errors and Chinese
@@ -184,6 +186,27 @@ func (s *Service) resolveShareRef(ctx context.Context, prefix, id, link string, 
 	src := s.sourceByPrefix(prefix)
 	if src == nil {
 		return ShareResult{}, ErrShareUnsupported
+	}
+	localResult := func(lt *store.Track) ShareResult {
+		track := Track{
+			Source:   "local",
+			ID:       lt.ID,
+			Title:    lt.Title,
+			Uploader: lt.ArtistName,
+			Duration: int(lt.Duration + 0.5),
+		}
+		return shareSingleResult("track", src.Def().Name, link, track, limit)
+	}
+	if s.store != nil && strings.TrimSpace(id) != "" {
+		if lt, err := s.store.TrackByOrigin(ctx, src.Def().Name, id); err == nil {
+			return localResult(lt), nil
+		}
+	}
+	id = s.canonicalSourceID(ctx, prefix, id)
+	if s.store != nil && strings.TrimSpace(id) != "" {
+		if lt, err := s.store.TrackByOrigin(ctx, src.Def().Name, id); err == nil {
+			return localResult(lt), nil
+		}
 	}
 	track, err := s.Meta(ctx, prefix, id)
 	if err != nil {

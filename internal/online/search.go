@@ -423,17 +423,27 @@ func (s *Service) directMatchPrefix(ctx context.Context, prefix, id string) ([]T
 		return nil, false
 	}
 	def := src.Def()
+	localResult := func(lt *store.Track) ([]Track, bool) {
+		return []Track{{
+			Source:   "local",
+			ID:       lt.ID,
+			Title:    lt.Title,
+			Uploader: lt.ArtistName,
+			Duration: int(lt.Duration + 0.5),
+		}}, true
+	}
+	// Legacy rows may store the raw URL as origin_id.
+	if s.store != nil {
+		if lt, err := s.store.TrackByOrigin(ctx, def.Name, id); err == nil {
+			return localResult(lt)
+		}
+	}
+	id = s.canonicalSourceID(ctx, prefix, id)
 	// A pasted URL may already be in the library. Reuse the local row (and its
 	// cleaned metadata) without asking the source again.
 	if s.store != nil {
 		if lt, err := s.store.TrackByOrigin(ctx, def.Name, id); err == nil {
-			return []Track{{
-				Source:   "local",
-				ID:       lt.ID,
-				Title:    lt.Title,
-				Uploader: lt.ArtistName,
-				Duration: int(lt.Duration + 0.5),
-			}}, true
+			return localResult(lt)
 		}
 	}
 	cfg := sourcecfg.Load(ctx, s.store)
