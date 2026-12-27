@@ -825,9 +825,11 @@ func TestShouldRetryWithMP3(t *testing.T) {
 
 func TestDefaultPromptLanguagePunctuationAndSpeakers(t *testing.T) {
 	for _, want := range []string{
-		"只用逗号分隔",
-		"中文全角逗号",
-		"英文半角逗号",
+		"完全不要出现任何标点符号",
+		"气口、换气或短语停顿一律用空格分隔",
+		"英文及拉丁字母歌词保留单词之间的正常空格",
+		"遵循传统歌词的换行方式",
+		"语义上完整的一句占一行",
 		"不要给任何行加上 [艺人名]、[Singer A] 等标签",
 		"无词哼唱",
 		"按完整歌词句或自然乐句分行",
@@ -835,6 +837,14 @@ func TestDefaultPromptLanguagePunctuationAndSpeakers(t *testing.T) {
 		if !strings.Contains(DefaultPrompt, want) {
 			t.Errorf("DefaultPrompt missing %q", want)
 		}
+	}
+	for _, unwanted := range []string{"只用逗号分隔", "中文全角逗号", "英文半角逗号", "补齐对应语言的逗号"} {
+		if strings.Contains(DefaultPrompt, unwanted) || strings.Contains(referenceInstruction, unwanted) {
+			t.Errorf("prompt still contains obsolete punctuation rule %q", unwanted)
+		}
+	}
+	if !strings.Contains(referenceInstruction, "标点一律去除") || !strings.Contains(referenceInstruction, "用空格分隔气口") {
+		t.Errorf("referenceInstruction missing no-punctuation spacing rule")
 	}
 }
 
