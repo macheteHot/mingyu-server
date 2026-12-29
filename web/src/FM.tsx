@@ -256,7 +256,7 @@ export default function FM() {
                   aria-label={music.liked(row.id) ? t('取消喜爱') : t('喜爱')}
                   icon={
                     music.liked(row.id) ? (
-                      <StarFilled style={{ color: '#e0526f' }} />
+                      <StarFilled style={{ color: 'var(--accent)' }} />
                     ) : (
                       <StarOutlined />
                     )

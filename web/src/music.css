@@ -124,7 +124,7 @@
   flex-direction: column;
   isolation: isolate;
   overflow: hidden;
-  background: var(--player-ambient, #1c2b34) radial-gradient(ellipse at 20% 25%, #36535f, #151625 75%);
+  background: var(--player-ambient, #0f2e38) radial-gradient(ellipse at 20% 25%, #15414a, #071318 75%);
   will-change: transform;
   touch-action: none;
   overscroll-behavior: none;
@@ -174,7 +174,8 @@
   inset: 0;
   z-index: -1;
   background:
-    linear-gradient(110deg, #100b181a, #09081357), linear-gradient(transparent 40%, #0005);
+    linear-gradient(110deg, rgba(11, 25, 33, 0.62), rgba(7, 18, 24, 0.68)),
+    linear-gradient(transparent 40%, rgba(4, 12, 16, 0.5));
   pointer-events: none;
 }
 .immersive::after {
@@ -283,7 +284,7 @@
   transform: scale(1.08);
 }
 .stage-meta .instrumental-mark.active {
-  color: #ef6685;
+  color: var(--accent);
 }
 .stage-meta .instrumental-mark:disabled {
   opacity: 0.55;
@@ -377,7 +378,7 @@
   margin: auto;
   border-radius: 28px;
   box-shadow: 0 22px 65px #0006;
-  background: linear-gradient(135deg, #425468, #244637);
+  background: linear-gradient(135deg, #16434b, #0e2b31);
   font-size: 76px;
   overflow: hidden;
 }
@@ -658,10 +659,10 @@
 }
 .lyric-popover .ant-popover-container {
   padding: 12px;
-  background: color-mix(in srgb, var(--player-ambient) 70%, #ffffff24);
+  background: color-mix(in srgb, var(--panel-2) 92%, transparent);
   backdrop-filter: blur(26px) saturate(140%);
   -webkit-backdrop-filter: blur(26px) saturate(140%);
-  border: 1px solid #ffffff29;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
   border-radius: 26px;
   corner-shape: var(--surface-corner, round);
 }
@@ -696,15 +697,16 @@
   corner-shape: var(--control-corner, round);
   cursor: pointer;
 }
+.lyric-settings button:hover,
 .lyric-settings button:active {
-  background: #fff2;
+  background: var(--accent-soft);
 }
 .lyric-settings button:disabled {
   opacity: 0.4;
 }
 .lyric-settings .anticon:first-child,
 .lyric-size b {
-  color: #ffa197;
+  color: var(--accent);
 }
 .lyric-settings .anticon-check {
   margin-left: auto;
@@ -714,11 +716,12 @@
   text-align: center;
   padding: 10px;
   font-size: 14px;
-  opacity: 0.6;
+  color: var(--dim);
+  opacity: 0.8;
 }
 .lyric-size {
   display: flex;
-  border-bottom: 1px solid #fff2;
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border));
   margin-bottom: 8px;
   padding-bottom: 10px;
 }
@@ -997,13 +1000,13 @@
   height: 84px;
   overflow: hidden;
   border-radius: 10px;
-  background: linear-gradient(135deg, #1b2c22, #20232c);
+  background: linear-gradient(135deg, #10262d, #163039);
   color: #ffffff7a;
   font-size: 30px;
   box-shadow: 0 6px 16px #00000033;
 }
 .clean-preview-card.model .clean-preview-cover {
-  background: linear-gradient(135deg, #22243a, #1d2b22);
+  background: linear-gradient(135deg, #132f3b, #10262d);
 }
 .clean-preview-cover.portrait {
   border-radius: 50%;
@@ -1014,7 +1017,7 @@
   height: 44px;
   border-radius: 50%;
   object-fit: cover;
-  background: linear-gradient(135deg, #1b2c22, #20232c);
+  background: linear-gradient(135deg, #10262d, #163039);
 }
 .admin-artist-avatar.placeholder {
   display: flex;
@@ -1047,7 +1050,7 @@
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .admin-manage-card-selectable:hover {
-  border-color: rgba(97, 229, 193, 0.55);
+  border-color: rgba(82, 214, 199, 0.55);
 }
 .admin-manage-card-selected,
 .admin-manage-card-selected:hover {
@@ -1071,7 +1074,7 @@
   border: 2px solid rgba(255, 255, 255, 0.78);
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.42);
-  color: #06251f;
+  color: #06231f;
   font-size: 12px;
 }
 .admin-album-check.checked {
@@ -1132,7 +1135,7 @@
   background: rgba(255, 255, 255, 0.18);
 }
 .admin-artist-cover-overlay .ant-btn:hover:not(:disabled) {
-  color: #06251f;
+  color: #06231f;
   border-color: var(--accent);
   background: var(--accent);
 }
@@ -1147,10 +1150,10 @@
   gap: 3px;
   height: 24px;
   padding: 0 5px;
-  border: 1px solid rgba(97, 229, 193, 0.55);
+  border: 1px solid rgba(82, 214, 199, 0.55);
   border-radius: 6px;
-  background: rgba(14, 42, 38, 0.88);
-  color: #8df3da;
+  background: rgba(15, 42, 49, 0.9);
+  color: #9fe6da;
   font: inherit;
   font-size: 11px;
   line-height: 1;
@@ -1158,7 +1161,7 @@
   transition: background 0.15s ease, border-color 0.15s ease;
 }
 .artist-avatar-hover-btn:hover:not(:disabled) {
-  background: rgba(24, 66, 59, 0.96);
+  background: rgba(22, 62, 69, 0.96);
   border-color: var(--accent);
 }
 .artist-avatar-hover-btn:disabled {

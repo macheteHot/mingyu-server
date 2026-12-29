@@ -566,7 +566,7 @@ export function PlayerProvider({
     }
   }, [current?.id, current?.local])
   const coverColors = useRef(new Map<string, string>())
-  const [edgeColor, setEdgeColor] = useState('#1c2b34')
+  const [edgeColor, setEdgeColor] = useState('#0f2e38')
   const cover = current?.cover
   const nextCover = queue.songs[queue.order[queue.index + 1]]?.cover
   const previousCover = queue.songs[queue.order[queue.index - 1]]?.cover
@@ -602,7 +602,7 @@ export function PlayerProvider({
       if (meta && meta.content !== color) meta.content = color
     }
     const cache = coverColors.current
-    const fallback = '#1c2b34'
+    const fallback = '#0f2e38'
     if (!cover) apply(fallback)
     else if (cache.has(cover)) apply(cache.get(cover)!)
     else if (!document.documentElement.style.getPropertyValue('--player-ambient')) apply(fallback)

@@ -225,7 +225,7 @@ function SourceCard({ source, onToggle, onSetDefault, onSetProxy }: CardProps) {
             size="small"
             aria-label={source.default ? t('默认音源') : t('设为默认音源')}
             title={source.default ? t('默认音源') : t('设为默认音源')}
-            icon={<StarFilled style={{ color: source.default ? '#faad14' : 'var(--dim)', fontSize: 16 }} />}
+            icon={<StarFilled style={{ color: source.default ? 'var(--warning)' : 'var(--dim)', fontSize: 16 }} />}
             onClick={onSetDefault}
           />
           <Typography.Text strong style={{ fontSize: 15 }}>

@@ -23,9 +23,9 @@ export default function Avatar({ me, size = 36 }: Props) {
       size={size}
       aria-hidden="true"
       style={{
-        background: '#23362c',
+        background: '#12323a',
         color: palette.accent,
-        border: '1px solid #335443',
+        border: '1px solid #26535b',
         fontWeight: 600,
       }}
     >

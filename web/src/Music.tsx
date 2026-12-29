@@ -120,7 +120,7 @@ export function Like({ song }: { song: PlayerSong }) {
       size="small"
       type="text"
       aria-label={on ? t('取消喜欢') : t('添加到我喜欢')}
-      icon={on ? <StarFilled style={{ color: '#ef6685' }} /> : <StarOutlined />}
+      icon={on ? <StarFilled style={{ color: 'var(--accent)' }} /> : <StarOutlined />}
       onClick={(e) => {
         e.stopPropagation()
         m.star(song)

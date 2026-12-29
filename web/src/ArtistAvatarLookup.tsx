@@ -184,9 +184,9 @@ export function ArtistAvatarLookup({
           onClick={() => void lookup()}
           disabled={busy}
           style={{
-            color: '#8df3da',
-            borderColor: 'rgba(97, 229, 193, 0.45)',
-            background: 'rgba(97, 229, 193, 0.12)',
+            color: '#9fe6da',
+            borderColor: 'rgba(82, 214, 199, 0.45)',
+            background: 'rgba(82, 214, 199, 0.12)',
           }}
         >
           {t('查找头像')}
