@@ -504,6 +504,68 @@ body {
   color: var(--text);
 }
 
+.lyrics-candidates {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.lyrics-candidates-head,
+.lyrics-temp-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+}
+.lyric-candidate {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 10px 12px;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.lyric-candidate:hover,
+.lyric-candidate.selected {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.4);
+}
+.lyric-candidate-title {
+  display: block;
+  overflow: hidden;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.lyric-candidate-artist {
+  margin-left: 6px;
+  font-weight: 400;
+  opacity: 0.72;
+}
+.lyric-candidate-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  opacity: 0.76;
+}
+.lyric-candidate-meta .ok {
+  color: #9fe3b8;
+  opacity: 1;
+}
+
 /* ---------------------------------------------------------- lyric upload */
 
 .lrc-lines {

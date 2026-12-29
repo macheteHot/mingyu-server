@@ -305,6 +305,7 @@ bitrate fits the requested cap.
 | `GET` | `/api/v1/search/sources` | Search | authenticated | Source capabilities and status |
 | `POST` | `/api/v1/share/resolve` | Search | authenticated | Resolve a shared link or text to playable songs |
 | `GET` | `/api/v1/songs/{id}/lyrics` | Lyrics | authenticated | All lyric layers for a song |
+| `GET` | `/api/v1/songs/{id}/lyrics/candidates` | Lyrics | authenticated | Search lyric candidates for a song |
 | `PUT` | `/api/v1/songs/{id}/lyrics/instrumental` | Lyrics | authenticated | Vote whether a song is pure music |
 | `PUT` | `/api/v1/songs/{id}/lyrics/offset` | Lyrics | authenticated | Set the caller's lyric offset |
 | `GET` | `/api/v1/songs/{id}/lyrics/request` | Lyrics | authenticated | High-precision lyric request progress |
@@ -2619,6 +2620,34 @@ Returns the source lyric layer and, when the requested language differs from the
 | 404 | Song not found | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 500 | Could not load lyrics | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 
+#### `GET /api/v1/songs/{id}/lyrics/candidates`
+
+- **Operation ID:** `getSongLyricCandidates`
+- **Tag:** Lyrics
+- **Auth:** authenticated: bearer token, `X-API-Key`, or same-origin session cookie
+
+**Summary:** Search lyric candidates for a song
+
+Searches configured lyric providers using the stored metadata of a local or temporary online song, optionally including lyrics shipped by the owning source for a temporary song. Candidates keep their full lyric content, results whose duration differs too much are dropped, timestamped lyrics rank before plain text and then by duration proximity, and at most 5 items are returned. Nothing is stored, no lyric record or sidecar is written, and the response carries no high-precision request, translation, offset or instrumental-vote state. The client chooses a candidate and may keep the choice locally; temporary songs switch to GET /api/v1/songs/{id}/lyrics after ingestion.
+
+**Path parameters**
+
+| Name | Type | Required | Description |
+|---|---|---|---|
+| `id` | `string` | yes | Local song id, plugin temporary song id (so-p-...), or legacy online source reference |
+
+**Responses**
+
+| Status | Description | Body | Headers |
+|---|---|---|---|
+| 200 | Duration-compatible lyric candidates, timestamped first then by duration closeness; items is [] when none match | [`LyricCandidatesResponse`](#lyriccandidatesresponse) (`application/json`) | — |
+| 401 | Missing or invalid token | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 404 | Song not found | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 429 | All lyric providers are cooling down; Retry-After is set | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 500 | Could not search lyrics | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 503 | Lyrics service unavailable | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+
 #### `PUT /api/v1/songs/{id}/lyrics/instrumental`
 
 - **Operation ID:** `putSongLyricsInstrumentalVote`
@@ -3490,6 +3519,27 @@ Empty collections encode as `[]`.
 |---|---|---|---|
 | `needsRebind` | `boolean` | yes | no |
 | `user` | `UserProfile` | yes | no |
+
+### LyricCandidate
+
+| Field | Type | Required | Nullable |
+|---|---|---|---|
+| `album` | `string` | no | no |
+| `artist` | `string` | no | no |
+| `content` | `string` | yes | no |
+| `duration` | `integer (int64)` | yes | no |
+| `exact` | `boolean` | yes | no |
+| `remoteId` | `string` | no | no |
+| `source` | `string` | yes | no |
+| `synced` | `boolean` | yes | no |
+| `title` | `string` | no | no |
+
+### LyricCandidatesResponse
+
+| Field | Type | Required | Nullable |
+|---|---|---|---|
+| `items` | `[]LyricCandidate` | yes | no |
+| `songId` | `string` | yes | no |
 
 ### LyricCue
 

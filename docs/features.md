@@ -53,6 +53,12 @@ Users and admins have separate sidebars; admins enter the admin area with
   the full `source.stream` body once, probes codec/container, applies faststart
   remux or transcoding only when needed, and serves Range/Seek itself. Ordinary
   playback does not add the track to the library or write library files.
+- Temporary source songs can search lyric candidates on demand
+  (`GET /api/v1/songs/{id}/lyrics/candidates`) without being saved to the
+  library. Results whose duration differs too much are omitted, timestamped
+  lyrics rank before plain text and then by duration proximity, at most 5 full
+  candidates are returned, and the client keeps the chosen lyric locally; after
+  ingestion the same song uses the normal library lyric flow.
 - Tracks are downloaded and persisted into the library when a user favorites or
   adds them to a playlist (or when an administrator downloads explicitly),
   reusing the cached original when present; metadata cleanup runs only after

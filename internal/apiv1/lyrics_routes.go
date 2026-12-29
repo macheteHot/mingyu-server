@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/macheteHot/mingyu-server/internal/lyric"
 	"github.com/macheteHot/mingyu-server/internal/media"
@@ -63,6 +64,27 @@ func lyricsRoutes() []RouteSpec {
 				{Status: http.StatusForbidden, Type: ErrorResponse{}, Description: "Cross-site cookie-authenticated request rejected"},
 				{Status: http.StatusNotFound, Type: ErrorResponse{}, Description: "Song not found"},
 				{Status: http.StatusInternalServerError, Type: ErrorResponse{}, Description: "Could not load lyrics"},
+			},
+		},
+		{
+			Method:      http.MethodGet,
+			Pattern:     "/api/v1/songs/{id}/lyrics/candidates",
+			Summary:     "Search lyric candidates for a song",
+			Description: "Searches configured lyric providers using the stored metadata of a local or temporary online song, optionally including lyrics shipped by the owning source for a temporary song. Candidates keep their full lyric content, results whose duration differs too much are dropped, timestamped lyrics rank before plain text and then by duration proximity, and at most 5 items are returned. Nothing is stored, no lyric record or sidecar is written, and the response carries no high-precision request, translation, offset or instrumental-vote state. The client chooses a candidate and may keep the choice locally; temporary songs switch to GET /api/v1/songs/{id}/lyrics after ingestion.",
+			Tag:         TagLyrics,
+			Auth:        AuthUser,
+			Handler:     (*Server).handleSongLyricCandidates,
+			PathParams: []ParamSpec{
+				{Name: "id", Type: "string", Description: "Local song id, plugin temporary song id (so-p-...), or legacy online source reference", Required: true},
+			},
+			ResponseTypes: []ResponseSpec{
+				{Status: http.StatusOK, Type: LyricCandidatesResponse{}, Description: "Duration-compatible lyric candidates, timestamped first then by duration closeness; items is [] when none match"},
+				{Status: http.StatusUnauthorized, Type: ErrorResponse{}, Description: "Missing or invalid token"},
+				{Status: http.StatusForbidden, Type: ErrorResponse{}, Description: "Cross-site cookie-authenticated request rejected"},
+				{Status: http.StatusNotFound, Type: ErrorResponse{}, Description: "Song not found"},
+				{Status: http.StatusTooManyRequests, Type: ErrorResponse{}, Description: "All lyric providers are cooling down; Retry-After is set"},
+				{Status: http.StatusInternalServerError, Type: ErrorResponse{}, Description: "Could not search lyrics"},
+				{Status: http.StatusServiceUnavailable, Type: ErrorResponse{}, Description: "Lyrics service unavailable"},
 			},
 		},
 		{
@@ -333,6 +355,90 @@ func (s *Server) handleSongLyrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// handleSongLyricCandidates searches lyric sources for a song without writing
+// anything to the library or the lyric tables. Temporary songs have no track
+// row, so their metadata comes from plugin_track and the client receives full
+// candidates to choose from.
+func (s *Server) handleSongLyricCandidates(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireUser(w, r); !ok {
+		return
+	}
+	if s.lyrics == nil {
+		writeError(w, http.StatusServiceUnavailable, CodeServiceUnavailable, "Lyrics service unavailable", nil)
+		return
+	}
+	ctx := r.Context()
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeError(w, http.StatusNotFound, CodeNotFound, "Song not found", nil)
+		return
+	}
+	var (
+		songID               = id
+		q                    lyric.Query
+		originType, originID string
+	)
+	if t, ok := s.resolveTrack(ctx, id); ok {
+		songID = t.ID
+		q = s.lyrics.QueryFor(*t)
+		// Local tracks already have their stored lyric pipeline; this endpoint
+		// only adds the owning-source candidate for temporary songs.
+	} else {
+		pt, ok := s.lookupPluginTrack(ctx, id)
+		if !ok {
+			var err error
+			pt, err = s.ensurePluginRef(ctx, id)
+			if err != nil {
+				writeError(w, http.StatusNotFound, CodeNotFound, "Song not found", nil)
+				return
+			}
+		}
+		songID = pt.ID
+		q = lyric.Query{Title: pt.Title, Artist: pt.Artist, Duration: pt.Duration}
+		originType, originID = pt.Source, pt.RemoteID
+	}
+
+	items := []lyric.Result{}
+	if q.Title != "" || q.Artist != "" {
+		found, err := s.lyrics.SearchCandidates(ctx, q, originType, originID, lyric.CandidateLimit)
+		if err != nil {
+			var cooling *lyric.CoolingError
+			if errors.As(err, &cooling) {
+				secs := int(math.Ceil(time.Until(cooling.Until).Seconds()))
+				if secs < 1 {
+					secs = 1
+				}
+				w.Header().Set("Retry-After", strconv.Itoa(secs))
+				writeError(w, http.StatusTooManyRequests, CodeRateLimited,
+					"Lyrics providers are cooling down, please try again later", nil)
+				return
+			}
+			if s.log != nil {
+				s.log.Warn("apiv1 lyric candidates", "song", songID, "err", err)
+			}
+			writeError(w, http.StatusInternalServerError, CodeInternalError, "Could not search lyrics", nil)
+			return
+		}
+		items = found
+	}
+	resp := LyricCandidatesResponse{SongID: songID, Items: make([]LyricCandidate, 0, len(items))}
+	for _, item := range items {
+		resp.Items = append(resp.Items, LyricCandidate{
+			Source:   item.Source,
+			RemoteID: item.RemoteID,
+			Title:    item.Title,
+			Artist:   item.Artist,
+			Album:    item.Album,
+			Duration: item.Duration,
+			Synced:   item.Synced,
+			Exact:    item.Exact,
+			Content:  item.Content,
+		})
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
 	writeJSON(w, http.StatusOK, resp)
 }
 

@@ -120,6 +120,13 @@ export const en: Record<string, string> = {
   '纯音乐投票失败': 'Failed to save instrumental vote',
   '收藏或加入播放列表后，将自动请求歌词':
     'Save to favorites or a playlist to request lyrics automatically',
+  '选择歌词': 'Choose lyrics',
+  '返回歌词': 'Back to lyrics',
+  '重新搜索': 'Search again',
+  '搜索歌词…': 'Searching lyrics…',
+  '没有找到匹配的歌词': 'No matching lyrics found',
+  '临时歌词': 'Temporary lyrics',
+  '更换歌词': 'Change lyrics',
   '纯音乐，请欣赏': 'Instrumental music — enjoy',
   '取消纯音乐标记': 'Remove instrumental mark',
   '当前无法请求高精度歌词': 'High-precision lyrics cannot be requested for this song',

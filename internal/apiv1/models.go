@@ -424,6 +424,27 @@ type ScrobbleResponse struct {
 // Lyrics
 // ---------------------------------------------------------------------------
 
+// LyricCandidate is one full lyric result returned by the temporary-song
+// candidate search. Results are not persisted; the client chooses one.
+type LyricCandidate struct {
+	Source   string `json:"source"`
+	RemoteID string `json:"remoteId,omitempty"`
+	Title    string `json:"title,omitempty"`
+	Artist   string `json:"artist,omitempty"`
+	Album    string `json:"album,omitempty"`
+	Duration int    `json:"duration"`
+	Synced   bool   `json:"synced"`
+	Exact    bool   `json:"exact"`
+	Content  string `json:"content"`
+}
+
+// LyricCandidatesResponse is the read-only candidate search response for a
+// song. Items is always an array, possibly empty.
+type LyricCandidatesResponse struct {
+	SongID string           `json:"songId"`
+	Items  []LyricCandidate `json:"items"`
+}
+
 type LyricsResponse struct {
 	SongID             string            `json:"songId"`
 	Lang               string            `json:"lang,omitempty"`

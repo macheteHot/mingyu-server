@@ -947,6 +947,46 @@ components:
         - user
         - needsRebind
       type: object
+    LyricCandidate:
+      properties:
+        album:
+          type: string
+        artist:
+          type: string
+        content:
+          type: string
+        duration:
+          format: int64
+          type: integer
+        exact:
+          type: boolean
+        remoteId:
+          type: string
+        source:
+          type: string
+        synced:
+          type: boolean
+        title:
+          type: string
+      required:
+        - source
+        - duration
+        - synced
+        - exact
+        - content
+      type: object
+    LyricCandidatesResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/LyricCandidate'
+          type: array
+        songId:
+          type: string
+      required:
+        - songId
+        - items
+      type: object
     LyricCue:
       properties:
         byteEnd:
@@ -6733,6 +6773,67 @@ paths:
         - apiKeyAuth: []
         - cookieAuth: []
       summary: All lyric layers for a song
+      tags:
+        - Lyrics
+  /api/v1/songs/{id}/lyrics/candidates:
+    get:
+      description: Searches configured lyric providers using the stored metadata of a local or temporary online song, optionally including lyrics shipped by the owning source for a temporary song. Candidates keep their full lyric content, results whose duration differs too much are dropped, timestamped lyrics rank before plain text and then by duration proximity, and at most 5 items are returned. Nothing is stored, no lyric record or sidecar is written, and the response carries no high-precision request, translation, offset or instrumental-vote state. The client chooses a candidate and may keep the choice locally; temporary songs switch to GET /api/v1/songs/{id}/lyrics after ingestion.
+      operationId: getSongLyricCandidates
+      parameters:
+        - description: Local song id, plugin temporary song id (so-p-...), or legacy online source reference
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LyricCandidatesResponse'
+          description: Duration-compatible lyric candidates, timestamped first then by duration closeness; items is [] when none match
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Missing or invalid token
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Cross-site cookie-authenticated request rejected
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Song not found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: All lyric providers are cooling down; Retry-After is set
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Could not search lyrics
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Lyrics service unavailable
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
+        - cookieAuth: []
+      summary: Search lyric candidates for a song
       tags:
         - Lyrics
   /api/v1/songs/{id}/lyrics/instrumental:

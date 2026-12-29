@@ -84,6 +84,95 @@ func (s *Service) Search(ctx context.Context, q Query, limit int) ([]Result, err
 	return out, nil
 }
 
+// CandidateLimit bounds the candidate list returned for an online song that
+// is not in the library yet.
+const CandidateLimit = 5
+
+// candidateFetchLimit asks providers for a few more results than the final
+// list so duration filtering still leaves enough usable candidates.
+const candidateFetchLimit = 8
+
+// SearchCandidates searches configured lyric providers for a song that is not
+// in the library yet, optionally including lyrics shipped by the owning source.
+// It keeps full lyric content, drops results whose duration differs too much,
+// ranks timestamped lyrics first and then by duration proximity, and returns at
+// most CandidateLimit entries. Nothing is persisted.
+func (s *Service) SearchCandidates(ctx context.Context, q Query, originType, originID string, limit int) ([]Result, error) {
+	if limit <= 0 || limit > CandidateLimit {
+		limit = CandidateLimit
+	}
+	var out []Result
+	seen := map[string]bool{}
+	appendResult := func(r Result) {
+		if strings.TrimSpace(r.Content) == "" {
+			return
+		}
+		parsed, err := ParseInput(r.Content)
+		if err != nil || strings.TrimSpace(parsed.LRC) == "" {
+			return
+		}
+		r.Content = parsed.LRC
+		r.Synced = parsed.Synced
+		key := r.Source + "\x00" + r.RemoteID
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		out = append(out, r)
+	}
+	if strings.TrimSpace(originType) != "" && strings.TrimSpace(originID) != "" && s.sourceLyrics != nil {
+		if text, err := s.sourceLyrics(ctx, originType, originID); err == nil {
+			appendResult(Result{
+				Source: originType, RemoteID: originID,
+				Title: q.Title, Artist: q.Artist, Album: q.Album, Duration: q.Duration,
+				Synced: IsSynced(text), Exact: true, Content: text, Provider: originType,
+			})
+		}
+	}
+	items, err := s.Search(ctx, q, candidateFetchLimit)
+	if err == nil {
+		for _, r := range items {
+			appendResult(r)
+		}
+	} else if len(out) == 0 {
+		return nil, err
+	}
+	filtered := make([]Result, 0, len(out))
+	for _, r := range out {
+		if q.Duration > 0 {
+			if r.Duration <= 0 || !durationMatches(q.Duration, r.Duration) {
+				continue
+			}
+			r.Exact = true
+		}
+		filtered = append(filtered, r)
+	}
+	sort.SliceStable(filtered, func(i, j int) bool {
+		a, b := filtered[i], filtered[j]
+		if a.Synced != b.Synced {
+			return a.Synced
+		}
+		if q.Duration > 0 {
+			da, db := absInt(q.Duration-a.Duration), absInt(q.Duration-b.Duration)
+			if da != db {
+				return da < db
+			}
+		}
+		ax, bx := titleExact(q, a), titleExact(q, b)
+		if ax != bx {
+			return ax
+		}
+		return false
+	})
+	if len(filtered) > limit {
+		filtered = filtered[:limit]
+	}
+	if filtered == nil {
+		filtered = []Result{}
+	}
+	return filtered, nil
+}
+
 type matchScope int
 
 const (

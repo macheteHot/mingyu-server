@@ -312,6 +312,23 @@ export type V1LyricsResponse = {
   request: LyricRequestInfo
 }
 
+export type V1LyricCandidate = {
+  source: string
+  remoteId?: string
+  title?: string
+  artist?: string
+  album?: string
+  duration: number
+  synced: boolean
+  exact: boolean
+  content: string
+}
+
+export type V1LyricCandidatesResponse = {
+  songId: string
+  items: V1LyricCandidate[]
+}
+
 export type LyricRequestProgress = {
   stage?: string
   stageDetail?: string

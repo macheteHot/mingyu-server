@@ -18,6 +18,8 @@ import type { PlayerSong } from './queue'
 import type {
   LyricRequestInfo,
   LyricRequestProgress,
+  V1LyricCandidate,
+  V1LyricCandidatesResponse,
   V1LyricRequestProgressResponse,
   V1LyricsResponse,
   V1SongProcessing,
@@ -132,6 +134,96 @@ export function uniformTiming(
     elapsed += weight
     return { text, start, end: startMs + (span * elapsed) / total }
   })
+}
+
+const TEMP_LYRIC_STORAGE = 'mingyu:temp-lyric:'
+
+function tempCandidateKey(candidate: V1LyricCandidate): string {
+  return `${candidate.source}:${candidate.remoteId ?? ''}:${candidate.duration}`
+}
+
+function loadStoredTempLyric(songId: string): V1LyricCandidate | null {
+  try {
+    const raw = window.localStorage.getItem(TEMP_LYRIC_STORAGE + songId)
+    if (!raw) return null
+    const value = JSON.parse(raw) as Partial<V1LyricCandidate>
+    if (typeof value?.source !== 'string' || typeof value?.content !== 'string' || !value.content.trim()) {
+      return null
+    }
+    return {
+      source: value.source,
+      remoteId: typeof value.remoteId === 'string' ? value.remoteId : undefined,
+      title: typeof value.title === 'string' ? value.title : undefined,
+      artist: typeof value.artist === 'string' ? value.artist : undefined,
+      album: typeof value.album === 'string' ? value.album : undefined,
+      duration: typeof value.duration === 'number' ? value.duration : 0,
+      synced: Boolean(value.synced),
+      exact: Boolean(value.exact),
+      content: value.content,
+    }
+  } catch {
+    return null
+  }
+}
+
+function saveStoredTempLyric(songId: string, candidate: V1LyricCandidate) {
+  try {
+    window.localStorage.setItem(TEMP_LYRIC_STORAGE + songId, JSON.stringify(candidate))
+  } catch {
+    /* storage may be unavailable or full */
+  }
+}
+
+function clearStoredTempLyric(songId: string) {
+  try {
+    window.localStorage.removeItem(TEMP_LYRIC_STORAGE + songId)
+  } catch {
+    /* ignore storage failures */
+  }
+}
+
+function formatCandidateDuration(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds || 0))
+  const minutes = Math.floor(total / 60)
+  return `${minutes}:${String(total % 60).padStart(2, '0')}`
+}
+
+// parseCandidateLyrics converts the full LRC or plain text returned by the
+// candidate search into the panel's line model. The server has already
+// normalized the text to LRC or plain lines.
+function parseCandidateLyrics(candidate: V1LyricCandidate): {
+  lines: LyricLine[]
+  synced: boolean
+  source: string
+} {
+  const content = candidate.content || ''
+  const timed: LyricLine[] = []
+  for (const raw of content.split(/\r?\n/)) {
+    const stamp = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g
+    const matches: RegExpExecArray[] = []
+    let match: RegExpExecArray | null
+    while ((match = stamp.exec(raw)) !== null) matches.push(match)
+    if (!matches.length) continue
+    const last = matches[matches.length - 1]
+    const text = raw.slice(last.index + last[0].length).trim()
+    if (!text) continue
+    for (const item of matches) {
+      const minutes = Number(item[1])
+      const seconds = Number(item[2])
+      const frac = item[3] ? Number(item[3].padEnd(3, '0').slice(0, 3)) : 0
+      timed.push({ time: minutes * 60 + seconds + frac / 1000, texts: [text] })
+    }
+  }
+  if (timed.length > 0) {
+    timed.sort((a, b) => a.time - b.time)
+    return { lines: timed, synced: true, source: candidate.source }
+  }
+  const lines = content
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((text) => ({ time: -1, texts: [text] }))
+  return { lines, synced: false, source: candidate.source }
 }
 
 // Only the active line needs frame updates. Read the audio clock directly so
@@ -268,6 +360,12 @@ export default function PlayerLyricsPanel({
   const [translationWatch, setTranslationWatch] = useState<{ songId: string; key: number } | null>(
     null,
   )
+  const [tempCandidates, setTempCandidates] = useState<V1LyricCandidate[]>([])
+  const [tempLoading, setTempLoading] = useState(false)
+  const [tempError, setTempError] = useState('')
+  const [showTempPicker, setShowTempPicker] = useState(false)
+  const [selectedTempKey, setSelectedTempKey] = useState('')
+  const [tempReload, setTempReload] = useState(0)
   const currentIdRef = useRef(current?.id)
   useEffect(() => {
     currentIdRef.current = current?.id
@@ -291,7 +389,8 @@ export default function PlayerLyricsPanel({
   }
 
   // Load lyrics when the panel is open or the track changes. Temporary songs
-  // and pure-music tracks never request lyrics; they show a fixed state instead.
+  // search candidates on demand and keep the chosen candidate locally; pure
+  // music tracks show the fixed state instead.
   useEffect(() => {
     if (!current) return
     let cancelled = false
@@ -300,11 +399,25 @@ export default function PlayerLyricsPanel({
     setLyricsError('')
     setOffsetMs(0)
     setSavedOffsetMs(0)
+    setTempCandidates([])
+    setTempError('')
+    setTempLoading(false)
+    setShowTempPicker(false)
+    setSelectedTempKey('')
     if (!current.local) {
       onInstrumentalChange?.(false)
       setLyricsLoading(false)
+      const saved = loadStoredTempLyric(current.id)
+      if (saved) {
+        setLyrics(parseCandidateLyrics(saved))
+        setSelectedTempKey(tempCandidateKey(saved))
+        setShowTempPicker(false)
+      } else {
+        setShowTempPicker(true)
+      }
       return
     }
+    clearStoredTempLyric(current.id)
     if (instrumentalProp) {
       onInstrumentalChange?.(true)
       setLyricsLoading(false)
@@ -327,6 +440,33 @@ export default function PlayerLyricsPanel({
       cancelled = true
     }
   }, [current?.id, current?.local, current?.metadataPending, instrumentalProp, reload, externalReload])
+
+  // Fetch the read-only candidate list for a temporary song. The server does
+  // not cache or store candidates; the chosen candidate is kept locally below.
+  useEffect(() => {
+    if (!current || current.local || !showTempPicker) return
+    let cancelled = false
+    setTempLoading(true)
+    setTempError('')
+    api<V1LyricCandidatesResponse>(
+      `/api/v1/songs/${encodeURIComponent(current.id)}/lyrics/candidates`,
+    )
+      .then((data) => {
+        if (cancelled) return
+        setTempCandidates(data.items ?? [])
+      })
+      .catch((err) => {
+        if (cancelled) return
+        setTempCandidates([])
+        setTempError(err instanceof ApiError ? err.message : t('歌词读取失败'))
+      })
+      .finally(() => {
+        if (!cancelled) setTempLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [current?.id, current?.local, showTempPicker, tempReload])
 
   // After a temporary song becomes local (or metadata cleanup finishes), the
   // backend may still be matching lyrics in the priority queue. Follow the
@@ -613,6 +753,65 @@ export default function PlayerLyricsPanel({
       </button>
     )
   }
+  const selectTempCandidate = (candidate: V1LyricCandidate) => {
+    setLyrics(parseCandidateLyrics(candidate))
+    setMeta(null)
+    setLyricsError('')
+    setOffsetMs(0)
+    setSavedOffsetMs(0)
+    setSelectedTempKey(tempCandidateKey(candidate))
+    setShowTempPicker(false)
+    saveStoredTempLyric(current.id, candidate)
+  }
+  const lyricLines = (
+    <>
+      {lyricsLoading ? (
+        <Typography.Text type="secondary">{t('加载歌词…')}</Typography.Text>
+      ) : null}
+      {!lyricsLoading && lyricsError ? (
+        <Typography.Text type="danger">{lyricsError}</Typography.Text>
+      ) : null}
+      {!lyricsLoading && !lyricsError && (!lyrics || lyrics.lines.length === 0) ? (
+        <Typography.Text type="secondary">{t('暂无歌词')}</Typography.Text>
+      ) : null}
+      {countdown > 0 && active < 0 && (
+        <span className="lyric-gap">{t('前奏 · {0}s', countdown)}</span>
+      )}
+      {!lyricsLoading && !lyricsError && lyrics
+        ? lyrics.lines.map((line, index) => (
+            <div
+              key={`${line.time}-${index}`}
+              ref={index === active ? activeRef : undefined}
+              className={[
+                'lyric-line',
+                line.time >= 0 ? 'seekable' : '',
+                index === active ? 'active' : '',
+              ].join(' ')}
+              style={options?.duet !== false && line.align ? { textAlign: line.align } : undefined}
+              onClick={() => line.time >= 0 && seek(Math.max(0, line.time + offsetMs / 1000))}
+            >
+              {line.texts.map((text, part) => (
+                <div key={part} className={part === 0 ? 'lyric-main' : 'lyric-translation'}>
+                  {options?.karaoke !== false &&
+                  part === 0 &&
+                  activeWords &&
+                  index === active &&
+                  audio ? (
+                    <SungLine words={activeWords} audio={audio} offset={offsetMs} />
+                  ) : (
+                    text
+                  )}
+                </div>
+              ))}
+              {options?.duet !== false && line.singerName ? <div className="lyric-singer-name">{line.singerName}</div> : null}
+              {countdown > 0 && index === active && (
+                <span className="lyric-gap">{t('间奏 · {0}s', countdown)}</span>
+              )}
+            </div>
+          ))
+        : null}
+    </>
+  )
   return (
     <section ref={panelRef} className="lyrics-panel" aria-label={t('歌词')}>
       {options && onOptions && (
@@ -762,62 +961,101 @@ export default function PlayerLyricsPanel({
         style={{ overflowY: 'auto', flex: 1, minHeight: 0 }}
       >
         {isTemporarySong ? (
-          <div className="lyrics-state">
-            <CommentOutlined />
-            <Typography.Text strong>{t('收藏或加入播放列表后，将自动请求歌词')}</Typography.Text>
-          </div>
+          showTempPicker ? (
+            <div className="lyrics-candidates">
+              <div className="lyrics-candidates-head">
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {t('选择歌词')}
+                </Typography.Text>
+                <Space size={4}>
+                  {lyrics ? (
+                    <Button size="small" type="text" onClick={() => setShowTempPicker(false)}>
+                      {t('返回歌词')}
+                    </Button>
+                  ) : null}
+                  <Button
+                    size="small"
+                    type="text"
+                    icon={<ReloadOutlined />}
+                    loading={tempLoading}
+                    onClick={() => setTempReload((n) => n + 1)}
+                  >
+                    {t('重新搜索')}
+                  </Button>
+                </Space>
+              </div>
+              {tempLoading ? (
+                <Typography.Text type="secondary">{t('搜索歌词…')}</Typography.Text>
+              ) : null}
+              {!tempLoading && tempError ? (
+                <Typography.Text type="danger">{tempError}</Typography.Text>
+              ) : null}
+              {!tempLoading && !tempError && tempCandidates.length === 0 ? (
+                <Typography.Text type="secondary">{t('没有找到匹配的歌词')}</Typography.Text>
+              ) : null}
+              {!tempLoading && !tempError
+                ? tempCandidates.map((candidate, index) => {
+                    const key = tempCandidateKey(candidate)
+                    return (
+                      <button
+                        key={`${key}-${index}`}
+                        type="button"
+                        className={
+                          key === selectedTempKey ? 'lyric-candidate selected' : 'lyric-candidate'
+                        }
+                        onClick={() => selectTempCandidate(candidate)}
+                      >
+                        <span className="lyric-candidate-title">
+                          {candidate.title || current.title}
+                          {candidate.artist || current.artist ? (
+                            <span className="lyric-candidate-artist">
+                              {candidate.artist || current.artist}
+                            </span>
+                          ) : null}
+                        </span>
+                        <span className="lyric-candidate-meta">
+                          <span>{candidate.source}</span>
+                          {candidate.duration > 0 ? (
+                            <span>{formatCandidateDuration(candidate.duration)}</span>
+                          ) : null}
+                          {current.duration > 0 && candidate.duration > 0 ? (
+                            <span>
+                              Δ{Math.abs(Math.round(candidate.duration - current.duration))}s
+                            </span>
+                          ) : null}
+                          <span className={candidate.synced ? 'ok' : ''}>
+                            {candidate.synced ? t('有时间轴') : t('无时间轴')}
+                          </span>
+                        </span>
+                      </button>
+                    )
+                  })
+                : null}
+            </div>
+          ) : lyrics ? (
+            <>
+              <div className="lyrics-temp-actions">
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {t('临时歌词')}
+                </Typography.Text>
+                <Button size="small" type="text" onClick={() => setShowTempPicker(true)}>
+                  {t('更换歌词')}
+                </Button>
+              </div>
+              {lyricLines}
+            </>
+          ) : (
+            <div className="lyrics-state">
+              <CommentOutlined />
+              <Typography.Text strong>{t('暂无歌词')}</Typography.Text>
+            </div>
+          )
         ) : isInstrumental ? (
           <div className="lyrics-state instrumental">
             <Typography.Text strong>{t('纯音乐，请欣赏')}</Typography.Text>
           </div>
         ) : (
-          <>
-        {lyricsLoading ? (
-          <Typography.Text type="secondary">{t('加载歌词…')}</Typography.Text>
-        ) : null}
-        {!lyricsLoading && lyricsError ? (
-          <Typography.Text type="danger">{lyricsError}</Typography.Text>
-        ) : null}
-        {!lyricsLoading && !lyricsError && (!lyrics || lyrics.lines.length === 0) ? (
-          <Typography.Text type="secondary">{t('暂无歌词')}</Typography.Text>
-        ) : null}
-        {countdown > 0 && active < 0 && (
-          <span className="lyric-gap">{t('前奏 · {0}s', countdown)}</span>
-        )}
-        {!lyricsLoading && !lyricsError && lyrics
-          ? lyrics.lines.map((line, index) => (
-              <div
-                key={`${line.time}-${index}`}
-                ref={index === active ? activeRef : undefined}
-                className={[
-                  'lyric-line',
-                  line.time >= 0 ? 'seekable' : '',
-                  index === active ? 'active' : '',
-                ].join(' ')}
-                style={options?.duet !== false && line.align ? { textAlign: line.align } : undefined}
-                onClick={() => line.time >= 0 && seek(Math.max(0, line.time + offsetMs / 1000))}
-              >
-                {line.texts.map((text, part) => (
-                  <div key={part} className={part === 0 ? 'lyric-main' : 'lyric-translation'}>
-                    {options?.karaoke !== false &&
-                    part === 0 &&
-                    activeWords &&
-                    index === active &&
-                    audio ? (
-                      <SungLine words={activeWords} audio={audio} offset={offsetMs} />
-                    ) : (
-                      text
-                    )}
-                  </div>
-                ))}
-                {options?.duet !== false && line.singerName ? <div className="lyric-singer-name">{line.singerName}</div> : null}
-                {countdown > 0 && index === active && (
-                  <span className="lyric-gap">{t('间奏 · {0}s', countdown)}</span>
-                )}
-              </div>
-            ))
-          : null}
-          </>
+          lyricLines
         )}
       </div>
     </section>
