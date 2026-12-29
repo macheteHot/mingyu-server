@@ -300,6 +300,15 @@ func run() error {
 	// means the catalog is correct right after a restart.
 	sc.Start(context.Background())
 
+	if cfg.LibraryWatch.Enabled {
+		debounce := time.Duration(cfg.LibraryWatch.DebounceSeconds) * time.Second
+		go func() {
+			if err := sc.Watch(ctx, libPath, debounce); err != nil {
+				log.Warn("library folder watch unavailable; relying on scheduled scans", "err", err)
+			}
+		}()
+	}
+
 	go scheduleBackup(ctx, st, filepath.Join(cfg.AppDataPath(), "backups"), cfg.BackupKeep, log)
 	qualitySvc.Start(ctx)
 	go on.RunAutoClean(ctx)

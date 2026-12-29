@@ -256,6 +256,29 @@ func TestLoadDemoAuthMode(t *testing.T) {
 	}
 }
 
+func TestLoadLibraryWatchConfig(t *testing.T) {
+	clearEnv(t)
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.LibraryWatch.Enabled || cfg.LibraryWatch.DebounceSeconds != 3 {
+		t.Fatalf("default LibraryWatch = %+v", cfg.LibraryWatch)
+	}
+
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte("[LibraryWatch]\nEnabled = false\nDebounceSeconds = 999\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.LibraryWatch.Enabled || cfg.LibraryWatch.DebounceSeconds != 60 {
+		t.Fatalf("overridden LibraryWatch = %+v", cfg.LibraryWatch)
+	}
+}
+
 func TestLoadAppleAppIDs(t *testing.T) {
 	clearEnv(t)
 	t.Setenv("ND_TOKENKEY", validKey())

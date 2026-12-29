@@ -3,6 +3,7 @@ module github.com/macheteHot/mingyu-server
 go 1.27.1
 
 require (
+	github.com/fsnotify/fsnotify v1.10.1
 	github.com/go-ego/gocc v0.10.0
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/pelletier/go-toml/v2 v2.4.3

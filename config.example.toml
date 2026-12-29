@@ -93,6 +93,19 @@
 # AppDataPath/lrclib.sqlite3; it is read-only and never bundled/downloaded.
 
 # ---------------------------------------------------------------------------
+# Library folder watching
+# ---------------------------------------------------------------------------
+
+# Watch the library folder recursively and start an incremental scan shortly
+# after audio files or lyric/cover sidecars change. The daily 03:00 scan and
+# manual rescan stay as fallbacks (for example on network mounts that do not
+# deliver filesystem events).
+# [LibraryWatch]
+# Enabled = true
+# Quiet seconds after the last change before scanning (1-60, default 3).
+# DebounceSeconds = 3
+
+# ---------------------------------------------------------------------------
 # Transcoding
 # ---------------------------------------------------------------------------
 

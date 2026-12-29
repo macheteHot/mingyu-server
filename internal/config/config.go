@@ -32,6 +32,16 @@ type Config struct {
 	API          API          `toml:"API"`
 	Transcode    Transcode    `toml:"Transcode"`
 	AudioQuality AudioQuality `toml:"AudioQuality"`
+	LibraryWatch LibraryWatch `toml:"LibraryWatch"`
+}
+
+// LibraryWatch controls the filesystem watcher that triggers incremental
+// scans when new songs or sidecars appear in the library folder.
+type LibraryWatch struct {
+	Enabled bool `toml:"Enabled"`
+	// DebounceSeconds is the quiet period after the last change before a scan
+	// starts (1..60, default 3).
+	DebounceSeconds int `toml:"DebounceSeconds"`
 }
 
 // AudioQuality controls the background lossless/quality detection queue.
@@ -161,6 +171,10 @@ func defaults() Config {
 		AudioQuality: AudioQuality{
 			Workers: 4,
 		},
+		LibraryWatch: LibraryWatch{
+			Enabled:         true,
+			DebounceSeconds: 3,
+		},
 	}
 }
 
@@ -280,6 +294,12 @@ func (c *Config) normalize() {
 	}
 	if c.AudioQuality.Workers > 16 {
 		c.AudioQuality.Workers = 16
+	}
+	if c.LibraryWatch.DebounceSeconds <= 0 {
+		c.LibraryWatch.DebounceSeconds = 3
+	}
+	if c.LibraryWatch.DebounceSeconds > 60 {
+		c.LibraryWatch.DebounceSeconds = 60
 	}
 }
 
