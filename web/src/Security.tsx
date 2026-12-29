@@ -235,7 +235,7 @@ export default function Security({ onUpdated }: Props) {
         <Flex vertical style={{ lineHeight: 1.35, minWidth: 180 }}>
           <Space size={6} wrap>
             <Typography.Text>{session.userAgent || t('未知设备')}</Typography.Text>
-            {session.current ? <Tag color="#3aa76d">{t('当前')}</Tag> : null}
+            {session.current ? <Tag color="#52d6c7">{t('当前')}</Tag> : null}
             {session.revoked ? <Tag>{t('已撤销')}</Tag> : null}
           </Space>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
@@ -441,7 +441,7 @@ export default function Security({ onUpdated }: Props) {
           <Flex align="center" justify="space-between" gap={16} wrap>
             <Flex vertical gap={4}>
               <Space>
-                <Tag color="#3aa76d">{t('已启用')}</Tag>
+                <Tag color="#52d6c7">{t('已启用')}</Tag>
                 <Typography.Text>{t('登录时使用身份验证器中的 6 位验证码')}</Typography.Text>
               </Space>
               <Typography.Text type="secondary" style={{ fontSize: 12 }}>

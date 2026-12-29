@@ -79,7 +79,7 @@ function balanceText(balance: AIBalance | undefined): ReactNode {
   return (
     <Space>
       {formatMoney(balance.currency, balance.total)}
-      <Tag color={balance.available ? '#3aa76d' : '#ff6b6b'}>
+      <Tag color={balance.available ? '#52d6c7' : '#ff6b6b'}>
         {balance.available ? t('可用') : t('不可用')}
       </Tag>
     </Space>
@@ -267,8 +267,8 @@ export default function AI() {
           style={{ height: '100%' }}
           extra={
             <Space wrap>
-              <Tag color={enabled ? '#3aa76d' : 'default'}>{enabled ? t('已启用') : t('未启用')}</Tag>
-              {settings?.hasKey ? <Tag color="#3aa76d">{t('已配置 API Key')}</Tag> : <Tag>{t('未配置 Key')}</Tag>}
+              <Tag color={enabled ? '#52d6c7' : 'default'}>{enabled ? t('已启用') : t('未启用')}</Tag>
+              {settings?.hasKey ? <Tag color="#52d6c7">{t('已配置 API Key')}</Tag> : <Tag>{t('未配置 Key')}</Tag>}
               {model ? <Typography.Text type="secondary">{model}</Typography.Text> : null}
             </Space>
           }

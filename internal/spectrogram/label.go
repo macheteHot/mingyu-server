@@ -55,7 +55,7 @@ type Metadata struct {
 func (m Metadata) key() string {
 	// Bump renderVersion whenever the visual layout changes so previously
 	// cached PNGs are regenerated instead of served with the old design.
-	const renderVersion = "card-v4"
+	const renderVersion = "card-v5"
 	h := sha256.New()
 	_, _ = fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%s\x00%s\x00%d\x00%d\x00%d\x00%d\x00%.3f\x00%d\x00%s\x00%s\x00%s\x00",
 		renderVersion, m.Title, m.Artist, m.Album, m.CoverVersion,
@@ -288,9 +288,9 @@ func qualityPalette(verdict string) qualityColors {
 	switch verdict {
 	case "genuine":
 		return qualityColors{
-			fill:   color.RGBA{R: 25, G: 72, B: 55, A: 255},
-			stroke: color.RGBA{R: 48, G: 122, B: 94, A: 255},
-			text:   color.RGBA{R: 132, G: 232, B: 186, A: 255},
+			fill:   color.RGBA{R: 18, G: 72, B: 61, A: 255},
+			stroke: color.RGBA{R: 52, G: 140, B: 116, A: 255},
+			text:   color.RGBA{R: 154, G: 242, B: 211, A: 255},
 		}
 	case "suspicious", "low_bitrate":
 		return qualityColors{
@@ -306,9 +306,9 @@ func qualityPalette(verdict string) qualityColors {
 		}
 	default:
 		return qualityColors{
-			fill:   color.RGBA{R: 46, G: 53, B: 66, A: 255},
-			stroke: color.RGBA{R: 78, G: 88, B: 104, A: 255},
-			text:   color.RGBA{R: 200, G: 208, B: 220, A: 255},
+			fill:   color.RGBA{R: 28, G: 48, B: 57, A: 255},
+			stroke: color.RGBA{R: 62, G: 96, B: 106, A: 255},
+			text:   color.RGBA{R: 200, G: 222, B: 226, A: 255},
 		}
 	}
 }
@@ -384,7 +384,7 @@ func annotateSpectrogram(src []byte, meta Metadata) []byte {
 	defer subFace.Close()
 
 	dst := image.NewRGBA(image.Rect(0, 0, width, canvasH))
-	draw.Draw(dst, dst.Bounds(), image.NewUniform(color.RGBA{R: 14, G: 17, B: 23, A: 255}), image.Point{}, draw.Src)
+	draw.Draw(dst, dst.Bounds(), image.NewUniform(color.RGBA{R: 11, G: 19, B: 24, A: 255}), image.Point{}, draw.Src)
 
 	// Framed rounded spectrogram card with inner padding so the ffmpeg
 	// "CREATED BY LIBAVFILTER" watermark never touches the rounded border.
@@ -393,7 +393,7 @@ func annotateSpectrogram(src []byte, meta Metadata) []byte {
 	scaled := image.NewRGBA(image.Rect(0, 0, contentW, contentH))
 	draw.CatmullRom.Scale(scaled, scaled.Bounds(), img, bounds, draw.Src, nil)
 	draw.Draw(dst, image.Rect(cardX+cardInnerPad, cardY+cardInnerPad, cardX+cardInnerPad+contentW, cardY+cardInnerPad+contentH), scaled, image.Point{}, draw.Src)
-	strokeRoundedRect(dst, cardX, cardY, cardW, cardH, cardRadius, color.RGBA{R: 82, G: 114, B: 106, A: 255}, 0.75, 0.68)
+	strokeRoundedRect(dst, cardX, cardY, cardW, cardH, cardRadius, color.RGBA{R: 52, G: 132, B: 128, A: 255}, 0.75, 0.72)
 
 	textX := padX
 	if cover, ok := loadCover(meta.CoverPath); ok {
@@ -514,7 +514,7 @@ func annotateSpectrogram(src []byte, meta Metadata) []byte {
 
 	titleDrawer := &font.Drawer{
 		Dst:  dst,
-		Src:  image.NewUniform(color.RGBA{R: 245, G: 247, B: 250, A: 255}),
+		Src:  image.NewUniform(color.RGBA{R: 237, G: 245, B: 244, A: 255}),
 		Face: titleFace,
 		Dot:  fixed.P(textX, 42),
 	}
@@ -524,7 +524,7 @@ func annotateSpectrogram(src []byte, meta Metadata) []byte {
 	if subText != "" {
 		subDrawer := &font.Drawer{
 			Dst:  dst,
-			Src:  image.NewUniform(color.RGBA{R: 154, G: 164, B: 178, A: 255}),
+			Src:  image.NewUniform(color.RGBA{R: 157, G: 180, B: 186, A: 255}),
 			Face: subFace,
 			Dot:  fixed.P(textX, 71),
 		}
@@ -540,7 +540,7 @@ func annotateSpectrogram(src []byte, meta Metadata) []byte {
 			specW := font.MeasureString(specFace, specsText).Ceil()
 			specDrawer := &font.Drawer{
 				Dst:  dst,
-				Src:  image.NewUniform(color.RGBA{R: 232, G: 238, B: 245, A: 255}),
+				Src:  image.NewUniform(color.RGBA{R: 230, G: 242, B: 240, A: 255}),
 				Face: specFace,
 				Dot:  fixed.P(centerLeft+(centerW-specW)/2, specBaseline),
 			}
@@ -576,7 +576,7 @@ func annotateSpectrogram(src []byte, meta Metadata) []byte {
 			if metaText != "" {
 				metaDrawer := &font.Drawer{
 					Dst:  dst,
-					Src:  image.NewUniform(color.RGBA{R: 154, G: 164, B: 178, A: 255}),
+					Src:  image.NewUniform(color.RGBA{R: 157, G: 180, B: 186, A: 255}),
 					Face: centerMetaFace,
 					Dot:  fixed.P(rowX, metaBaseline),
 				}
@@ -591,7 +591,7 @@ func annotateSpectrogram(src []byte, meta Metadata) []byte {
 		}
 		brandDrawer := &font.Drawer{
 			Dst:  dst,
-			Src:  image.NewUniform(color.RGBA{R: 224, G: 234, B: 242, A: 255}),
+			Src:  image.NewUniform(color.RGBA{R: 230, G: 242, B: 240, A: 255}),
 			Face: brandFace,
 			Dot:  fixed.P(width-padX-brandTextWidth, brandBaseline),
 		}

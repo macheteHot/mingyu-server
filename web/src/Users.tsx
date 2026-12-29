@@ -250,7 +250,7 @@ export default function Users() {
             dataIndex: 'isAdmin',
             key: 'role',
             render: (value: boolean) =>
-              value ? <Tag color="#3aa76d">{t('管理员')}</Tag> : <Tag>{t('普通用户')}</Tag>,
+              value ? <Tag color="#52d6c7">{t('管理员')}</Tag> : <Tag>{t('普通用户')}</Tag>,
           },
           {
             title: t('高精度歌词审批'),

@@ -71,7 +71,7 @@ function inviteStatus(invite: InviteRow): { text: string; color?: string } {
   if (invite.revoked) return { text: t('已撤销') }
   if (invite.maxUses > 0 && invite.uses >= invite.maxUses) return { text: t('已用完') }
   if (isExpired(invite.expiresAt)) return { text: t('已过期') }
-  return { text: t('有效'), color: '#3aa76d' }
+  return { text: t('有效'), color: '#52d6c7' }
 }
 
 function normalizeUrl(url: string, token: string): string {
@@ -188,9 +188,9 @@ export default function Invites() {
 
       {created ? (
         <Card
-          style={{ marginBottom: 16, borderColor: '#3aa76d' }}
+          style={{ marginBottom: 16, borderColor: '#52d6c7' }}
           title={t('邀请链接（只显示这一次）')}
-          extra={<Tag color="#3aa76d">{created.purpose === 'admin' ? t('管理员注册') : t('普通注册')}</Tag>}
+          extra={<Tag color="#52d6c7">{created.purpose === 'admin' ? t('管理员注册') : t('普通注册')}</Tag>}
         >
           <Flex vertical gap={10}>
             <div>
@@ -304,10 +304,10 @@ export default function Invites() {
             key: 'purpose',
             render: (value: string, row) => (
               <Space size={4} wrap>
-                <Tag color={value === 'admin' ? '#3aa76d' : undefined}>
+                <Tag color={value === 'admin' ? '#52d6c7' : undefined}>
                   {value === 'admin' ? t('管理员注册') : t('普通注册')}
                 </Tag>
-                {row.isAdmin ? <Tag color="#3aa76d">{t('管理员')}</Tag> : null}
+                {row.isAdmin ? <Tag color="#52d6c7">{t('管理员')}</Tag> : null}
               </Space>
             ),
           },

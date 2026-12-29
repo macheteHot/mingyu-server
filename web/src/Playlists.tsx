@@ -549,9 +549,9 @@ export default function Playlists() {
                             title={entry.ready ? t('播放') : t('曲库里没有可播放的文件')}
                             icon={
                               current?.id === entry.id && playing ? (
-                                <PauseCircleOutlined style={{ color: '#3aa76d' }} />
+                                <PauseCircleOutlined style={{ color: '#52d6c7' }} />
                               ) : (
-                                <PlayCircleOutlined style={{ color: '#3aa76d' }} />
+                                <PlayCircleOutlined style={{ color: '#52d6c7' }} />
                               )
                             }
                             onClick={() => playEntry(entry)}

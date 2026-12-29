@@ -731,7 +731,7 @@ export default function Clean() {
       width: 100,
       render: (_: unknown, song: CleanCandidate) =>
         song.locked ? (
-          <Tag color="#3aa76d">{t('已锁定')}</Tag>
+          <Tag color="#52d6c7">{t('已锁定')}</Tag>
         ) : song.cleaned ? (
           <Tag color="blue">{t('已刮削')}</Tag>
         ) : (
@@ -751,9 +751,9 @@ export default function Clean() {
             title={current?.id === song.id ? t('暂停 / 继续') : t('临时播放')}
             icon={
               current?.id === song.id && playing ? (
-                <PauseCircleOutlined style={{ color: '#3aa76d' }} />
+                <PauseCircleOutlined style={{ color: '#52d6c7' }} />
               ) : (
-                <PlayCircleOutlined style={{ color: '#3aa76d' }} />
+                <PlayCircleOutlined style={{ color: '#52d6c7' }} />
               )
             }
             onClick={() => playSong(song)}

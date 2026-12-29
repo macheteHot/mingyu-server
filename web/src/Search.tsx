@@ -478,9 +478,9 @@ export default function Search() {
                           hint ? (
                             <InfoCircleOutlined />
                           ) : active && playing ? (
-                            <PauseCircleOutlined style={{ color: '#3aa76d' }} />
+                            <PauseCircleOutlined style={{ color: '#52d6c7' }} />
                           ) : (
-                            <PlayCircleOutlined style={{ color: '#3aa76d' }} />
+                            <PlayCircleOutlined style={{ color: '#52d6c7' }} />
                           )
                         }
                       />
@@ -488,7 +488,7 @@ export default function Search() {
                     title={
                       <Typography.Text
                         ellipsis
-                        style={{ maxWidth: '100%', color: active ? '#3aa76d' : undefined }}
+                        style={{ maxWidth: '100%', color: active ? '#52d6c7' : undefined }}
                       >
                         {song.title}
                       </Typography.Text>

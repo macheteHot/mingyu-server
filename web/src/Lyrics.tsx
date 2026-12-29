@@ -184,7 +184,7 @@ type Tab = '' | 'pending' | 'none' | 'missing' | 'done' | 'failed'
 type LyricView = 'library' | 'sources' | 'tasks' | 'generate'
 
 const stateColor: Record<string, string> = {
-  done: '#3aa76d',
+  done: '#52d6c7',
   pending: 'gold',
   none: 'default',
   missing: 'default',
@@ -792,7 +792,7 @@ export default function Lyrics() {
             <Tag
               color={
                 row.bilingual
-                  ? '#3aa76d'
+                  ? '#52d6c7'
                   : row.translated || !row.needsTranslation
                     ? 'default'
                     : 'gold'
@@ -946,7 +946,7 @@ export default function Lyrics() {
         <Tag
           color={
             record.result === 'matched' || record.result === 'shared'
-              ? '#3aa76d'
+              ? '#52d6c7'
               : record.result === 'failed'
                 ? '#ff6b6b'
                 : 'default'
@@ -1499,10 +1499,10 @@ export default function Lyrics() {
                         </Typography.Text>
                       </Flex>
                       <Space wrap size={8} style={{ margin: '8px 0' }}>
-                        <Tag color={candidate.exact ? '#3aa76d' : 'default'}>
+                        <Tag color={candidate.exact ? '#52d6c7' : 'default'}>
                           {candidate.exact ? t('时长匹配') : t('时长不符')}
                         </Tag>
-                        <Tag color={candidate.synced ? '#3aa76d' : 'gold'}>
+                        <Tag color={candidate.synced ? '#52d6c7' : 'gold'}>
                           {candidate.synced ? t('有时间轴') : t('无时间轴')}
                         </Tag>
                         {candidate.album ? (

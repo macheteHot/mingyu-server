@@ -355,7 +355,7 @@ export default function Register({ boot, onDone }: Props) {
                   label: t('邀请用途'),
                   children:
                     invite.purpose === 'admin' ? (
-                      <Tag color="#3aa76d">{t('管理员注册')}</Tag>
+                      <Tag color="#52d6c7">{t('管理员注册')}</Tag>
                     ) : (
                       <Tag>{t('普通注册')}</Tag>
                     ),

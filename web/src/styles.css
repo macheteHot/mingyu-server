@@ -1,13 +1,13 @@
 :root {
   color-scheme: dark;
-  --bg: #0d0d0f;
-  --panel: #16161a;
-  --panel-2: #1c1c21;
-  --border: #26262c;
-  --text: #e7e7ea;
-  --dim: #8a8a94;
-  --accent: #3aa76d;
-  --accent-soft: rgba(58, 167, 109, 0.14);
+  --bg: #0b1318;
+  --panel: #111e26;
+  --panel-2: #1a2d37;
+  --border: #26404b;
+  --text: #edf5f4;
+  --dim: #9db4ba;
+  --accent: #52d6c7;
+  --accent-soft: rgba(82, 214, 199, 0.12);
   --cover-radius: 14px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);

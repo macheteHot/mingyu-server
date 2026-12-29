@@ -737,9 +737,9 @@ export default function Library() {
                               aria-label={t('播放 {0}', song.title)}
                               icon={
                                 current?.id === song.id && playing ? (
-                                  <PauseCircleOutlined style={{ color: '#3aa76d' }} />
+                                  <PauseCircleOutlined style={{ color: '#52d6c7' }} />
                                 ) : (
-                                  <PlayCircleOutlined style={{ color: '#3aa76d' }} />
+                                  <PlayCircleOutlined style={{ color: '#52d6c7' }} />
                                 )
                               }
                               onClick={() => playSong(song)}

@@ -171,11 +171,11 @@ export default function HighPrecisionModelConfig() {
       extra={
         <Space wrap>
           {model ? (
-            <Tag color={model.enabled ? '#3aa76d' : 'default'}>
+            <Tag color={model.enabled ? '#52d6c7' : 'default'}>
               {model.enabled ? t('已启用') : t('未启用')}
             </Tag>
           ) : null}
-          {model?.hasKey ? <Tag color="#3aa76d">{t('已配置 API Key')}</Tag> : <Tag>{t('未配置 Key')}</Tag>}
+          {model?.hasKey ? <Tag color="#52d6c7">{t('已配置 API Key')}</Tag> : <Tag>{t('未配置 Key')}</Tag>}
           {model?.model ? <Typography.Text type="secondary">{model.model}</Typography.Text> : null}
           {model?.protocol ? (
             <Tag>{model.protocol === 'responses' ? 'Responses API' : 'Chat Completions'}</Tag>

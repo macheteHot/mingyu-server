@@ -138,7 +138,7 @@ const taskStatusColor: Record<string, string> = {
   waiting_approval: 'gold',
   queued: 'blue',
   processing: 'cyan',
-  completed: '#3aa76d',
+  completed: '#52d6c7',
   failed: '#ff6b6b',
   cancelled: 'default',
   superseded: 'default',
@@ -203,7 +203,7 @@ function taskStageBreakdown(task: LyricTask): string[] {
 const issueStatusColor: Record<string, string> = {
   open: 'gold',
   pending: 'gold',
-  resolved: '#3aa76d',
+  resolved: '#52d6c7',
   dismissed: 'default',
 }
 
