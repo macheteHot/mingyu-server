@@ -82,6 +82,7 @@ type CleanStatus = {
 type CleanSettings = {
   autoNew: boolean
   backlogMode: 'manual' | 'low'
+  batchSize: number
 }
 
 type EditForm = {
@@ -301,6 +302,7 @@ export default function Clean() {
   const [cleanSettings, setCleanSettings] = useState<CleanSettings>({
     autoNew: true,
     backlogMode: 'manual',
+    batchSize: 20,
   })
   const [savingCleanSettings, setSavingCleanSettings] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -830,6 +832,34 @@ export default function Clean() {
                     onChange={(checked) =>
                       void saveCleanSettings({ ...cleanSettings, autoNew: checked })
                     }
+                  />
+                </Flex>
+                <Flex align="center" justify="space-between" gap={12}>
+                  <div>
+                    <Typography.Text strong>{t('每批刮削数量')}</Typography.Text>
+                    <Typography.Text
+                      type="secondary"
+                      style={{ display: 'block', fontSize: 12, marginTop: 2 }}
+                    >
+                      {t('每批提交给模型并写回的曲目数（8–100，默认 20）；正在播放的曲目始终单首优先。')}
+                    </Typography.Text>
+                  </div>
+                  <InputNumber
+                    min={8}
+                    max={100}
+                    precision={0}
+                    value={cleanSettings.batchSize}
+                    disabled={savingCleanSettings}
+                    style={{ width: 88 }}
+                    onChange={(value) => {
+                      if (typeof value !== 'number') return
+                      setCleanSettings((prev) => ({ ...prev, batchSize: value }))
+                    }}
+                    onBlur={() => {
+                      const size = Math.min(100, Math.max(8, Math.round(cleanSettings.batchSize || 20)))
+                      setCleanSettings((prev) => ({ ...prev, batchSize: size }))
+                      void saveCleanSettings({ ...cleanSettings, batchSize: size })
+                    }}
                   />
                 </Flex>
                 {status ? (

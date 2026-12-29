@@ -3,6 +3,7 @@ package online
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -10,27 +11,44 @@ import (
 )
 
 const (
-	cleanAutoNewSetting = "clean.autoNew"
-	BacklogModeManual   = "manual"
+	cleanAutoNewSetting   = "clean.autoNew"
+	cleanBatchSizeSetting = "clean.batchSize"
+	BacklogModeManual     = "manual"
+
+	minCleanBatchSize     = 8
+	maxCleanBatchSize     = 100
+	defaultCleanBatchSize = 20
 
 	// Queue priority aliases kept close to the worker so the lane policy is clear.
 	cleanPriorityPlaying     = store.CleanupPriorityPlaying
 	cleanPriorityInteractive = store.CleanupPriorityInteractive
 	cleanPriorityBackground  = store.CleanupPriorityBackground
-
-	cleanBackgroundBatch  = 8
-	cleanInteractiveBatch = 4
 )
 
-// CleanSettings controls whether the automatic metadata queue is consumed.
+// CleanSettings controls whether the automatic metadata queue is consumed and
+// how many tracks each batch sends to the model.
 type CleanSettings struct {
 	AutoNew     bool   `json:"autoNew"`
 	BacklogMode string `json:"backlogMode"`
+	BatchSize   int    `json:"batchSize"`
+}
+
+func normalizeCleanBatchSize(n int) int {
+	if n <= 0 {
+		return defaultCleanBatchSize
+	}
+	if n < minCleanBatchSize {
+		return minCleanBatchSize
+	}
+	if n > maxCleanBatchSize {
+		return maxCleanBatchSize
+	}
+	return n
 }
 
 // CleanSettings returns the saved queue worker settings with safe defaults.
 func (s *Service) CleanSettings(ctx context.Context) (CleanSettings, error) {
-	out := CleanSettings{AutoNew: true, BacklogMode: BacklogModeManual}
+	out := CleanSettings{AutoNew: true, BacklogMode: BacklogModeManual, BatchSize: defaultCleanBatchSize}
 	if s == nil || s.store == nil {
 		return out, nil
 	}
@@ -38,6 +56,13 @@ func (s *Service) CleanSettings(ctx context.Context) (CleanSettings, error) {
 		return out, err
 	} else if ok {
 		out.AutoNew = raw != "0" && raw != "false"
+	}
+	if raw, ok, err := s.store.Setting(ctx, cleanBatchSizeSetting); err != nil {
+		return out, err
+	} else if ok {
+		if n, convErr := strconv.Atoi(strings.TrimSpace(raw)); convErr == nil {
+			out.BatchSize = normalizeCleanBatchSize(n)
+		}
 	}
 	return out, nil
 }
@@ -52,6 +77,16 @@ func (s *Service) SaveCleanSettings(ctx context.Context, settings CleanSettings)
 		autoNew = "1"
 	}
 	if err := s.store.SetSetting(ctx, cleanAutoNewSetting, autoNew); err != nil {
+		return err
+	}
+	batch := settings.BatchSize
+	if batch <= 0 {
+		if current, err := s.CleanSettings(ctx); err == nil {
+			batch = current.BatchSize
+		}
+	}
+	batch = normalizeCleanBatchSize(batch)
+	if err := s.store.SetSetting(ctx, cleanBatchSizeSetting, strconv.Itoa(batch)); err != nil {
 		return err
 	}
 	s.NotifyCleanNow()
@@ -145,13 +180,9 @@ func (s *Service) RunAutoClean(ctx context.Context) {
 			}
 			continue
 		}
-		limit := cleanBackgroundBatch
-		if priority <= cleanPriorityInteractive {
-			if priority == cleanPriorityPlaying {
-				limit = 1
-			} else {
-				limit = cleanInteractiveBatch
-			}
+		limit := settings.BatchSize
+		if priority == cleanPriorityPlaying {
+			limit = 1
 		}
 		items, err := s.store.NextCleanupQueue(ctx, store.Now(), limit)
 		if err != nil {
@@ -181,7 +212,7 @@ func (s *Service) RunAutoClean(ctx context.Context) {
 		}
 		s.setCleanActive(tracks, true)
 		s.setCleanTotal(len(tracks))
-		cleaned := s.writeCleanTracks(ctx, tracks, false)
+		cleaned := s.writeCleanTracks(ctx, tracks, false, settings.BatchSize)
 		s.setCleanActive(tracks, false)
 		done := s.finishClean(cleaned, nil)
 		if cleaned > 0 && done != nil {

@@ -80,6 +80,9 @@ export const en: Record<string, string> = {
   '新曲和本地曲库入库后自动加入队列；正在播放的曲目会优先处理，模型未启用时队列暂停。':
     'New songs and local library imports join the queue automatically. Playing tracks are prioritized, and the queue pauses while the model is disabled.',
   '队列中 {0} 首': '{0} tracks queued',
+  '每批刮削数量': 'Tracks per batch',
+  '每批提交给模型并写回的曲目数（8–100，默认 20）；正在播放的曲目始终单首优先。':
+    'Tracks sent to the model and written back per batch (8–100, default 20). The currently playing track is always handled one at a time first.',
   '自动刮削新下载': 'Auto-clean new downloads',
   '新下载完成后立即加入刮削队列': 'New downloads are queued for cleanup immediately after completion',
   '历史积压处理': 'Backlog handling',

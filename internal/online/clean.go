@@ -270,15 +270,19 @@ func (s *Service) CleanPending(ctx context.Context) (int, error) {
 // cleanTracks asks the model for batches of tracks and writes the accepted
 // results. force lets a manual selection overwrite locked tracks.
 func (s *Service) cleanTracks(ctx context.Context, tracks []store.Track, force bool) int {
-	cleaned := s.writeCleanTracks(ctx, tracks, force)
+	batchSize := defaultCleanBatchSize
+	if settings, err := s.CleanSettings(ctx); err == nil {
+		batchSize = settings.BatchSize
+	}
+	cleaned := s.writeCleanTracks(ctx, tracks, force, batchSize)
 	if cleaned > 0 {
 		s.scanner.Start(context.WithoutCancel(ctx))
 	}
 	return cleaned
 }
 
-func (s *Service) writeCleanTracks(ctx context.Context, tracks []store.Track, force bool) int {
-	const batchSize = 20
+func (s *Service) writeCleanTracks(ctx context.Context, tracks []store.Track, force bool, batchSize int) int {
+	batchSize = normalizeCleanBatchSize(batchSize)
 	cleaned := 0
 	for start := 0; start < len(tracks); start += batchSize {
 		if ctx.Err() != nil {

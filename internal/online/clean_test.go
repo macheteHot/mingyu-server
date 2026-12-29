@@ -62,14 +62,35 @@ func TestCleanSettingsAndBaselinePersist(t *testing.T) {
 	ctx := context.Background()
 
 	settings, err := svc.CleanSettings(ctx)
-	if err != nil || !settings.AutoNew {
+	if err != nil || !settings.AutoNew || settings.BatchSize != 20 {
 		t.Fatalf("default settings = %+v, %v", settings, err)
 	}
 	if err := svc.SaveCleanSettings(ctx, CleanSettings{AutoNew: false}); err != nil {
 		t.Fatal(err)
 	}
 	settings, err = svc.CleanSettings(ctx)
-	if err != nil || settings.AutoNew {
+	if err != nil || settings.AutoNew || settings.BatchSize != 20 {
 		t.Fatalf("saved settings = %+v, %v", settings, err)
+	}
+	if err := svc.SaveCleanSettings(ctx, CleanSettings{AutoNew: true, BatchSize: 35}); err != nil {
+		t.Fatal(err)
+	}
+	settings, err = svc.CleanSettings(ctx)
+	if err != nil || !settings.AutoNew || settings.BatchSize != 35 {
+		t.Fatalf("batch settings = %+v, %v", settings, err)
+	}
+	if err := svc.SaveCleanSettings(ctx, CleanSettings{AutoNew: true, BatchSize: 999}); err != nil {
+		t.Fatal(err)
+	}
+	settings, err = svc.CleanSettings(ctx)
+	if err != nil || settings.BatchSize != 100 {
+		t.Fatalf("clamped batch settings = %+v, %v", settings, err)
+	}
+	if err := svc.SaveCleanSettings(ctx, CleanSettings{AutoNew: true, BatchSize: 3}); err != nil {
+		t.Fatal(err)
+	}
+	settings, err = svc.CleanSettings(ctx)
+	if err != nil || settings.BatchSize != 8 {
+		t.Fatalf("minimum batch settings = %+v, %v", settings, err)
 	}
 }
