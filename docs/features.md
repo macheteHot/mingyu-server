@@ -125,10 +125,19 @@ source, and supports uploading a replacement audio file or deleting a track:
   the player secondary menu have a **Spectrum** action that requests
   `GET /api/v1/songs/{id}/spectrogram` as a normal authenticated user (admins use
   the same endpoint). The server renders a cached log-frequency spectrogram PNG
-  with ffmpeg and the Web UI shows it in a modal with a loading placeholder for
-  checking whether a file has real high-frequency content. The cache expires
-  after 24 hours, is capped at 512 MB, and entries are removed immediately when
-  the song is replaced or deleted.
+  with ffmpeg, builds a metadata header and places the spectrogram inside a
+  rounded framed panel with inner padding. The header shows the song title,
+  artist, album and rounded cover thumbnail on the left; codec, bit depth,
+  sample rate, bitrate and channels on the first center line plus the audio
+  quality verdict pill, duration, year and genre on the second line; and the
+  Mingyu logo and name on the right. This requires a CJK-capable system font
+  (the container installs `font-noto-cjk`; `MINGYU_SPECTROGRAM_FONT` overrides
+  the font file; missing cover art or unfinished quality analysis simply omits
+  those pieces). The Web UI shows the PNG in a modal with a loading placeholder
+  for checking whether a file has real high-frequency content. The cache key
+  includes song metadata, cover content hash and quality verdict so changes
+  regenerate the image, expires after 24 hours, is capped at 512 MB, and entries
+  are removed immediately when the song is replaced or deleted.
 
 ## Plugins
 

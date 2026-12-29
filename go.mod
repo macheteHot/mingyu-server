@@ -6,8 +6,9 @@ require (
 	github.com/go-ego/gocc v0.10.0
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/pelletier/go-toml/v2 v2.4.3
+	golang.org/x/image v0.49.0
 	golang.org/x/net v0.58.0
-	golang.org/x/sys v0.49.0
+	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.45.0
 	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.64.0

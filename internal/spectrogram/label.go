@@ -1,0 +1,738 @@
+package spectrogram
+
+import (
+	"bytes"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/hex"
+	"fmt"
+	"image"
+	"image/color"
+	_ "image/jpeg"
+	"image/png"
+	"math"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+
+	"golang.org/x/image/draw"
+	"golang.org/x/image/font"
+	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/font/sfnt"
+	"golang.org/x/image/math/fixed"
+)
+
+//go:embed logo.png
+var brandLogoPNG []byte
+
+// AudioInfo is the technical/quality metadata shown in the header center.
+type AudioInfo struct {
+	Codec          string
+	BitDepth       int
+	SampleRate     int
+	BitRate        int
+	Channels       int
+	Duration       float64
+	Year           int
+	Genre          string
+	QualityVerdict string
+	QualityLabel   string
+}
+
+// Metadata is the song information and cover burned into the spectrogram header.
+type Metadata struct {
+	Title        string
+	Artist       string
+	Album        string
+	CoverPath    string
+	CoverVersion string
+	Audio        AudioInfo
+}
+
+// key returns a short stable hash used in the cache file name so metadata,
+// cover or quality changes generate a fresh image instead of reusing a stale one.
+func (m Metadata) key() string {
+	h := sha256.New()
+	_, _ = fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%s\x00%d\x00%d\x00%d\x00%d\x00%.3f\x00%d\x00%s\x00%s\x00%s\x00",
+		m.Title, m.Artist, m.Album, m.CoverVersion,
+		m.Audio.Codec, m.Audio.BitDepth, m.Audio.SampleRate, m.Audio.BitRate, m.Audio.Channels,
+		m.Audio.Duration, m.Audio.Year, m.Audio.Genre, m.Audio.QualityVerdict, m.Audio.QualityLabel)
+	return hex.EncodeToString(h.Sum(nil))[:12]
+}
+
+func (m Metadata) empty() bool {
+	return strings.TrimSpace(m.Title) == "" &&
+		strings.TrimSpace(m.Artist) == "" &&
+		strings.TrimSpace(m.Album) == ""
+}
+
+var fontCandidates = []string{
+	"/usr/share/fonts/noto/NotoSansCJK-Regular.ttc",
+	"/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+	"/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+	"/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
+	"/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+	"/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+	"/usr/share/fonts/wqy-zenhei/wqy-zenhei.ttc",
+	"/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+	"/System/Library/Fonts/STHeiti Medium.ttc",
+	"/System/Library/Fonts/STHeiti Light.ttc",
+	"/System/Library/Fonts/Hiragino Sans GB.ttc",
+	"/System/Library/Fonts/PingFang.ttc",
+	"/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+	"/Library/Fonts/Arial Unicode.ttf",
+	"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+}
+
+var brandFontCandidates = []string{
+	"/usr/share/fonts/noto/NotoSansCJK-Bold.ttc",
+	"/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc",
+	"/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+	"/usr/share/fonts/google-noto-cjk/NotoSansCJK-Bold.ttc",
+	"/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc",
+	"/System/Library/Fonts/STHeiti Medium.ttc",
+	"/System/Library/Fonts/Hiragino Sans GB.ttc",
+}
+
+var (
+	fontMu          sync.Mutex
+	fontParsed      bool
+	labelFont       *sfnt.Font
+	brandFontParsed bool
+	brandFont       *sfnt.Font
+
+	logoOnce       sync.Once
+	brandLogoImage image.Image
+)
+
+func fontOverrideCandidates(base []string) []string {
+	candidates := make([]string, 0, len(base)+1)
+	if override := strings.TrimSpace(os.Getenv("MINGYU_SPECTROGRAM_FONT")); override != "" {
+		candidates = append(candidates, override)
+	}
+	return append(candidates, base...)
+}
+
+func loadFontFromFiles(candidates []string) *sfnt.Font {
+	for _, path := range candidates {
+		data, err := os.ReadFile(path)
+		if err != nil || len(data) == 0 {
+			continue
+		}
+		if f := parseLabelFont(data); f != nil {
+			return f
+		}
+	}
+	return nil
+}
+
+func loadLabelFont() *sfnt.Font {
+	fontMu.Lock()
+	defer fontMu.Unlock()
+	if fontParsed {
+		return labelFont
+	}
+	fontParsed = true
+	labelFont = loadFontFromFiles(fontOverrideCandidates(fontCandidates))
+	return labelFont
+}
+
+func loadBrandFont() *sfnt.Font {
+	fontMu.Lock()
+	defer fontMu.Unlock()
+	if brandFontParsed {
+		return brandFont
+	}
+	brandFontParsed = true
+	brandFont = loadFontFromFiles(fontOverrideCandidates(brandFontCandidates))
+	if brandFont == nil {
+		if !fontParsed {
+			fontParsed = true
+			labelFont = loadFontFromFiles(fontOverrideCandidates(fontCandidates))
+		}
+		brandFont = labelFont
+	}
+	return brandFont
+}
+
+func loadBrandLogo() image.Image {
+	logoOnce.Do(func() {
+		if img, err := png.Decode(bytes.NewReader(brandLogoPNG)); err == nil {
+			brandLogoImage = img
+		}
+	})
+	return brandLogoImage
+}
+
+func parseLabelFont(data []byte) *sfnt.Font {
+	if coll, err := opentype.ParseCollection(data); err == nil && coll.NumFonts() > 0 {
+		var fallback *sfnt.Font
+		for i := 0; i < coll.NumFonts(); i++ {
+			f, err := coll.Font(i)
+			if err != nil {
+				continue
+			}
+			if fallback == nil {
+				fallback = f
+			}
+			var buf sfnt.Buffer
+			family, _ := f.Name(&buf, sfnt.NameIDFamily)
+			lower := strings.ToLower(family)
+			if strings.Contains(lower, "sc") || strings.Contains(lower, "gb") || strings.Contains(lower, "simplified") {
+				return f
+			}
+		}
+		if fallback != nil {
+			return fallback
+		}
+	}
+	if f, err := opentype.Parse(data); err == nil {
+		return f
+	}
+	return nil
+}
+
+func formatAudioSpecs(info AudioInfo) string {
+	parts := make([]string, 0, 5)
+	if codec := strings.ToUpper(strings.TrimSpace(info.Codec)); codec != "" && codec != "UNKNOWN" {
+		parts = append(parts, codec)
+	}
+	sampleParts := make([]string, 0, 2)
+	if info.BitDepth > 0 {
+		sampleParts = append(sampleParts, fmt.Sprintf("%d bit", info.BitDepth))
+	}
+	if info.SampleRate > 0 {
+		khz := float64(info.SampleRate) / 1000
+		sampleParts = append(sampleParts, strconv.FormatFloat(khz, 'f', -1, 64)+" kHz")
+	}
+	if len(sampleParts) > 0 {
+		parts = append(parts, strings.Join(sampleParts, " / "))
+	}
+	if info.BitRate > 0 {
+		parts = append(parts, fmt.Sprintf("%d kbps", info.BitRate))
+	}
+	switch {
+	case info.Channels == 1:
+		parts = append(parts, "单声道")
+	case info.Channels == 2:
+		parts = append(parts, "双声道")
+	case info.Channels > 2:
+		parts = append(parts, fmt.Sprintf("%d 声道", info.Channels))
+	}
+	return strings.Join(parts, "  ·  ")
+}
+
+func formatDuration(seconds float64) string {
+	total := int(math.Round(seconds))
+	if total < 0 {
+		total = 0
+	}
+	hours := total / 3600
+	minutes := (total % 3600) / 60
+	secs := total % 60
+	if hours > 0 {
+		return fmt.Sprintf("%d:%02d:%02d", hours, minutes, secs)
+	}
+	return fmt.Sprintf("%02d:%02d", minutes, secs)
+}
+
+func formatAudioMeta(info AudioInfo) string {
+	parts := make([]string, 0, 3)
+	if info.Duration > 0 {
+		parts = append(parts, "时长 "+formatDuration(info.Duration))
+	}
+	if info.Year > 0 {
+		parts = append(parts, strconv.Itoa(info.Year))
+	}
+	if genre := strings.TrimSpace(info.Genre); genre != "" {
+		parts = append(parts, genre)
+	}
+	return strings.Join(parts, "  ·  ")
+}
+
+func qualityTagLabel(label, verdict string) string {
+	if label = strings.TrimSpace(label); label != "" {
+		return label
+	}
+	switch verdict {
+	case "genuine":
+		return "真无损"
+	case "suspicious":
+		return "疑似"
+	case "fake_lossless":
+		return "疑似假无损"
+	case "fake_bitrate":
+		return "疑似假高码率"
+	case "upsampled":
+		return "疑似升频"
+	case "fake_bitdepth":
+		return "疑似假位深"
+	case "low_bitrate":
+		return "低码率"
+	default:
+		return ""
+	}
+}
+
+type qualityColors struct {
+	fill   color.RGBA
+	stroke color.RGBA
+	text   color.RGBA
+}
+
+func qualityPalette(verdict string) qualityColors {
+	switch verdict {
+	case "genuine":
+		return qualityColors{
+			fill:   color.RGBA{R: 25, G: 72, B: 55, A: 255},
+			stroke: color.RGBA{R: 48, G: 122, B: 94, A: 255},
+			text:   color.RGBA{R: 132, G: 232, B: 186, A: 255},
+		}
+	case "suspicious", "low_bitrate":
+		return qualityColors{
+			fill:   color.RGBA{R: 74, G: 52, B: 19, A: 255},
+			stroke: color.RGBA{R: 145, G: 103, B: 36, A: 255},
+			text:   color.RGBA{R: 255, G: 205, B: 120, A: 255},
+		}
+	case "fake_lossless", "fake_bitrate", "fake_bitdepth", "upsampled":
+		return qualityColors{
+			fill:   color.RGBA{R: 74, G: 28, B: 32, A: 255},
+			stroke: color.RGBA{R: 145, G: 55, B: 62, A: 255},
+			text:   color.RGBA{R: 255, G: 150, B: 155, A: 255},
+		}
+	default:
+		return qualityColors{
+			fill:   color.RGBA{R: 46, G: 53, B: 66, A: 255},
+			stroke: color.RGBA{R: 78, G: 88, B: 104, A: 255},
+			text:   color.RGBA{R: 200, G: 208, B: 220, A: 255},
+		}
+	}
+}
+
+// annotateSpectrogram builds the final card: metadata header, framed rounded
+// spectrogram panel and branding. If the source cannot be decoded or no
+// usable font is available it returns src unchanged so viewing still works.
+func annotateSpectrogram(src []byte, meta Metadata) []byte {
+	if meta.empty() {
+		return src
+	}
+	img, err := png.Decode(bytes.NewReader(src))
+	if err != nil {
+		return src
+	}
+	sfntFont := loadLabelFont()
+	if sfntFont == nil {
+		return src
+	}
+
+	const headerH = 92
+	const padX = 28
+	const coverSize = 76
+	const brandLogoSize = 38
+	const brandGap = 10
+	const brandName = "Mingyu"
+
+	const framePadX = 24
+	const frameGapTop = 16
+	const framePadBottom = 18
+	const cardRadius = 12
+	const cardInnerPad = 12
+
+	bounds := img.Bounds()
+	width, height := bounds.Dx(), bounds.Dy()
+	if width <= padX*2 || height <= 0 {
+		return src
+	}
+	cardW := width - framePadX*2
+	contentW := cardW - cardInnerPad*2
+	if contentW <= 0 {
+		return src
+	}
+	contentH := int(math.Round(float64(height) * float64(contentW) / float64(width)))
+	if contentH <= 0 {
+		return src
+	}
+	cardH := contentH + cardInnerPad*2
+	canvasH := headerH + frameGapTop + cardH + framePadBottom
+
+	title := strings.TrimSpace(meta.Title)
+	subParts := make([]string, 0, 2)
+	if artist := strings.TrimSpace(meta.Artist); artist != "" {
+		subParts = append(subParts, artist)
+	}
+	if album := strings.TrimSpace(meta.Album); album != "" {
+		subParts = append(subParts, album)
+	}
+	subtitle := strings.Join(subParts, " · ")
+	if title == "" {
+		title, subtitle = subtitle, ""
+	}
+
+	titleFace, err := opentype.NewFace(sfntFont, &opentype.FaceOptions{Size: 27, DPI: 72, Hinting: font.HintingFull})
+	if err != nil {
+		return src
+	}
+	defer titleFace.Close()
+	subFace, err := opentype.NewFace(sfntFont, &opentype.FaceOptions{Size: 17, DPI: 72, Hinting: font.HintingFull})
+	if err != nil {
+		return src
+	}
+	defer subFace.Close()
+
+	dst := image.NewRGBA(image.Rect(0, 0, width, canvasH))
+	draw.Draw(dst, dst.Bounds(), image.NewUniform(color.RGBA{R: 14, G: 17, B: 23, A: 255}), image.Point{}, draw.Src)
+
+	// Framed rounded spectrogram card with inner padding so the ffmpeg
+	// "CREATED BY LIBAVFILTER" watermark never touches the rounded border.
+	cardX, cardY := framePadX, headerH+frameGapTop
+	fillRoundedRect(dst, cardX, cardY, cardW, cardH, cardRadius, color.RGBA{R: 0, G: 0, B: 0, A: 255})
+	scaled := image.NewRGBA(image.Rect(0, 0, contentW, contentH))
+	draw.CatmullRom.Scale(scaled, scaled.Bounds(), img, bounds, draw.Src, nil)
+	draw.Draw(dst, image.Rect(cardX+cardInnerPad, cardY+cardInnerPad, cardX+cardInnerPad+contentW, cardY+cardInnerPad+contentH), scaled, image.Point{}, draw.Src)
+	strokeRoundedRect(dst, cardX, cardY, cardW, cardH, cardRadius, color.RGBA{R: 82, G: 114, B: 106, A: 255}, 0.75, 0.68)
+
+	textX := padX
+	if cover, ok := loadCover(meta.CoverPath); ok {
+		coverX := 24
+		coverY := (headerH - coverSize) / 2
+		drawRoundedImage(dst, cover, coverX, coverY, coverSize, 10)
+		textX = coverX + coverSize + 20
+	}
+
+	brandFontObj := loadBrandFont()
+	var brandFace font.Face
+	brandLogoX := 0
+	brandTextWidth := 0
+	brandBaseline := 0
+	brandVisible := false
+	if brandFontObj != nil {
+		if face, faceErr := opentype.NewFace(brandFontObj, &opentype.FaceOptions{Size: 22, DPI: 72, Hinting: font.HintingFull}); faceErr == nil {
+			brandFace = face
+			defer brandFace.Close()
+			brandTextWidth = font.MeasureString(brandFace, brandName).Ceil()
+			brandTextX := width - padX - brandTextWidth
+			brandLogoX = brandTextX - brandGap - brandLogoSize
+			metrics := brandFace.Metrics()
+			brandBaseline = (headerH + metrics.Ascent.Ceil() - metrics.Descent.Ceil()) / 2
+			if brandLogoX > textX+260 {
+				brandVisible = true
+			}
+		}
+	}
+	rightBound := width - padX
+	if brandVisible {
+		rightBound = brandLogoX - 24
+	} else {
+		brandFace = nil
+	}
+
+	// Center info: audio specs on the first line, quality pill + song metadata
+	// on the second line.
+	specsLine := formatAudioSpecs(meta.Audio)
+	metaLine := formatAudioMeta(meta.Audio)
+	tagText := qualityTagLabel(meta.Audio.QualityLabel, meta.Audio.QualityVerdict)
+	hasSecondary := tagText != "" || metaLine != ""
+	var specFace font.Face
+	if specsLine != "" {
+		if face, faceErr := opentype.NewFace(sfntFont, &opentype.FaceOptions{Size: 20, DPI: 72, Hinting: font.HintingFull}); faceErr == nil {
+			specFace = face
+			defer specFace.Close()
+		}
+	}
+	var centerMetaFace font.Face
+	if hasSecondary {
+		if face, faceErr := opentype.NewFace(sfntFont, &opentype.FaceOptions{Size: 15, DPI: 72, Hinting: font.HintingFull}); faceErr == nil {
+			centerMetaFace = face
+			defer centerMetaFace.Close()
+		} else {
+			hasSecondary = false
+		}
+	}
+
+	centerMaxW := 0
+	if specsLine != "" || hasSecondary {
+		leftMinRight := textX + 180
+		if leftAvail := width/2 - leftMinRight; leftAvail > 0 {
+			centerMaxW = leftAvail * 2
+		}
+		if rightAvail := rightBound - 16 - width/2; rightAvail > 0 {
+			if rightBoundW := rightAvail * 2; centerMaxW == 0 || rightBoundW < centerMaxW {
+				centerMaxW = rightBoundW
+			}
+		} else {
+			centerMaxW = 0
+		}
+	}
+
+	const pillPad = 11
+	const pillGap = 12
+	specsText := ""
+	metaText := ""
+	metaTextIndent := 0
+	centerW := 0
+	if centerMaxW > 0 {
+		if specFace != nil && specsLine != "" {
+			specsText = fitText(specFace, specsLine, centerMaxW)
+		}
+		if hasSecondary && centerMetaFace != nil {
+			pillW := 0
+			if tagText != "" {
+				pillW = font.MeasureString(centerMetaFace, tagText).Ceil() + pillPad*2 + pillGap
+			}
+			metaText = fitText(centerMetaFace, metaLine, centerMaxW-pillW)
+			metaTextIndent = pillW
+		}
+		if specsText != "" && specFace != nil {
+			centerW = max(centerW, font.MeasureString(specFace, specsText).Ceil())
+		}
+		if hasSecondary && centerMetaFace != nil {
+			rowW := 0
+			if tagText != "" {
+				rowW += font.MeasureString(centerMetaFace, tagText).Ceil() + pillPad*2 + pillGap
+			}
+			if metaText != "" {
+				rowW += font.MeasureString(centerMetaFace, metaText).Ceil()
+			}
+			centerW = max(centerW, rowW)
+		}
+	}
+	centerLeft := (width - centerW) / 2
+	leftMaxRight := rightBound
+	if centerW > 0 {
+		leftMaxRight = centerLeft - 24
+	}
+	maxWidth := leftMaxRight - textX
+	if maxWidth < 0 {
+		maxWidth = 0
+	}
+	titleText := fitText(titleFace, title, maxWidth)
+	subText := fitText(subFace, subtitle, maxWidth)
+
+	titleDrawer := &font.Drawer{
+		Dst:  dst,
+		Src:  image.NewUniform(color.RGBA{R: 245, G: 247, B: 250, A: 255}),
+		Face: titleFace,
+		Dot:  fixed.P(textX, 42),
+	}
+	if titleText != "" {
+		titleDrawer.DrawString(titleText)
+	}
+	if subText != "" {
+		subDrawer := &font.Drawer{
+			Dst:  dst,
+			Src:  image.NewUniform(color.RGBA{R: 154, G: 164, B: 178, A: 255}),
+			Face: subFace,
+			Dot:  fixed.P(textX, 71),
+		}
+		subDrawer.DrawString(subText)
+	}
+
+	if centerW > 0 {
+		specBaseline := 39
+		if !hasSecondary {
+			specBaseline = 54
+		}
+		if specsText != "" && specFace != nil {
+			specW := font.MeasureString(specFace, specsText).Ceil()
+			specDrawer := &font.Drawer{
+				Dst:  dst,
+				Src:  image.NewUniform(color.RGBA{R: 232, G: 238, B: 245, A: 255}),
+				Face: specFace,
+				Dot:  fixed.P(centerLeft+(centerW-specW)/2, specBaseline),
+			}
+			specDrawer.DrawString(specsText)
+		}
+		if hasSecondary && centerMetaFace != nil {
+			rowW := metaTextIndent
+			if metaText != "" {
+				rowW += font.MeasureString(centerMetaFace, metaText).Ceil()
+			}
+			rowX := centerLeft + (centerW-rowW)/2
+			metaBaseline := 70
+			pillY := 52
+			if specsText == "" {
+				metaBaseline = 58
+				pillY = 40
+			}
+			if tagText != "" {
+				tagW := font.MeasureString(centerMetaFace, tagText).Ceil()
+				pillW := tagW + pillPad*2
+				pal := qualityPalette(meta.Audio.QualityVerdict)
+				fillRoundedRect(dst, rowX, pillY, pillW, 25, 12, pal.fill)
+				strokeRoundedRect(dst, rowX, pillY, pillW, 25, 12, pal.stroke, 0.75, 1)
+				tagDrawer := &font.Drawer{
+					Dst:  dst,
+					Src:  image.NewUniform(pal.text),
+					Face: centerMetaFace,
+					Dot:  fixed.P(rowX+pillPad, metaBaseline),
+				}
+				tagDrawer.DrawString(tagText)
+				rowX += pillW + pillGap
+			}
+			if metaText != "" {
+				metaDrawer := &font.Drawer{
+					Dst:  dst,
+					Src:  image.NewUniform(color.RGBA{R: 154, G: 164, B: 178, A: 255}),
+					Face: centerMetaFace,
+					Dot:  fixed.P(rowX, metaBaseline),
+				}
+				metaDrawer.DrawString(metaText)
+			}
+		}
+	}
+
+	if brandFace != nil {
+		if logo := loadBrandLogo(); logo != nil {
+			drawRoundedImage(dst, logo, brandLogoX, (headerH-brandLogoSize)/2, brandLogoSize, 9)
+		}
+		brandDrawer := &font.Drawer{
+			Dst:  dst,
+			Src:  image.NewUniform(color.RGBA{R: 224, G: 234, B: 242, A: 255}),
+			Face: brandFace,
+			Dot:  fixed.P(width-padX-brandTextWidth, brandBaseline),
+		}
+		brandDrawer.DrawString(brandName)
+	}
+
+	var out bytes.Buffer
+	if err := png.Encode(&out, dst); err != nil {
+		return src
+	}
+	return out.Bytes()
+}
+
+func loadCover(path string) (image.Image, bool) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return nil, false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, false
+	}
+	defer f.Close()
+	img, _, err := image.Decode(f)
+	if err != nil || img == nil || img.Bounds().Dx() <= 0 || img.Bounds().Dy() <= 0 {
+		return nil, false
+	}
+	return img, true
+}
+
+func drawRoundedImage(dst *image.RGBA, src image.Image, x, y, size, radius int) {
+	srcBounds := src.Bounds()
+	side := min(srcBounds.Dx(), srcBounds.Dy())
+	if side <= 0 {
+		return
+	}
+	sx := srcBounds.Min.X + (srcBounds.Dx()-side)/2
+	sy := srcBounds.Min.Y + (srcBounds.Dy()-side)/2
+	scaled := image.NewRGBA(image.Rect(0, 0, size, size))
+	draw.CatmullRom.Scale(scaled, scaled.Bounds(), src, image.Rect(sx, sy, sx+side, sy+side), draw.Src, nil)
+
+	// Soften the rounded corners with a signed-distance coverage mask.
+	w := float64(size)
+	r := float64(radius)
+	for py := 0; py < size; py++ {
+		for px := 0; px < size; px++ {
+			outside := roundedRectOutside(float64(px)+0.5, float64(py)+0.5, w, w, r)
+			cov := 0.5 - outside
+			if cov <= 0 {
+				scaled.SetRGBA(px, py, color.RGBA{})
+				continue
+			}
+			if cov >= 1 {
+				continue
+			}
+			i := scaled.PixOffset(px, py)
+			scaled.Pix[i+3] = uint8(float64(scaled.Pix[i+3])*cov + 0.5)
+		}
+	}
+	draw.Draw(dst, image.Rect(x, y, x+size, y+size), scaled, image.Point{}, draw.Over)
+}
+
+func roundedRectOutside(x, y, w, h, r float64) float64 {
+	qx := math.Abs(x-w/2) - (w/2 - r)
+	qy := math.Abs(y-h/2) - (h/2 - r)
+	return math.Hypot(math.Max(qx, 0), math.Max(qy, 0)) + math.Min(math.Max(qx, qy), 0) - r
+}
+
+func clamp01(v float64) float64 {
+	if v < 0 {
+		return 0
+	}
+	if v > 1 {
+		return 1
+	}
+	return v
+}
+
+func blendOver(dst *image.RGBA, index int, c color.RGBA, opacity float64) {
+	if opacity <= 0 {
+		return
+	}
+	if opacity > 1 {
+		opacity = 1
+	}
+	dst.Pix[index] = uint8(float64(dst.Pix[index])*(1-opacity) + float64(c.R)*opacity + 0.5)
+	dst.Pix[index+1] = uint8(float64(dst.Pix[index+1])*(1-opacity) + float64(c.G)*opacity + 0.5)
+	dst.Pix[index+2] = uint8(float64(dst.Pix[index+2])*(1-opacity) + float64(c.B)*opacity + 0.5)
+	dst.Pix[index+3] = 255
+}
+
+func fillRoundedRect(dst *image.RGBA, x, y, w, h, radius int, c color.RGBA) {
+	for py := 0; py < h; py++ {
+		for px := 0; px < w; px++ {
+			outside := roundedRectOutside(float64(px)+0.5, float64(py)+0.5, float64(w), float64(h), float64(radius))
+			cov := clamp01(0.5 - outside)
+			if cov <= 0 {
+				continue
+			}
+			blendOver(dst, dst.PixOffset(x+px, y+py), c, cov)
+		}
+	}
+}
+
+func strokeRoundedRect(dst *image.RGBA, x, y, w, h, radius int, c color.RGBA, halfWidth, opacity float64) {
+	if halfWidth <= 0 {
+		return
+	}
+	for py := 0; py < h; py++ {
+		for px := 0; px < w; px++ {
+			outside := roundedRectOutside(float64(px)+0.5, float64(py)+0.5, float64(w), float64(h), float64(radius))
+			ring := clamp01(0.5 - (math.Abs(outside+halfWidth) - halfWidth))
+			if ring <= 0 {
+				continue
+			}
+			blendOver(dst, dst.PixOffset(x+px, y+py), c, ring*opacity)
+		}
+	}
+}
+
+func fitText(face font.Face, text string, maxWidth int) string {
+	if maxWidth <= 0 || text == "" {
+		return ""
+	}
+	if font.MeasureString(face, text).Ceil() <= maxWidth {
+		return text
+	}
+	const ellipsis = "..."
+	ellipsisWidth := font.MeasureString(face, ellipsis).Ceil()
+	if ellipsisWidth >= maxWidth {
+		return ""
+	}
+	runes := []rune(text)
+	lo, hi := 0, len(runes)
+	for lo < hi {
+		mid := (lo + hi + 1) / 2
+		if font.MeasureString(face, string(runes[:mid])+ellipsis).Ceil() <= maxWidth {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	if lo == 0 {
+		return ellipsis
+	}
+	return string(runes[:lo]) + ellipsis
+}

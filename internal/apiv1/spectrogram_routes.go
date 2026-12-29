@@ -4,7 +4,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/macheteHot/mingyu-server/internal/libraryfs"
 	"github.com/macheteHot/mingyu-server/internal/spectrogram"
+	"github.com/macheteHot/mingyu-server/internal/store"
 )
 
 func spectrogramRoutes() []RouteSpec {
@@ -13,7 +15,7 @@ func spectrogramRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/songs/{id}/spectrogram",
 			Summary:     "Song spectrogram PNG",
-			Description: "Returns a log-frequency spectrogram PNG for a local library song, generated with ffmpeg and cached by track ID and file mtime. Available to any authenticated user (including administrators). The cache expires after 24 hours, is capped at 512 MB, and is cleared when the song is replaced or deleted.",
+			Description: "Returns a log-frequency spectrogram PNG for a local library song, generated with ffmpeg and cached by track ID, file mtime, song metadata, cover version and audio quality verdict. The rendered card contains a header with the song title, artist, album and album cover on the left, audio specs plus quality verdict/duration/year/genre in the center, and the Mingyu logo/name on the right; the spectrogram is shown inside a rounded framed panel with inner padding when a CJK-capable system font is available (the cover is skipped if missing). Metadata, cover or quality changes invalidate the cached image. Available to any authenticated user (including administrators). The cache expires after 24 hours, is capped at 512 MB, and is cleared when the song is replaced or deleted.",
 			Tag:         TagMedia,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleSongSpectrogram,
@@ -57,7 +59,34 @@ func (s *Server) handleSongSpectrogram(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, CodeNotFound, "Song not found", nil)
 		return
 	}
-	if err := spectrogram.Serve(w, r, s.cfg.AppDataPath(), track.ID, audioPath); err != nil {
+	meta := spectrogram.Metadata{
+		Title:  track.Title,
+		Artist: track.ArtistName,
+		Album:  track.AlbumName,
+		Audio: spectrogram.AudioInfo{
+			Codec:      track.Codec,
+			BitDepth:   track.BitDepth,
+			SampleRate: track.SampleRate,
+			BitRate:    track.BitRate,
+			Channels:   track.Channels,
+			Duration:   track.Duration,
+			Year:       track.Year,
+			Genre:      track.Genre,
+		},
+	}
+	if track.HasCover && track.AlbumID != "" && s.coversDir != "" {
+		if version := libraryfs.CoverHash(s.coversDir, track.AlbumID); version != "" {
+			meta.CoverPath = libraryfs.CoverPath(s.coversDir, track.AlbumID)
+			meta.CoverVersion = version
+		}
+	}
+	if s.store != nil {
+		if q, err := s.store.AudioQuality(r.Context(), track.ID); err == nil && q != nil && q.Status == store.AudioQualityDone {
+			meta.Audio.QualityVerdict = q.Verdict
+			meta.Audio.QualityLabel = q.Label
+		}
+	}
+	if err := spectrogram.Serve(w, r, s.cfg.AppDataPath(), track.ID, audioPath, meta); err != nil {
 		if spectrogram.IsMissing(err) {
 			writeError(w, http.StatusNotFound, CodeNotFound, "Song file not found", nil)
 			return

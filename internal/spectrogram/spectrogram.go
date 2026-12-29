@@ -3,6 +3,7 @@
 package spectrogram
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -102,7 +103,9 @@ func cleanup(dir, trackPrefix, keepName string) {
 
 // Serve renders (or reuses a cached) log-frequency spectrogram PNG for
 // audioPath and writes it to w. dataPath is the application data folder.
-func Serve(w http.ResponseWriter, r *http.Request, dataPath, trackID, audioPath string) error {
+// meta is burned into a header above the spectrogram and participates in the
+// cache key so metadata changes regenerate the image.
+func Serve(w http.ResponseWriter, r *http.Request, dataPath, trackID, audioPath string, meta Metadata) error {
 	info, err := os.Stat(audioPath)
 	if err != nil || info.IsDir() {
 		if err == nil {
@@ -115,7 +118,7 @@ func Serve(w http.ResponseWriter, r *http.Request, dataPath, trackID, audioPath 
 		return err
 	}
 	id := safeID(trackID)
-	cachePath := filepath.Join(cacheDir, fmt.Sprintf("%s.%d.png", id, info.ModTime().UnixNano()))
+	cachePath := filepath.Join(cacheDir, fmt.Sprintf("%s.%d.%s.png", id, info.ModTime().UnixNano(), meta.key()))
 
 	mu.Lock()
 	if _, statErr := os.Stat(cachePath); statErr != nil {
@@ -138,6 +141,15 @@ func Serve(w http.ResponseWriter, r *http.Request, dataPath, trackID, audioPath 
 			_ = os.Remove(tmpPath)
 			mu.Unlock()
 			return fmt.Errorf("ffmpeg: %w: %s", runErr, strings.TrimSpace(string(out)))
+		}
+		if raw, readErr := os.ReadFile(tmpPath); readErr == nil {
+			if labeled := annotateSpectrogram(raw, meta); !bytes.Equal(labeled, raw) {
+				if writeErr := os.WriteFile(tmpPath, labeled, 0o600); writeErr != nil {
+					_ = os.Remove(tmpPath)
+					mu.Unlock()
+					return writeErr
+				}
+			}
 		}
 		if err := os.Rename(tmpPath, cachePath); err != nil {
 			_ = os.Remove(tmpPath)
