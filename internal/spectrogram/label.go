@@ -55,7 +55,7 @@ type Metadata struct {
 func (m Metadata) key() string {
 	// Bump renderVersion whenever the visual layout changes so previously
 	// cached PNGs are regenerated instead of served with the old design.
-	const renderVersion = "card-v2"
+	const renderVersion = "card-v3"
 	h := sha256.New()
 	_, _ = fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%s\x00%s\x00%d\x00%d\x00%d\x00%d\x00%.3f\x00%d\x00%s\x00%s\x00%s\x00",
 		renderVersion, m.Title, m.Artist, m.Album, m.CoverVersion,
@@ -598,6 +598,8 @@ func annotateSpectrogram(src []byte, meta Metadata) []byte {
 		brandDrawer.DrawString(brandName)
 	}
 
+	maskOuterCorners(dst, 18)
+
 	var out bytes.Buffer
 	if err := png.Encode(&out, dst); err != nil {
 		return src
@@ -681,6 +683,33 @@ func blendOver(dst *image.RGBA, index int, c color.RGBA, opacity float64) {
 	dst.Pix[index+1] = uint8(float64(dst.Pix[index+1])*(1-opacity) + float64(c.G)*opacity + 0.5)
 	dst.Pix[index+2] = uint8(float64(dst.Pix[index+2])*(1-opacity) + float64(c.B)*opacity + 0.5)
 	dst.Pix[index+3] = 255
+}
+
+// maskOuterCorners makes the four corners of the final PNG rounded and
+// transparent while leaving the interior untouched.
+func maskOuterCorners(dst *image.RGBA, radius int) {
+	bounds := dst.Bounds()
+	w, h := bounds.Dx(), bounds.Dy()
+	for py := 0; py < h; py++ {
+		for px := 0; px < w; px++ {
+			if px >= radius && px < w-radius {
+				py0 := 0
+				if py >= radius && py < h-radius {
+					py0 = py
+				}
+				if py0 == py {
+					continue
+				}
+			}
+			outside := roundedRectOutside(float64(px)+0.5, float64(py)+0.5, float64(w), float64(h), float64(radius))
+			cov := clamp01(0.5 - outside)
+			if cov >= 1 {
+				continue
+			}
+			i := dst.PixOffset(bounds.Min.X+px, bounds.Min.Y+py)
+			dst.Pix[i+3] = uint8(float64(dst.Pix[i+3])*cov + 0.5)
+		}
+	}
 }
 
 func fillRoundedRect(dst *image.RGBA, x, y, w, h, radius int, c color.RGBA) {

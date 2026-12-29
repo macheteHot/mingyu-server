@@ -94,6 +94,12 @@ func TestAnnotateSpectrogramAddsHeader(t *testing.T) {
 	if r>>8 < 200 || g>>8 > 50 || b>>8 > 50 {
 		t.Fatalf("cover pixel = %v, want red", c)
 	}
+	if _, _, _, a := covered.At(0, 0).RGBA(); a != 0 {
+		t.Fatalf("outer corner alpha = %d, want 0", a)
+	}
+	if _, _, _, a := covered.At(covered.Bounds().Dx()/2, 10).RGBA(); a != 0xffff {
+		t.Fatalf("header alpha = %d, want opaque", a)
+	}
 }
 
 func TestAudioInfoFormatting(t *testing.T) {

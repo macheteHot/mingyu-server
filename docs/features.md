@@ -126,7 +126,8 @@ source, and supports uploading a replacement audio file or deleting a track:
   `GET /api/v1/songs/{id}/spectrogram` as a normal authenticated user (admins use
   the same endpoint). The server renders a cached log-frequency spectrogram PNG
   with ffmpeg, builds a metadata header and places the spectrogram inside a
-  rounded framed panel with inner padding. The header shows the song title,
+  rounded framed panel with inner padding; the final PNG also has transparent
+  rounded outer corners. The header shows the song title,
   artist, album and rounded cover thumbnail on the left; codec, bit depth,
   sample rate, bitrate and channels on the first center line plus the audio
   quality verdict pill, duration, year and genre on the second line; and the

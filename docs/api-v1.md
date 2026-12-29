@@ -1393,7 +1393,7 @@ Schema: [`PrewarmRequest`](#prewarmrequest)
 
 **Summary:** Song spectrogram PNG
 
-Returns a log-frequency spectrogram PNG for a local library song, generated with ffmpeg and cached by track ID, file mtime, song metadata, cover version and audio quality verdict. The rendered card contains a header with the song title, artist, album and album cover on the left, audio specs plus quality verdict/duration/year/genre in the center, and the Mingyu logo/name on the right; the spectrogram is shown inside a rounded framed panel with inner padding when a CJK-capable system font is available (the cover is skipped if missing). Metadata, cover or quality changes invalidate the cached image. Available to any authenticated user (including administrators). The cache expires after 24 hours, is capped at 512 MB, and is cleared when the song is replaced or deleted.
+Returns a log-frequency spectrogram PNG for a local library song, generated with ffmpeg and cached by track ID, file mtime, song metadata, cover version and audio quality verdict. The rendered card contains a header with the song title, artist, album and album cover on the left, audio specs plus quality verdict/duration/year/genre in the center, and the Mingyu logo/name on the right; the spectrogram is shown inside a rounded framed panel with inner padding and the final PNG has transparent rounded outer corners when a CJK-capable system font is available (the cover is skipped if missing). Metadata, cover or quality changes invalidate the cached image. Available to any authenticated user (including administrators). The cache expires after 24 hours, is capped at 512 MB, and is cleared when the song is replaced or deleted.
 
 **Path parameters**
 
