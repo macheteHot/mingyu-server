@@ -390,25 +390,26 @@ func TestMediaStreamRangeSignedAndTranscode(t *testing.T) {
 		t.Fatalf("invalid quality stream = %d %s", rec.Code, rec.Body.String())
 	}
 
-	// Transcode path through the shared cache with a fake ffmpeg. The first
-	// bytes=0-1 probe is answered progressively as 200; once cached, the same
-	// Range request gets exact 206 cache semantics.
+	// Transcode path through the shared cache with a fake ffmpeg. AVPlayer's
+	// bytes=0-1 probe waits for the completed transcode and gets exact 206
+	// Range semantics; the subsequent cached request also gets exact 206.
 	mediaTestInstallFakeFFmpeg(t)
 	mediaTestUpdateTrack(t, env, "so-2", func(track *store.Track) { track.BitRate = 320 })
 	rec = env.request(t, http.MethodGet, "/api/v1/songs/so-2/stream?quality=256", nil,
 		http.Header{"Range": {"bytes=0-1"}})
-	if rec.Code != http.StatusOK || rec.Body.String() != "transcoded-bytes" {
+	if rec.Code != http.StatusPartialContent || rec.Body.String() != "tr" {
 		t.Fatalf("transcoded stream = %d %q body=%s", rec.Code, rec.Body.String(), rec.Body.String())
 	}
 	h = rec.Header()
-	if h.Get("Content-Range") != "" || h.Get("Content-Length") != "" || h.Get("ETag") != "" ||
+	if h.Get("Content-Range") != "bytes 0-1/16" || h.Get("Content-Length") != "2" ||
+		h.Get("ETag") == "" || h.Get("Last-Modified") == "" ||
 		h.Get("Content-Type") != "audio/mpeg" ||
 		h.Get("X-Mingyu-Format") != "mp3" ||
 		h.Get("X-Mingyu-BitRate") != "256" ||
 		h.Get("X-Mingyu-SampleRate") != "44100" ||
-		h.Get("X-Mingyu-Size") != "" ||
+		h.Get("X-Mingyu-Size") != "16" ||
 		h.Get("X-Mingyu-Transcoded") != "true" {
-		t.Fatalf("progressive transcode headers = %v", h)
+		t.Fatalf("transcoded probe headers = %v", h)
 	}
 	rec = env.request(t, http.MethodGet, "/api/v1/songs/so-2/stream?quality=256", nil,
 		http.Header{"Range": {"bytes=0-1"}})

@@ -593,10 +593,12 @@ type ServeOptions struct {
 
 // ServeAt serves a transcoded response. Only verified progressive output
 // formats (currently mp3) stream an in-progress transcode immediately for a
-// plain GET/bytes=0-/bytes=0-1 probe. Other formats and finite Range/HEAD/
-// conditional requests wait for the shared cache job and then serve the
-// completed file with exact 206/416 semantics plus Content-Length, ETag and
-// Last-Modified; once cached, every request uses that exact path.
+// plain non-AVPlayer GET/bytes=0- or explicit progressive=1 request. AVPlayer
+// probes (Range: bytes=0-1, Icy-Metadata, X-Playback-Session-Id or
+// AppleCoreMedia) wait for the shared cache job so they receive exact
+// Content-Length/Content-Range headers instead of an unbounded 200 stream.
+// Other formats and finite Range/HEAD/conditional requests wait as well; once
+// cached, every request uses exact 206/416 semantics.
 func (s *Service) ServeAt(w http.ResponseWriter, r *http.Request, trackID, srcPath string, srcMTime int64, format string, bitRate int, offsetSeconds float64, opts ...ServeOptions) error {
 	return s.ServeInputAt(w, r, Input{Key: trackID, Path: srcPath, MTime: srcMTime}, format, bitRate, offsetSeconds, opts...)
 }
@@ -638,9 +640,12 @@ func (s *Service) ServeInputAt(w http.ResponseWriter, r *http.Request, in Input,
 
 // progressiveRequest reports whether the request can be answered before the
 // transcode finishes. Conditional requests and non-initial byte ranges need
-// the final size/ETag, so they wait for the completed cache. A plain GET,
-// bytes=0-, AVPlayer's bytes=0-1 probe, or explicit progressive=1 is answered
-// as a normal 200 stream, which HTTP clients accept for an unsatisfied Range.
+// the final size/ETag, so they wait for the completed cache. AVPlayer requests
+// also wait: its bytes=0-1 probe and early no-Range retry with Icy-Metadata
+// abort immediately if handed an unbounded 200 stream, so they must receive
+// exact 206/200 headers from the completed cache. Plain browser GETs and
+// open-ended bytes=0- ranges may still start progressively, and progressive=1
+// remains an explicit opt-in.
 func progressiveRequest(r *http.Request) bool {
 	if r.Method != http.MethodGet {
 		return false
@@ -653,8 +658,26 @@ func progressiveRequest(r *http.Request) bool {
 	if v := strings.TrimSpace(r.URL.Query().Get("progressive")); v == "1" || strings.EqualFold(v, "true") {
 		return true
 	}
+	if avPlayerRequest(r) {
+		return false
+	}
 	rangeHeader := strings.TrimSpace(r.Header.Get("Range"))
-	return rangeHeader == "" || rangeHeader == "bytes=0-" || rangeHeader == "bytes=0-1"
+	return rangeHeader == "" || rangeHeader == "bytes=0-"
+}
+
+// avPlayerRequest detects AVPlayer/CoreMedia stream requests. AVPlayer first
+// sends Range: bytes=0-1, then may retry with Icy-Metadata: 1 or a playback
+// session header; it does not accept an unsatisfied Range answered by an
+// unbounded progressive 200.
+func avPlayerRequest(r *http.Request) bool {
+	if v := strings.TrimSpace(r.Header.Get("Icy-Metadata")); v != "" && v != "0" {
+		return true
+	}
+	if strings.TrimSpace(r.Header.Get("X-Playback-Session-Id")) != "" {
+		return true
+	}
+	ua := strings.ToLower(r.Header.Get("User-Agent"))
+	return strings.Contains(ua, "applecoremedia") || strings.Contains(ua, "avfoundation")
 }
 
 // progressiveFormatAllowed limits the progressive 200 strategy to output

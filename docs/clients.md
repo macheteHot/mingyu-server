@@ -203,19 +203,21 @@ matching `If-None-Match` returns `304`; `Range: bytes=0-1` returns `206` with
 `Content-Range: bytes 0-1/<total>` and `Content-Length: 2`; suffix ranges work;
 unsatisfiable ranges return `416` with `Content-Range: bytes */<total>`.
 Progressive 200 output is currently enabled only for `format=mp3`. For an
-uncached mp3 transcode, a plain `GET`, open-ended `Range: bytes=0-`, the
-AVPlayer probe `Range: bytes=0-1`, or `?progressive=1` streams the growing
-output as `200` without `Content-Length`, `Content-Range`, `ETag` or
-`X-Mingyu-Size` until the job completes; the probe range is intentionally
-ignored and the body always starts at byte 0. Other output formats (`flac`,
-`aac`, `opus`, `wav`) wait for the completed cache and return exact `206`/`200`/
-`416` responses with `Content-Length`, `Content-Range`, `ETag` and
-`Last-Modified`. Other finite `Range` requests, `HEAD` and conditional requests
-also wait for the completed cache so totals, `Content-Range` and validators are
-exact; once cached, every request is served from the file with full Range
-support (`bytes=0-1` returns exact `206`). All requests share one transcode job,
-so an AVPlayer probe followed by playback runs ffmpeg only once and later
-progressive clients catch up from offset 0. A failed progressive stream aborts
+uncached mp3 transcode, a plain non-AVPlayer `GET`, open-ended
+`Range: bytes=0-`, or explicit `?progressive=1` streams the growing output as
+`200` without `Content-Length`, `Content-Range`, `ETag` or `X-Mingyu-Size`
+until the job completes; the body always starts at byte 0. AVPlayer requests
+(`Range: bytes=0-1`, `Icy-Metadata`, `X-Playback-Session-Id` or AppleCoreMedia
+UA) wait for the completed cache and receive exact `206`/`200` headers. Other
+output formats (`flac`, `aac`, `opus`, `wav`) wait for the completed cache and
+return exact `206`/`200`/`416` responses with `Content-Length`, `Content-Range`,
+`ETag` and `Last-Modified`. Other finite `Range` requests, `HEAD` and
+conditional requests also wait for the completed cache so totals,
+`Content-Range` and validators are exact; once cached, every request is served
+from the file with full Range support (`bytes=0-1` returns exact `206`). All
+requests share one transcode job, so an AVPlayer probe followed by playback runs
+ffmpeg only once and later progressive clients catch up from offset 0. A failed
+progressive stream aborts
 the connection instead of ending normally. While a transcode is still running,
 finite seek/ranges wait for the shared job, so seek latency equals the remaining
 transcode time. Source

@@ -164,13 +164,15 @@ standard HTTP Range:
 - `HEAD` returns the same headers as `GET` without a body; `If-None-Match`
   matching returns `304`.
 - Progressive 200 output is currently enabled only for `format=mp3`.
-  For an uncached mp3 transcode, a plain `GET`, `Range: bytes=0-`,
-  `Range: bytes=0-1` (the AVPlayer probe), or `progressive=1` streams the
-  growing output as `200` without `Content-Length`/`Content-Range`/`ETag`
-  until the job completes. Other output formats (`flac`, `aac`, `opus`,
-  `wav`) wait for the completed cache and return exact `206`/`200`/`416`
-  with `Content-Length`, `Content-Range`, `ETag` and `Last-Modified`; other
-  finite `Range`, `HEAD` and conditional requests do the same. Once cached,
+  For an uncached mp3 transcode, a plain non-AVPlayer `GET`, `Range: bytes=0-`,
+  or explicit `progressive=1` streams the growing output as `200` without
+  `Content-Length`/`Content-Range`/`ETag` until the job completes. AVPlayer
+  requests (`Range: bytes=0-1`, `Icy-Metadata`, `X-Playback-Session-Id` or
+  AppleCoreMedia UA) always wait for the completed cache so they receive exact
+  `206`/`200` headers. Other output formats (`flac`, `aac`, `opus`, `wav`) wait
+  for the completed cache and return exact `206`/`200`/`416` with
+  `Content-Length`, `Content-Range`, `ETag` and `Last-Modified`; other finite
+  `Range`, `HEAD` and conditional requests do the same. Once cached,
   every request uses full Range semantics (including `bytes=0-1` returning
   exact `206`). All requests share one transcode job and never start
   duplicate ffmpeg work; a failed progressive stream aborts the connection

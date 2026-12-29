@@ -154,87 +154,123 @@ func TestServeAtStreamsBeforeJobFinishes(t *testing.T) {
 	}
 }
 
-func TestServeProgressiveAVPlayerProbeStartsEarly(t *testing.T) {
-	dir := t.TempDir()
-	bin := filepath.Join(dir, "ffmpeg")
-	release := filepath.Join(dir, "release")
-	runs := filepath.Join(dir, "runs")
-	script := "#!/bin/sh\necho run >> \"$TRANSCODE_COUNT_FILE\"\nprintf 'first'\nwhile [ ! -f \"$TRANSCODE_RELEASE_FILE\" ]; do sleep 0.02; done\nprintf 'second'\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
+func TestAVPlayerRequestsWaitForCompletedCache(t *testing.T) {
+	cases := []struct {
+		name        string
+		rangeHeader string
+		headers     map[string]string
+		wantStatus  int
+		wantRange   string
+		wantLength  string
+		wantBody    string
+	}{
+		{
+			name:        "range probe",
+			rangeHeader: "bytes=0-1",
+			headers:     map[string]string{"User-Agent": "AppleCoreMedia/1.0.0.24C101 (iPhone; U; CPU OS 27_3_1 like Mac OS X; zh_cn)"},
+			wantStatus:  http.StatusPartialContent,
+			wantRange:   "bytes 0-1/11",
+			wantLength:  "2",
+			wantBody:    "fi",
+		},
+		{
+			name:        "avplayer session probe",
+			rangeHeader: "bytes=0-1",
+			headers:     map[string]string{"X-Playback-Session-Id": "FF5142B0-D525-4702-A4F6-817C2239B2FB"},
+			wantStatus:  http.StatusPartialContent,
+			wantRange:   "bytes 0-1/11",
+			wantLength:  "2",
+			wantBody:    "fi",
+		},
+		{
+			name:       "icy retry",
+			headers:    map[string]string{"Icy-Metadata": "1", "User-Agent": "AppleCoreMedia/1.0.0.24C101"},
+			wantStatus: http.StatusOK,
+			wantLength: "11",
+			wantBody:   "firstsecond",
+		},
 	}
-	t.Setenv("TRANSCODE_COUNT_FILE", runs)
-	t.Setenv("TRANSCODE_RELEASE_FILE", release)
-	prev := ffmpegBin
-	ffmpegBin = bin
-	defer func() { ffmpegBin = prev }()
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			bin := filepath.Join(dir, "ffmpeg")
+			release := filepath.Join(dir, "release")
+			script := "#!/bin/sh\nprintf 'first'\nwhile [ ! -f \"$TRANSCODE_RELEASE_FILE\" ]; do sleep 0.02; done\nprintf 'second'\n"
+			if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("TRANSCODE_RELEASE_FILE", release)
+			prev := ffmpegBin
+			ffmpegBin = bin
+			defer func() { ffmpegBin = prev }()
 
-	src := filepath.Join(dir, "fake.flac")
-	if err := os.WriteFile(src, []byte("source"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	svc := New(filepath.Join(dir, "cache"), slog.New(slog.NewTextHandler(io.Discard, nil)))
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := svc.ServeAt(w, r, "so-1", src, 1, "mp3", 192, 0); err != nil {
-			t.Errorf("ServeAt: %v", err)
-		}
-	}))
-	defer srv.Close()
-	defer func() { _ = os.WriteFile(release, []byte("go"), 0o644) }()
+			src := filepath.Join(dir, "fake.flac")
+			if err := os.WriteFile(src, []byte("source"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			svc := New(filepath.Join(dir, "cache"), slog.New(slog.NewTextHandler(io.Discard, nil)))
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if err := svc.ServeAt(w, r, "so-1", src, 1, "mp3", 192, 0); err != nil {
+					t.Errorf("ServeAt: %v", err)
+				}
+			}))
+			defer srv.Close()
+			defer func() { _ = os.WriteFile(release, []byte("go"), 0o644) }()
 
-	type result struct {
-		resp *http.Response
-		err  error
-	}
-	got := make(chan result, 1)
-	go func() {
-		req, _ := http.NewRequest(http.MethodGet, srv.URL, nil)
-		req.Header.Set("Range", "bytes=0-1")
-		resp, err := srv.Client().Do(req)
-		got <- result{resp, err}
-	}()
-	var resp *http.Response
-	select {
-	case res := <-got:
-		if res.err != nil {
-			t.Fatal(res.err)
-		}
-		resp = res.resp
-	case <-time.After(2 * time.Second):
-		t.Fatal("AVPlayer probe did not receive a progressive response before the job finished")
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d, want 200", resp.StatusCode)
-	}
-	if resp.Header.Get("Content-Range") != "" || resp.Header.Get("Content-Length") != "" || resp.Header.Get("ETag") != "" {
-		t.Fatalf("progressive probe returned misleading headers: %v", resp.Header)
-	}
-	head := make([]byte, 5)
-	if _, err := io.ReadFull(resp.Body, head); err != nil || string(head) != "first" {
-		t.Fatalf("first bytes = %q err=%v", head, err)
-	}
-	if err := os.WriteFile(release, []byte("go"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	rest, err := io.ReadAll(resp.Body)
-	if err != nil || string(rest) != "second" {
-		t.Fatalf("rest = %q err=%v", rest, err)
-	}
-
-	cached := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/stream", nil)
-	req.Header.Set("Range", "bytes=0-1")
-	if err := svc.ServeAt(cached, req, "so-1", src, 1, "mp3", 192, 0); err != nil {
-		t.Fatal(err)
-	}
-	if cached.Code != http.StatusPartialContent || cached.Body.String() != "fi" ||
-		cached.Header().Get("Content-Range") != "bytes 0-1/11" ||
-		cached.Header().Get("Content-Length") != "2" {
-		t.Fatalf("cached probe = %d %q %v", cached.Code, cached.Body.String(), cached.Header())
-	}
-	if data, err := os.ReadFile(runs); err != nil || strings.Count(string(data), "run") != 1 {
-		t.Fatalf("ffmpeg runs = %q, %v; want 1", data, err)
+			type result struct {
+				resp *http.Response
+				err  error
+			}
+			got := make(chan result, 1)
+			go func() {
+				req, _ := http.NewRequest(http.MethodGet, srv.URL, nil)
+				if tc.rangeHeader != "" {
+					req.Header.Set("Range", tc.rangeHeader)
+				}
+				for k, v := range tc.headers {
+					req.Header.Set(k, v)
+				}
+				resp, err := srv.Client().Do(req)
+				got <- result{resp, err}
+			}()
+			select {
+			case res := <-got:
+				if res.err != nil {
+					t.Fatal(res.err)
+				}
+				_ = res.resp.Body.Close()
+				t.Fatalf("request returned before cache completed: status=%d headers=%v", res.resp.StatusCode, res.resp.Header)
+			case <-time.After(150 * time.Millisecond):
+			}
+			if err := os.WriteFile(release, []byte("go"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			var resp *http.Response
+			select {
+			case res := <-got:
+				if res.err != nil {
+					t.Fatal(res.err)
+				}
+				resp = res.resp
+			case <-time.After(2 * time.Second):
+				t.Fatal("request did not complete after cache finished")
+			}
+			defer resp.Body.Close()
+			body, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.StatusCode != tc.wantStatus || string(body) != tc.wantBody {
+				t.Fatalf("response = %d %q, want %d %q", resp.StatusCode, body, tc.wantStatus, tc.wantBody)
+			}
+			if resp.Header.Get("Content-Range") != tc.wantRange ||
+				resp.Header.Get("Content-Length") != tc.wantLength ||
+				resp.Header.Get("Accept-Ranges") != "bytes" ||
+				resp.Header.Get("ETag") == "" || resp.Header.Get("Last-Modified") == "" ||
+				resp.Header.Get("X-Mingyu-Size") != "11" {
+				t.Fatalf("exact headers = %v", resp.Header)
+			}
+		})
 	}
 }
 
@@ -284,8 +320,14 @@ func TestProgressiveResponseByOutputFormat(t *testing.T) {
 			}
 			got := make(chan result, 1)
 			go func() {
-				req, _ := http.NewRequest(http.MethodGet, srv.URL, nil)
-				req.Header.Set("Range", "bytes=0-1")
+				target := srv.URL
+				if tc.format == "mp3" {
+					target += "?progressive=1"
+				}
+				req, _ := http.NewRequest(http.MethodGet, target, nil)
+				if tc.format != "mp3" {
+					req.Header.Set("Range", "bytes=0-1")
+				}
 				resp, err := srv.Client().Do(req)
 				got <- result{resp, err}
 			}()
@@ -708,7 +750,7 @@ func TestDisableCacheSharesInflightJobThenReruns(t *testing.T) {
 	ch := make(chan outcome, 2)
 	go func() { b, e := run(""); ch <- outcome{b, e} }()
 	time.Sleep(30 * time.Millisecond)
-	go func() { b, e := run("bytes=0-1"); ch <- outcome{b, e} }()
+	go func() { b, e := run(""); ch <- outcome{b, e} }()
 	for i := 0; i < 2; i++ {
 		out := <-ch
 		if out.err != nil || out.body != "firstsecond" {
@@ -719,7 +761,7 @@ func TestDisableCacheSharesInflightJobThenReruns(t *testing.T) {
 		t.Fatalf("concurrent ffmpeg runs = %q, want 1 shared job", data)
 	}
 	// A later request is a new "request" in DisableCache testing mode.
-	if body, err := run("bytes=0-1"); err != nil || body != "firstsecond" {
+	if body, err := run(""); err != nil || body != "firstsecond" {
 		t.Fatalf("later outcome = %q, %v", body, err)
 	}
 	if data, _ := os.ReadFile(counter); strings.Count(string(data), "run") != 2 {
@@ -767,8 +809,8 @@ func TestServeAtRangeAndSharedJob(t *testing.T) {
 	cacheDir := filepath.Join(dir, "cache")
 	svc := New(cacheDir, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
-	// First full GET and a concurrent bytes=0-1 probe attach to one job; both
-	// stream progressively from offset 0 and start only one ffmpeg.
+	// First full GET streams progressively while a concurrent bytes=0-1 probe
+	// attaches to the same job, waits for the cache, and returns exact 206.
 	type result struct {
 		rec *httptest.ResponseRecorder
 		err error
@@ -809,10 +851,11 @@ func TestServeAtRangeAndSharedJob(t *testing.T) {
 		fullRec.Header().Get("X-Mingyu-Transcoded") != "true" {
 		t.Fatalf("full metadata = %v", fullRec.Header())
 	}
-	// bytes=0-1 is AVPlayer's first probe: it is satisfied as a progressive
-	// 200 from byte 0 rather than waiting for the completed cache.
-	if probeRec.Code != http.StatusOK || probeRec.Body.String() != "firstsecond" ||
-		probeRec.Header().Get("Content-Range") != "" || probeRec.Header().Get("Content-Length") != "" {
+	// bytes=0-1 is AVPlayer's first probe: it must wait for the completed
+	// cache and return exact 206/Content-Range instead of an unbounded 200.
+	if probeRec.Code != http.StatusPartialContent || probeRec.Body.String() != "fi" ||
+		probeRec.Header().Get("Content-Range") != "bytes 0-1/11" ||
+		probeRec.Header().Get("Content-Length") != "2" {
 		t.Fatalf("probe = %d %q %v", probeRec.Code, probeRec.Body.String(), probeRec.Header())
 	}
 	runs, err := os.ReadFile(counter)
