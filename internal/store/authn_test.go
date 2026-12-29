@@ -100,6 +100,20 @@ func TestAuthInvites(t *testing.T) {
 	if got.Uses != 2 || got.UsedBy != user.ID || got.UsedAt == "" {
 		t.Fatalf("consumed invite = %+v", got)
 	}
+	listed, err = st.ListInvites(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var consumed *AuthInvite
+	for i := range listed {
+		if listed[i].TokenHash == "h1" {
+			consumed = &listed[i]
+			break
+		}
+	}
+	if consumed == nil || consumed.UsedBy != user.ID || consumed.UsedByName != user.Username {
+		t.Fatalf("listed consumed invite = %+v", consumed)
+	}
 
 	// Unlimited uses.
 	for i := 0; i < 3; i++ {

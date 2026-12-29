@@ -20,6 +20,8 @@ type AuthInvite struct {
 	CreatedAt string
 	UsedBy    string
 	UsedAt    string
+	// UsedByName is the username of UsedBy, populated by ListInvites for display.
+	UsedByName string
 }
 
 type Passkey struct {
@@ -148,20 +150,27 @@ func scanAuthInvite(scanner interface{ Scan(...any) error }) (*AuthInvite, error
 
 func (s *Store) ListInvites(ctx context.Context) ([]AuthInvite, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`select id, token_hash, created_by, purpose, is_admin, expires_at,
-		        max_uses, uses, revoked_at, created_at, used_by, used_at
-		   from auth_invite order by created_at desc`)
+		`select a.id, a.token_hash, a.created_by, a.purpose, a.is_admin, a.expires_at,
+		        a.max_uses, a.uses, a.revoked_at, a.created_at, a.used_by, a.used_at,
+		        coalesce(u.username, '')
+		   from auth_invite a
+		   left join user u on u.id = a.used_by
+		  order by a.created_at desc`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []AuthInvite
 	for rows.Next() {
-		inv, err := scanAuthInvite(rows)
-		if err != nil {
+		var inv AuthInvite
+		var isAdmin int
+		if err := rows.Scan(&inv.ID, &inv.TokenHash, &inv.CreatedBy, &inv.Purpose, &isAdmin,
+			&inv.ExpiresAt, &inv.MaxUses, &inv.Uses, &inv.RevokedAt, &inv.CreatedAt,
+			&inv.UsedBy, &inv.UsedAt, &inv.UsedByName); err != nil {
 			return nil, err
 		}
-		out = append(out, *inv)
+		inv.IsAdmin = isAdmin != 0
+		out = append(out, inv)
 	}
 	return out, rows.Err()
 }

@@ -65,11 +65,15 @@ func (s *Server) handleInvites(w http.ResponseWriter, r *http.Request) {
 			if len(prefix) > 8 {
 				prefix = prefix[:8]
 			}
+			usedBy := inv.UsedByName
+			if usedBy == "" {
+				usedBy = inv.UsedBy
+			}
 			out = append(out, inviteJSON{
 				ID: inv.ID, Prefix: prefix, Purpose: inv.Purpose, IsAdmin: inv.IsAdmin,
 				ExpiresAt: inv.ExpiresAt, MaxUses: inv.MaxUses, Uses: inv.Uses,
 				Revoked: inv.RevokedAt != "", CreatedAt: inv.CreatedAt,
-				UsedBy: inv.UsedBy, UsedAt: inv.UsedAt,
+				UsedBy: usedBy, UsedAt: inv.UsedAt,
 			})
 		}
 		writeJSON(w, http.StatusOK, out)
