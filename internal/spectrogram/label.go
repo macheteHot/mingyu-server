@@ -53,9 +53,12 @@ type Metadata struct {
 // key returns a short stable hash used in the cache file name so metadata,
 // cover or quality changes generate a fresh image instead of reusing a stale one.
 func (m Metadata) key() string {
+	// Bump renderVersion whenever the visual layout changes so previously
+	// cached PNGs are regenerated instead of served with the old design.
+	const renderVersion = "card-v2"
 	h := sha256.New()
-	_, _ = fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%s\x00%d\x00%d\x00%d\x00%d\x00%.3f\x00%d\x00%s\x00%s\x00%s\x00",
-		m.Title, m.Artist, m.Album, m.CoverVersion,
+	_, _ = fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%s\x00%s\x00%d\x00%d\x00%d\x00%d\x00%.3f\x00%d\x00%s\x00%s\x00%s\x00",
+		renderVersion, m.Title, m.Artist, m.Album, m.CoverVersion,
 		m.Audio.Codec, m.Audio.BitDepth, m.Audio.SampleRate, m.Audio.BitRate, m.Audio.Channels,
 		m.Audio.Duration, m.Audio.Year, m.Audio.Genre, m.Audio.QualityVerdict, m.Audio.QualityLabel)
 	return hex.EncodeToString(h.Sum(nil))[:12]
@@ -328,7 +331,7 @@ func annotateSpectrogram(src []byte, meta Metadata) []byte {
 
 	const headerH = 92
 	const padX = 28
-	const coverSize = 76
+	const coverSize = 64
 	const brandLogoSize = 38
 	const brandGap = 10
 	const brandName = "Mingyu"
@@ -396,7 +399,7 @@ func annotateSpectrogram(src []byte, meta Metadata) []byte {
 	if cover, ok := loadCover(meta.CoverPath); ok {
 		coverX := 24
 		coverY := (headerH - coverSize) / 2
-		drawRoundedImage(dst, cover, coverX, coverY, coverSize, 10)
+		drawRoundedImage(dst, cover, coverX, coverY, coverSize, 9)
 		textX = coverX + coverSize + 20
 	}
 

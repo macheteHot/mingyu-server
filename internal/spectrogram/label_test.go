@@ -89,7 +89,7 @@ func TestAnnotateSpectrogramAddsHeader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := covered.At(24+38, 8+38)
+	c := covered.At(24+32, 14+32)
 	r, g, b, _ := c.RGBA()
 	if r>>8 < 200 || g>>8 > 50 || b>>8 > 50 {
 		t.Fatalf("cover pixel = %v, want red", c)
