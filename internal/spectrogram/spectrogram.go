@@ -133,7 +133,7 @@ func Serve(w http.ResponseWriter, r *http.Request, dataPath, trackID, audioPath 
 		cmdCtx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 		cmd := exec.CommandContext(cmdCtx, "ffmpeg", "-v", "error", "-y",
 			"-i", audioPath,
-			"-lavfi", "showspectrumpic=s=1400x650:legend=1:scale=log",
+			"-lavfi", "showspectrumpic=s=2800x1300:legend=1:scale=log",
 			"-frames:v", "1", tmpPath)
 		out, runErr := cmd.CombinedOutput()
 		cancel()

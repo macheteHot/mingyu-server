@@ -55,7 +55,7 @@ type Metadata struct {
 func (m Metadata) key() string {
 	// Bump renderVersion whenever the visual layout changes so previously
 	// cached PNGs are regenerated instead of served with the old design.
-	const renderVersion = "card-v5"
+	const renderVersion = "card-v6"
 	h := sha256.New()
 	_, _ = fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%s\x00%s\x00%d\x00%d\x00%d\x00%d\x00%.3f\x00%d\x00%s\x00%s\x00%s\x00",
 		renderVersion, m.Title, m.Artist, m.Album, m.CoverVersion,
@@ -170,30 +170,58 @@ func loadBrandLogo() image.Image {
 
 func parseLabelFont(data []byte) *sfnt.Font {
 	if coll, err := opentype.ParseCollection(data); err == nil && coll.NumFonts() > 0 {
-		var fallback *sfnt.Font
+		var best *sfnt.Font
+		bestScore := math.MinInt
 		for i := 0; i < coll.NumFonts(); i++ {
 			f, err := coll.Font(i)
 			if err != nil {
 				continue
 			}
-			if fallback == nil {
-				fallback = f
-			}
 			var buf sfnt.Buffer
 			family, _ := f.Name(&buf, sfnt.NameIDFamily)
-			lower := strings.ToLower(family)
-			if strings.Contains(lower, "sc") || strings.Contains(lower, "gb") || strings.Contains(lower, "simplified") {
-				return f
+			if score := fontFamilyScore(family); best == nil || score > bestScore {
+				best, bestScore = f, score
 			}
 		}
-		if fallback != nil {
-			return fallback
+		if best != nil {
+			return best
 		}
 	}
 	if f, err := opentype.Parse(data); err == nil {
 		return f
 	}
 	return nil
+}
+
+// fontFamilyScore prefers upright Simplified Chinese sans families in a TTC
+// and rejects monospace variants such as "Noto Sans Mono CJK SC".
+func fontFamilyScore(family string) int {
+	l := strings.ToLower(strings.TrimSpace(family))
+	if l == "" {
+		return -1000
+	}
+	score := 0
+	if strings.Contains(l, "sans") {
+		score += 10
+	}
+	if strings.Contains(l, "noto") {
+		score += 5
+	}
+	if strings.Contains(l, "cjk") || strings.Contains(l, "source han") {
+		score += 5
+	}
+	if strings.Contains(l, "sc") || strings.Contains(l, "gb") ||
+		strings.Contains(l, "simplified") || strings.Contains(l, "heiti") ||
+		strings.Contains(l, "pingfang") {
+		score += 50
+	}
+	if strings.Contains(l, "serif") {
+		score -= 5
+	}
+	if strings.Contains(l, "mono") {
+		score -= 200
+	}
+	return score
 }
 
 func formatAudioSpecs(info AudioInfo) string {
@@ -329,22 +357,31 @@ func annotateSpectrogram(src []byte, meta Metadata) []byte {
 		return src
 	}
 
-	const headerH = 92
-	const padX = 28
-	const coverSize = 64
-	const brandLogoSize = 38
-	const brandGap = 10
-	const brandName = "Mingyu"
-
-	const framePadX = 24
-	const frameGapTop = 16
-	const framePadBottom = 18
-	const cardRadius = 12
-	const cardInnerPad = 12
-
 	bounds := img.Bounds()
 	width, height := bounds.Dx(), bounds.Dy()
-	if width <= padX*2 || height <= 0 {
+	if width <= 0 || height <= 0 {
+		return src
+	}
+	// All layout metrics are authored for a 1682px-wide spectrogram and
+	// scaled proportionally so 2x renders stay crisp in the Web UI.
+	scale := float64(width) / 1682.0
+	sp := func(v float64) int { return int(math.Round(v * scale)) }
+	sf := func(v float64) float64 { return v * scale }
+
+	headerH := sp(92)
+	padX := sp(28)
+	coverSize := sp(64)
+	brandLogoSize := sp(38)
+	brandGap := sp(10)
+	const brandName = "Mingyu"
+
+	framePadX := sp(24)
+	frameGapTop := sp(16)
+	framePadBottom := sp(18)
+	cardRadius := sp(12)
+	cardInnerPad := sp(12)
+
+	if width <= padX*2 {
 		return src
 	}
 	cardW := width - framePadX*2
@@ -372,12 +409,16 @@ func annotateSpectrogram(src []byte, meta Metadata) []byte {
 		title, subtitle = subtitle, ""
 	}
 
-	titleFace, err := opentype.NewFace(sfntFont, &opentype.FaceOptions{Size: 27, DPI: 72, Hinting: font.HintingFull})
+	titleFont := loadBrandFont()
+	if titleFont == nil {
+		titleFont = sfntFont
+	}
+	titleFace, err := opentype.NewFace(titleFont, &opentype.FaceOptions{Size: sf(27), DPI: 72, Hinting: font.HintingFull})
 	if err != nil {
 		return src
 	}
 	defer titleFace.Close()
-	subFace, err := opentype.NewFace(sfntFont, &opentype.FaceOptions{Size: 17, DPI: 72, Hinting: font.HintingFull})
+	subFace, err := opentype.NewFace(sfntFont, &opentype.FaceOptions{Size: sf(17), DPI: 72, Hinting: font.HintingFull})
 	if err != nil {
 		return src
 	}
@@ -393,14 +434,14 @@ func annotateSpectrogram(src []byte, meta Metadata) []byte {
 	scaled := image.NewRGBA(image.Rect(0, 0, contentW, contentH))
 	draw.CatmullRom.Scale(scaled, scaled.Bounds(), img, bounds, draw.Src, nil)
 	draw.Draw(dst, image.Rect(cardX+cardInnerPad, cardY+cardInnerPad, cardX+cardInnerPad+contentW, cardY+cardInnerPad+contentH), scaled, image.Point{}, draw.Src)
-	strokeRoundedRect(dst, cardX, cardY, cardW, cardH, cardRadius, color.RGBA{R: 52, G: 132, B: 128, A: 255}, 0.75, 0.72)
+	strokeRoundedRect(dst, cardX, cardY, cardW, cardH, cardRadius, color.RGBA{R: 52, G: 132, B: 128, A: 255}, 0.75*scale, 0.72)
 
 	textX := padX
 	if cover, ok := loadCover(meta.CoverPath); ok {
-		coverX := 24
+		coverX := sp(24)
 		coverY := (headerH - coverSize) / 2
-		drawRoundedImage(dst, cover, coverX, coverY, coverSize, 9)
-		textX = coverX + coverSize + 20
+		drawRoundedImage(dst, cover, coverX, coverY, coverSize, sp(9))
+		textX = coverX + coverSize + sp(20)
 	}
 
 	brandFontObj := loadBrandFont()
@@ -410,7 +451,7 @@ func annotateSpectrogram(src []byte, meta Metadata) []byte {
 	brandBaseline := 0
 	brandVisible := false
 	if brandFontObj != nil {
-		if face, faceErr := opentype.NewFace(brandFontObj, &opentype.FaceOptions{Size: 22, DPI: 72, Hinting: font.HintingFull}); faceErr == nil {
+		if face, faceErr := opentype.NewFace(brandFontObj, &opentype.FaceOptions{Size: sf(22), DPI: 72, Hinting: font.HintingFull}); faceErr == nil {
 			brandFace = face
 			defer brandFace.Close()
 			brandTextWidth = font.MeasureString(brandFace, brandName).Ceil()
@@ -418,14 +459,14 @@ func annotateSpectrogram(src []byte, meta Metadata) []byte {
 			brandLogoX = brandTextX - brandGap - brandLogoSize
 			metrics := brandFace.Metrics()
 			brandBaseline = (headerH + metrics.Ascent.Ceil() - metrics.Descent.Ceil()) / 2
-			if brandLogoX > textX+260 {
+			if brandLogoX > textX+sp(260) {
 				brandVisible = true
 			}
 		}
 	}
 	rightBound := width - padX
 	if brandVisible {
-		rightBound = brandLogoX - 24
+		rightBound = brandLogoX - sp(24)
 	} else {
 		brandFace = nil
 	}
@@ -438,14 +479,14 @@ func annotateSpectrogram(src []byte, meta Metadata) []byte {
 	hasSecondary := tagText != "" || metaLine != ""
 	var specFace font.Face
 	if specsLine != "" {
-		if face, faceErr := opentype.NewFace(sfntFont, &opentype.FaceOptions{Size: 20, DPI: 72, Hinting: font.HintingFull}); faceErr == nil {
+		if face, faceErr := opentype.NewFace(sfntFont, &opentype.FaceOptions{Size: sf(20), DPI: 72, Hinting: font.HintingFull}); faceErr == nil {
 			specFace = face
 			defer specFace.Close()
 		}
 	}
 	var centerMetaFace font.Face
 	if hasSecondary {
-		if face, faceErr := opentype.NewFace(sfntFont, &opentype.FaceOptions{Size: 15, DPI: 72, Hinting: font.HintingFull}); faceErr == nil {
+		if face, faceErr := opentype.NewFace(sfntFont, &opentype.FaceOptions{Size: sf(15), DPI: 72, Hinting: font.HintingFull}); faceErr == nil {
 			centerMetaFace = face
 			defer centerMetaFace.Close()
 		} else {
@@ -455,11 +496,11 @@ func annotateSpectrogram(src []byte, meta Metadata) []byte {
 
 	centerMaxW := 0
 	if specsLine != "" || hasSecondary {
-		leftMinRight := textX + 180
+		leftMinRight := textX + sp(180)
 		if leftAvail := width/2 - leftMinRight; leftAvail > 0 {
 			centerMaxW = leftAvail * 2
 		}
-		if rightAvail := rightBound - 16 - width/2; rightAvail > 0 {
+		if rightAvail := rightBound - sp(16) - width/2; rightAvail > 0 {
 			if rightBoundW := rightAvail * 2; centerMaxW == 0 || rightBoundW < centerMaxW {
 				centerMaxW = rightBoundW
 			}
@@ -468,8 +509,8 @@ func annotateSpectrogram(src []byte, meta Metadata) []byte {
 		}
 	}
 
-	const pillPad = 11
-	const pillGap = 12
+	pillPad := sp(11)
+	pillGap := sp(12)
 	specsText := ""
 	metaText := ""
 	metaTextIndent := 0
@@ -503,7 +544,7 @@ func annotateSpectrogram(src []byte, meta Metadata) []byte {
 	centerLeft := (width - centerW) / 2
 	leftMaxRight := rightBound
 	if centerW > 0 {
-		leftMaxRight = centerLeft - 24
+		leftMaxRight = centerLeft - sp(24)
 	}
 	maxWidth := leftMaxRight - textX
 	if maxWidth < 0 {
@@ -516,7 +557,7 @@ func annotateSpectrogram(src []byte, meta Metadata) []byte {
 		Dst:  dst,
 		Src:  image.NewUniform(color.RGBA{R: 237, G: 245, B: 244, A: 255}),
 		Face: titleFace,
-		Dot:  fixed.P(textX, 42),
+		Dot:  fixed.P(textX, sp(42)),
 	}
 	if titleText != "" {
 		titleDrawer.DrawString(titleText)
@@ -526,15 +567,15 @@ func annotateSpectrogram(src []byte, meta Metadata) []byte {
 			Dst:  dst,
 			Src:  image.NewUniform(color.RGBA{R: 157, G: 180, B: 186, A: 255}),
 			Face: subFace,
-			Dot:  fixed.P(textX, 71),
+			Dot:  fixed.P(textX, sp(71)),
 		}
 		subDrawer.DrawString(subText)
 	}
 
 	if centerW > 0 {
-		specBaseline := 39
+		specBaseline := sp(39)
 		if !hasSecondary {
-			specBaseline = 54
+			specBaseline = sp(54)
 		}
 		if specsText != "" && specFace != nil {
 			specW := font.MeasureString(specFace, specsText).Ceil()
@@ -552,18 +593,18 @@ func annotateSpectrogram(src []byte, meta Metadata) []byte {
 				rowW += font.MeasureString(centerMetaFace, metaText).Ceil()
 			}
 			rowX := centerLeft + (centerW-rowW)/2
-			metaBaseline := 70
-			pillY := 52
+			metaBaseline := sp(70)
+			pillY := sp(52)
 			if specsText == "" {
-				metaBaseline = 58
-				pillY = 40
+				metaBaseline = sp(58)
+				pillY = sp(40)
 			}
 			if tagText != "" {
 				tagW := font.MeasureString(centerMetaFace, tagText).Ceil()
 				pillW := tagW + pillPad*2
 				pal := qualityPalette(meta.Audio.QualityVerdict)
-				fillRoundedRect(dst, rowX, pillY, pillW, 25, 12, pal.fill)
-				strokeRoundedRect(dst, rowX, pillY, pillW, 25, 12, pal.stroke, 0.75, 1)
+				fillRoundedRect(dst, rowX, pillY, pillW, sp(25), sp(12), pal.fill)
+				strokeRoundedRect(dst, rowX, pillY, pillW, sp(25), sp(12), pal.stroke, 0.75*scale, 1)
 				tagDrawer := &font.Drawer{
 					Dst:  dst,
 					Src:  image.NewUniform(pal.text),
@@ -587,7 +628,7 @@ func annotateSpectrogram(src []byte, meta Metadata) []byte {
 
 	if brandFace != nil {
 		if logo := loadBrandLogo(); logo != nil {
-			drawRoundedImage(dst, logo, brandLogoX, (headerH-brandLogoSize)/2, brandLogoSize, 9)
+			drawRoundedImage(dst, logo, brandLogoX, (headerH-brandLogoSize)/2, brandLogoSize, sp(9))
 		}
 		brandDrawer := &font.Drawer{
 			Dst:  dst,

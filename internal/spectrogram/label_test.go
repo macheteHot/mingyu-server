@@ -32,7 +32,7 @@ func TestMetadataKeyChangesWithSongInfo(t *testing.T) {
 
 func TestAnnotateSpectrogramAddsHeader(t *testing.T) {
 	var buf bytes.Buffer
-	src := image.NewRGBA(image.Rect(0, 0, 1400, 650))
+	src := image.NewRGBA(image.Rect(0, 0, 1682, 778))
 	for i := range src.Pix {
 		if i%4 == 3 {
 			src.Pix[i] = 255
@@ -60,10 +60,10 @@ func TestAnnotateSpectrogramAddsHeader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 1400x650 source: card width 1352, inner width 1328, scaled height 617,
-	// card height 641, canvas height = 92 + 16 + 641 + 18 = 767.
-	if got := img.Bounds().Dy(); got != 767 {
-		t.Fatalf("annotated height = %d, want 767", got)
+	// 1682x778 source at scale 1: content 1610x745, card height 769,
+	// canvas height = 92 + 16 + 769 + 18 = 895.
+	if got := img.Bounds().Dy(); got != 895 {
+		t.Fatalf("annotated height = %d, want 895", got)
 	}
 
 	cover := image.NewRGBA(image.Rect(0, 0, 300, 200))
@@ -99,6 +99,15 @@ func TestAnnotateSpectrogramAddsHeader(t *testing.T) {
 	}
 	if _, _, _, a := covered.At(covered.Bounds().Dx()/2, 10).RGBA(); a != 0xffff {
 		t.Fatalf("header alpha = %d, want opaque", a)
+	}
+}
+
+func TestFontFamilyScorePrefersSimplifiedSans(t *testing.T) {
+	sansSC := fontFamilyScore("Noto Sans CJK SC")
+	monoSC := fontFamilyScore("Noto Sans Mono CJK SC")
+	serifTC := fontFamilyScore("Noto Serif CJK TC")
+	if sansSC <= monoSC || sansSC <= serifTC {
+		t.Fatalf("scores sansSC=%d monoSC=%d serifTC=%d", sansSC, monoSC, serifTC)
 	}
 }
 
