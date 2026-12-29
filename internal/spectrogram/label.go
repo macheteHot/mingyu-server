@@ -55,7 +55,7 @@ type Metadata struct {
 func (m Metadata) key() string {
 	// Bump renderVersion whenever the visual layout changes so previously
 	// cached PNGs are regenerated instead of served with the old design.
-	const renderVersion = "card-v3"
+	const renderVersion = "card-v4"
 	h := sha256.New()
 	_, _ = fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%s\x00%s\x00%d\x00%d\x00%d\x00%d\x00%.3f\x00%d\x00%s\x00%s\x00%s\x00",
 		renderVersion, m.Title, m.Artist, m.Album, m.CoverVersion,
@@ -598,7 +598,7 @@ func annotateSpectrogram(src []byte, meta Metadata) []byte {
 		brandDrawer.DrawString(brandName)
 	}
 
-	maskOuterCorners(dst, 18)
+	maskOuterCorners(dst, cardRadius)
 
 	var out bytes.Buffer
 	if err := png.Encode(&out, dst); err != nil {
