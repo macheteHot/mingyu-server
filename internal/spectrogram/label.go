@@ -55,7 +55,7 @@ type Metadata struct {
 func (m Metadata) key() string {
 	// Bump renderVersion whenever the visual layout changes so previously
 	// cached PNGs are regenerated instead of served with the old design.
-	const renderVersion = "card-v6"
+	const renderVersion = "card-v7"
 	h := sha256.New()
 	_, _ = fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%s\x00%s\x00%d\x00%d\x00%d\x00%d\x00%.3f\x00%d\x00%s\x00%s\x00%s\x00",
 		renderVersion, m.Title, m.Artist, m.Album, m.CoverVersion,
@@ -676,31 +676,78 @@ func drawRoundedImage(dst *image.RGBA, src image.Image, x, y, size, radius int) 
 	scaled := image.NewRGBA(image.Rect(0, 0, size, size))
 	draw.CatmullRom.Scale(scaled, scaled.Bounds(), src, image.Rect(sx, sy, sx+side, sy+side), draw.Src, nil)
 
-	// Soften the rounded corners with a signed-distance coverage mask.
-	w := float64(size)
-	r := float64(radius)
 	for py := 0; py < size; py++ {
 		for px := 0; px < size; px++ {
-			outside := roundedRectOutside(float64(px)+0.5, float64(py)+0.5, w, w, r)
-			cov := 0.5 - outside
+			cov := roundedRectCoverage(float64(px), float64(py), float64(size), float64(size), float64(radius))
 			if cov <= 0 {
-				scaled.SetRGBA(px, py, color.RGBA{})
 				continue
 			}
-			if cov >= 1 {
+			si := scaled.PixOffset(px, py)
+			di := dst.PixOffset(x+px, y+py)
+			if di < 0 || di+3 >= len(dst.Pix) {
 				continue
 			}
-			i := scaled.PixOffset(px, py)
-			scaled.Pix[i+3] = uint8(float64(scaled.Pix[i+3])*cov + 0.5)
+			blendSourceOver(dst.Pix[di:di+4], scaled.Pix[si], scaled.Pix[si+1], scaled.Pix[si+2], scaled.Pix[si+3], cov)
 		}
 	}
-	draw.Draw(dst, image.Rect(x, y, x+size, y+size), scaled, image.Point{}, draw.Over)
 }
 
 func roundedRectOutside(x, y, w, h, r float64) float64 {
 	qx := math.Abs(x-w/2) - (w/2 - r)
 	qy := math.Abs(y-h/2) - (h/2 - r)
 	return math.Hypot(math.Max(qx, 0), math.Max(qy, 0)) + math.Min(math.Max(qx, qy), 0) - r
+}
+
+// roundedRectCoverage returns subpixel coverage using 4x4 supersampling so
+// rounded thumbnails, pills and card corners stay smooth.
+func roundedRectCoverage(x, y, w, h, r float64) float64 {
+	outside := roundedRectOutside(x+0.5, y+0.5, w, h, r)
+	if outside <= -1 {
+		return 1
+	}
+	if outside >= 1 {
+		return 0
+	}
+	const samples = 4
+	inside := 0
+	for sy := 0; sy < samples; sy++ {
+		fy := y + (float64(sy)+0.5)/samples
+		for sx := 0; sx < samples; sx++ {
+			fx := x + (float64(sx)+0.5)/samples
+			if roundedRectOutside(fx, fy, w, h, r) <= 0 {
+				inside++
+			}
+		}
+	}
+	return float64(inside) / float64(samples*samples)
+}
+
+func roundedRectRingCoverage(x, y, w, h, r, thickness float64) float64 {
+	const samples = 4
+	inside := 0
+	for sy := 0; sy < samples; sy++ {
+		fy := y + (float64(sy)+0.5)/samples
+		for sx := 0; sx < samples; sx++ {
+			fx := x + (float64(sx)+0.5)/samples
+			outside := roundedRectOutside(fx, fy, w, h, r)
+			if outside <= 0 && outside >= -thickness {
+				inside++
+			}
+		}
+	}
+	return float64(inside) / float64(samples*samples)
+}
+
+func blendSourceOver(dstPix []uint8, r, g, b, a uint8, cov float64) {
+	if cov <= 0 {
+		return
+	}
+	alpha := (float64(a) / 255) * cov
+	inv := 1 - alpha
+	dstPix[0] = uint8(float64(r)*cov + float64(dstPix[0])*inv + 0.5)
+	dstPix[1] = uint8(float64(g)*cov + float64(dstPix[1])*inv + 0.5)
+	dstPix[2] = uint8(float64(b)*cov + float64(dstPix[2])*inv + 0.5)
+	dstPix[3] = 255
 }
 
 func clamp01(v float64) float64 {
@@ -731,33 +778,48 @@ func blendOver(dst *image.RGBA, index int, c color.RGBA, opacity float64) {
 func maskOuterCorners(dst *image.RGBA, radius int) {
 	bounds := dst.Bounds()
 	w, h := bounds.Dx(), bounds.Dy()
-	for py := 0; py < h; py++ {
-		for px := 0; px < w; px++ {
-			if px >= radius && px < w-radius {
-				py0 := 0
-				if py >= radius && py < h-radius {
-					py0 = py
-				}
-				if py0 == py {
+	r := radius
+	if r <= 0 {
+		return
+	}
+	apply := func(x0, y0, x1, y1 int) {
+		for py := y0; py < y1; py++ {
+			for px := x0; px < x1; px++ {
+				cov := roundedRectCoverage(float64(px), float64(py), float64(w), float64(h), float64(r))
+				if cov >= 1 {
 					continue
 				}
+				i := dst.PixOffset(bounds.Min.X+px, bounds.Min.Y+py)
+				if cov <= 0 {
+					dst.Pix[i], dst.Pix[i+1], dst.Pix[i+2], dst.Pix[i+3] = 0, 0, 0, 0
+					continue
+				}
+				// image.RGBA stores premultiplied alpha.
+				dst.Pix[i] = uint8(float64(dst.Pix[i])*cov + 0.5)
+				dst.Pix[i+1] = uint8(float64(dst.Pix[i+1])*cov + 0.5)
+				dst.Pix[i+2] = uint8(float64(dst.Pix[i+2])*cov + 0.5)
+				dst.Pix[i+3] = uint8(float64(dst.Pix[i+3])*cov + 0.5)
 			}
-			outside := roundedRectOutside(float64(px)+0.5, float64(py)+0.5, float64(w), float64(h), float64(radius))
-			cov := clamp01(0.5 - outside)
-			if cov >= 1 {
-				continue
-			}
-			i := dst.PixOffset(bounds.Min.X+px, bounds.Min.Y+py)
-			dst.Pix[i+3] = uint8(float64(dst.Pix[i+3])*cov + 0.5)
 		}
 	}
+	// Only the four corner squares can fall outside the rounded outline.
+	apply(0, 0, r, r)
+	apply(w-r, 0, w, r)
+	apply(0, h-r, r, h)
+	apply(w-r, h-r, w, h)
 }
 
 func fillRoundedRect(dst *image.RGBA, x, y, w, h, radius int, c color.RGBA) {
 	for py := 0; py < h; py++ {
 		for px := 0; px < w; px++ {
 			outside := roundedRectOutside(float64(px)+0.5, float64(py)+0.5, float64(w), float64(h), float64(radius))
-			cov := clamp01(0.5 - outside)
+			if outside >= 1 {
+				continue
+			}
+			cov := 1.0
+			if outside > -1 {
+				cov = roundedRectCoverage(float64(px), float64(py), float64(w), float64(h), float64(radius))
+			}
 			if cov <= 0 {
 				continue
 			}
@@ -770,10 +832,14 @@ func strokeRoundedRect(dst *image.RGBA, x, y, w, h, radius int, c color.RGBA, ha
 	if halfWidth <= 0 {
 		return
 	}
+	thickness := halfWidth * 2
 	for py := 0; py < h; py++ {
 		for px := 0; px < w; px++ {
 			outside := roundedRectOutside(float64(px)+0.5, float64(py)+0.5, float64(w), float64(h), float64(radius))
-			ring := clamp01(0.5 - (math.Abs(outside+halfWidth) - halfWidth))
+			if outside > 1 || outside < -thickness-1 {
+				continue
+			}
+			ring := roundedRectRingCoverage(float64(px), float64(py), float64(w), float64(h), float64(radius), thickness)
 			if ring <= 0 {
 				continue
 			}
