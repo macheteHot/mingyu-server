@@ -84,7 +84,7 @@ type Headerer interface {
 // A source backend without this capability simply does not implement
 // this interface; a source without it is skipped, not treated as an error.
 type LyricProvider interface {
-	Lyrics(ctx context.Context, id string) (string, error)
+	Lyrics(ctx context.Context, id, songID string) (string, error)
 }
 
 // Chain routes each capability to the first backend that supports it and

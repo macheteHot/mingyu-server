@@ -171,7 +171,7 @@ func (s *Service) albumCoversFromSource(ctx context.Context, src MetadataSource,
 		}
 		searchCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 		results, err := pluginClientFor(searchCtx, s, rt.cfg).MetadataSearch(
-			searchCtx, t.Title, artist, albumName, int(t.Duration+0.5), 5)
+			searchCtx, t.ID, t.Title, artist, albumName, int(t.Duration+0.5), 5)
 		cancel()
 		if err != nil {
 			continue

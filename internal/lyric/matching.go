@@ -17,6 +17,7 @@ import (
 // QueryFor builds the lookup metadata from a track row.
 func (s *Service) QueryFor(t store.Track) Query {
 	return Query{
+		SongID:   t.ID,
 		Title:    t.Title,
 		Artist:   t.ArtistName,
 		Album:    t.AlbumName,
@@ -121,7 +122,7 @@ func (s *Service) SearchCandidates(ctx context.Context, q Query, originType, ori
 		out = append(out, r)
 	}
 	if strings.TrimSpace(originType) != "" && strings.TrimSpace(originID) != "" && s.sourceLyrics != nil {
-		if text, err := s.sourceLyrics(ctx, originType, originID); err == nil {
+		if text, err := s.sourceLyrics(ctx, originType, originID, q.SongID); err == nil {
 			appendResult(Result{
 				Source: originType, RemoteID: originID,
 				Title: q.Title, Artist: q.Artist, Album: q.Album, Duration: q.Duration,
@@ -212,7 +213,7 @@ func (s *Service) matchWith(ctx context.Context, t store.Track, scope matchScope
 		return nil, err
 	}
 	if scope != matchLocal && t.OriginType != "" && s.sourceLyrics != nil {
-		if text, srcErr := s.sourceLyrics(ctx, t.OriginType, t.OriginID); srcErr == nil {
+		if text, srcErr := s.sourceLyrics(ctx, t.OriginType, t.OriginID, t.ID); srcErr == nil {
 			if content, synced := Normalize(text); content != "" && (!syncedOnly || synced) {
 				return &Result{
 					Source: t.OriginType, RemoteID: t.OriginID,

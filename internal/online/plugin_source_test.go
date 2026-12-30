@@ -296,7 +296,7 @@ func TestPluginSourceStreamFallbackAndAdmin(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "audio.webm")); err != nil {
 		t.Fatal("stream fallback did not produce audio.webm")
 	}
-	text, err := src.Lyrics(ctx, "song1")
+	text, err := src.Lyrics(ctx, "song1", "so-test")
 	if err != nil || text != "[00:00.00]hi" {
 		t.Fatalf("lyrics = %q err %v", text, err)
 	}

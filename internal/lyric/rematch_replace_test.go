@@ -159,7 +159,7 @@ func TestRebuildAfterReplaceUsesSourcePluginLyric(t *testing.T) {
 		t.Fatal(err)
 	}
 	var gotOrigin, gotID string
-	svc.sourceLyrics = func(_ context.Context, originType, originID string) (string, error) {
+	svc.sourceLyrics = func(_ context.Context, originType, originID, songID string) (string, error) {
 		gotOrigin, gotID = originType, originID
 		return "[00:01.00]from source plugin\n", nil
 	}

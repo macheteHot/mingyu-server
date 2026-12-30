@@ -795,6 +795,17 @@ func lyricsBuildLayers(track *store.Track, stored *store.Lyric, mainContent, tra
 		// Unparsable single-layer text: keep serving it as plain lyrics.
 		main = []lyric.Line{{Value: strings.TrimSpace(mainContent)}}
 		synced = false
+	} else if track != nil {
+		filtered := make([]lyric.Line, 0, len(main))
+		for _, line := range main {
+			if lyric.IsTrackHeaderLine(line.Value, track.Title, track.ArtistName) {
+				continue
+			}
+			filtered = append(filtered, line)
+		}
+		if len(filtered) > 0 {
+			main = filtered
+		}
 	}
 	var translation []lyric.Line
 	if strings.TrimSpace(translationContent) != "" {

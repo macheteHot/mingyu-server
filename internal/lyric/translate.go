@@ -63,6 +63,27 @@ func isMetaLine(raw string) bool {
 	return lyricMetaRe.MatchString(strings.TrimSpace(raw))
 }
 
+// lyricCreditRe matches non-sung credit/metadata lines embedded in lyrics,
+// such as "作词 : 周杰伦", "曲：刀郎", "歌手：xxx", "制作人: ..." or the
+// JSON credit lines returned by some providers.
+var lyricCreditRe = regexp.MustCompile(`(?i)^(歌词|作词|填词|词|作曲|编曲|曲|歌手|演唱|原唱|翻唱|制作人|制作|监制|监制人|出品人|出品|发行|推广|策划|统筹|和声|和音|录音|混音|母带|吉他|贝斯|鼓|键盘|弦乐|导演|mv导演|词曲|op|sp|isrc|歌名|附注|语言|曲长)\s*[:：]`)
+
+var leadingPseudoStampRe = regexp.MustCompile(`^\[[0-9][^\]]*\]\s*`)
+
+// lyricNoiseRe matches non-lyric noise commonly embedded by scrapers: URLs,
+// domains, site watermarks, copyright notices and contact/QQ/WeChat ads.
+var lyricNoiseRe = regexp.MustCompile(`(?i)(https?://|www\.[a-z0-9-]+|\b[a-z0-9-]+\.(com|cn|net|org|cc|top|xyz|info|me|tv|io|co)(\b|/)|歌词来自|歌词来源|歌词网|歌词大全|lrc歌词|歌词下载|更多歌词|欢迎访问|版权所有|未经许可|不得转载|禁止转载|合作\s*qq|qq\s*[:：]?\s*\d{5,}|qq群|微信号?\s*[:：]?\s*[a-z0-9_-]{4,})`)
+
+func isCreditLine(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	trimmed = leadingPseudoStampRe.ReplaceAllString(trimmed, "")
+	if strings.HasPrefix(trimmed, "{") &&
+		(strings.Contains(trimmed, `"tx"`) || strings.Contains(trimmed, `"t":`)) {
+		return true
+	}
+	return lyricCreditRe.MatchString(trimmed) || lyricNoiseRe.MatchString(trimmed)
+}
+
 // splitStamps separates the leading timestamp prefix from the text of a line.
 // One line may carry several stamps ("[00:10.00][01:00.00]chorus"); the prefix
 // keeps them all so a translation line can repeat them.
@@ -90,7 +111,7 @@ func lineText(raw string) (prefix, text string, ok bool) {
 		return "", "", false
 	}
 	prefix, text = splitStamps(trimmed)
-	if text == "" {
+	if text == "" || isCreditLine(text) {
 		return "", "", false
 	}
 	return prefix, text, true
@@ -284,4 +305,23 @@ func cleanTranslation(s string) string {
 		s = string(runes[:400])
 	}
 	return s
+}
+
+// IsTrackHeaderLine detects the common non-sung "Title - Artist" header line
+// embedded in provider lyrics (for example "[00:00.00]Song (Movie Theme) - Artist").
+func IsTrackHeaderLine(text, title, artist string) bool {
+	t := strings.TrimSpace(text)
+	if t == "" || strings.TrimSpace(title) == "" {
+		return false
+	}
+	if !strings.Contains(t, " - ") && !strings.Contains(t, "－") && !strings.Contains(t, "—") {
+		return false
+	}
+	nt := normalizeText(t)
+	ntitle := normalizeText(title)
+	if nt == "" || ntitle == "" || !strings.Contains(nt, ntitle) {
+		return false
+	}
+	nartist := normalizeText(artist)
+	return nartist == "" || strings.Contains(nt, nartist)
 }

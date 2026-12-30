@@ -47,6 +47,10 @@ func Open(path string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("initializing database: %w", err)
 	}
+	if err := migrateRemoveLyricCalibration(tx); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("removing lyric calibration schema: %w", err)
+	}
 	if err := migrateInstrumentalVotes(tx); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("migrating instrumental votes: %w", err)

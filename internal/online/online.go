@@ -316,7 +316,7 @@ func (s *Service) httpClientForSource(ctx context.Context, name string, timeout 
 // Sources without the capability return an error; the lyric service then falls
 // back to configured plugin sources, so callers should treat it as a miss, not a
 // failure.
-func (s *Service) SourceLyrics(ctx context.Context, originType, originID string) (string, error) {
+func (s *Service) SourceLyrics(ctx context.Context, originType, originID, songID string) (string, error) {
 	chain := s.sources[originType]
 	if chain == nil {
 		return "", fmt.Errorf("未知来源 %s", originType)
@@ -327,7 +327,7 @@ func (s *Service) SourceLyrics(ctx context.Context, originType, originID string)
 		if !ok {
 			continue
 		}
-		text, err := lp.Lyrics(ctx, originID)
+		text, err := lp.Lyrics(ctx, originID, songID)
 		if err == nil && strings.TrimSpace(text) != "" {
 			return text, nil
 		}

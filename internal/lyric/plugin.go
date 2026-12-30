@@ -23,7 +23,7 @@ func (p *pluginProvider) Search(ctx context.Context, q Query, limit int) ([]Resu
 		proxy = p.proxyFor(ctx, p.cfg.ID)
 	}
 	client := plugin.NewClient(p.cfg, proxy).WithTimeout(20 * time.Second)
-	items, err := client.LyricsSearch(ctx, q.Title, q.Artist, q.Album, q.Duration, limit)
+	items, err := client.LyricsSearch(ctx, q.SongID, q.Title, q.Artist, q.Album, q.Duration, limit)
 	if err != nil {
 		if pe, ok := plugin.AsError(err); ok && pe.Code == "rate_limited" {
 			wait := time.Duration(pe.RetryAfter) * time.Second

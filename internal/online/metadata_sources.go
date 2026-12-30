@@ -148,7 +148,7 @@ func (s *Service) metadataLookup(ctx context.Context, t store.Track, artist, tit
 			continue
 		}
 		callCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
-		results, err := pluginClientFor(callCtx, s, rt.cfg).MetadataSearch(callCtx, title, artist, album, int(t.Duration+0.5), 5)
+		results, err := pluginClientFor(callCtx, s, rt.cfg).MetadataSearch(callCtx, t.ID, title, artist, album, int(t.Duration+0.5), 5)
 		cancel()
 		if err != nil || len(results) == 0 {
 			continue
@@ -203,7 +203,7 @@ func (s *Service) metadataCandidates(ctx context.Context, t store.Track, artist,
 			continue
 		}
 		callCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
-		results, err := pluginClientFor(callCtx, s, rt.cfg).MetadataSearch(callCtx, title, artist, album, int(t.Duration+0.5), 5)
+		results, err := pluginClientFor(callCtx, s, rt.cfg).MetadataSearch(callCtx, t.ID, title, artist, album, int(t.Duration+0.5), 5)
 		cancel()
 		if err != nil {
 			continue

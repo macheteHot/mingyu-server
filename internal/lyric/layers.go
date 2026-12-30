@@ -61,7 +61,7 @@ func plainLines(content string) []string {
 			continue
 		}
 		_, text := splitStamps(trimmed)
-		if text == "" {
+		if text == "" || isCreditLine(text) {
 			continue
 		}
 		out = append(out, text)

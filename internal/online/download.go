@@ -468,7 +468,7 @@ func (s *Service) applyLyrics(src Source, id string, t store.Track) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	if text, err := s.SourceLyrics(ctx, src.Def().Name, id); err == nil && strings.TrimSpace(text) != "" {
+	if text, err := s.SourceLyrics(ctx, src.Def().Name, id, t.ID); err == nil && strings.TrimSpace(text) != "" {
 		if err := s.lyrics.Apply(ctx, t, lyric.Result{Source: src.Def().Name, RemoteID: id, Content: text}); err != nil {
 			s.log.Warn("save source lyrics", "id", id, "err", err)
 		} else {

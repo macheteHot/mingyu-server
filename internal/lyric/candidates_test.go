@@ -8,7 +8,7 @@ import (
 func TestSearchCandidatesFiltersSortsAndLimits(t *testing.T) {
 	ctx := context.Background()
 	svc, _, _, _ := newTestService(t)
-	svc.sourceLyrics = func(context.Context, string, string) (string, error) {
+	svc.sourceLyrics = func(context.Context, string, string, string) (string, error) {
 		return "[00:01.00]source\n", nil
 	}
 	svc.providersOverride = []Provider{fakeProvider{results: []Result{

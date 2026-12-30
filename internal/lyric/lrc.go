@@ -50,7 +50,7 @@ func Lines(content string) []Line {
 			continue
 		}
 		text := strings.TrimSpace(raw[matches[len(matches)-1][1]:])
-		if text == "" {
+		if text == "" || isMetaLine(text) || isCreditLine(text) {
 			continue
 		}
 		for _, m := range matches {

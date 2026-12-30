@@ -75,6 +75,7 @@ type Result struct {
 
 // Query is the metadata used to find lyrics for a track.
 type Query struct {
+	SongID   string `json:"-"`
 	Title    string `json:"title"`
 	Artist   string `json:"artist"`
 	Album    string `json:"album"`
@@ -137,7 +138,7 @@ type Service struct {
 
 	// sourceLyrics asks the plugin source that owns a track for lyrics it
 	// ships itself, when the source has that capability.
-	sourceLyrics func(ctx context.Context, originType, originID string) (string, error)
+	sourceLyrics func(ctx context.Context, originType, originID, songID string) (string, error)
 
 	// translator turns foreign lyrics into bilingual text. It is nil when no
 	// model is configured; translation is then skipped and retried later.
@@ -213,7 +214,7 @@ func (s *Service) SetLrclibLocalDB(path string) {
 
 // SetSourceFetcher wires the online service's per-source lyric capability. The
 // lyric package cannot import online (online imports lyric for downloads).
-func (s *Service) SetSourceFetcher(f func(ctx context.Context, originType, originID string) (string, error)) {
+func (s *Service) SetSourceFetcher(f func(ctx context.Context, originType, originID, songID string) (string, error)) {
 	s.sourceLyrics = f
 }
 

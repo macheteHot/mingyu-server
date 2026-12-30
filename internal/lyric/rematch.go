@@ -212,7 +212,7 @@ func ordinaryLyricSource(source string) string {
 func (s *Service) replacementLyric(ctx context.Context, t store.Track) (replacementLyricCandidate, bool) {
 	if t.OriginType != "" && t.OriginID != "" && s.sourceLyrics != nil {
 		fetchCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		text, err := s.sourceLyrics(fetchCtx, t.OriginType, t.OriginID)
+		text, err := s.sourceLyrics(fetchCtx, t.OriginType, t.OriginID, t.ID)
 		cancel()
 		if err == nil && strings.TrimSpace(text) != "" {
 			if content, _ := Normalize(text); strings.TrimSpace(content) != "" {

@@ -353,9 +353,13 @@ func (c *Client) OpenStream(ctx context.Context, id, rangeHeader string) (*http.
 	return resp, nil
 }
 
-func (c *Client) SourceLyrics(ctx context.Context, id string) (LyricsResult, error) {
+func (c *Client) SourceLyrics(ctx context.Context, id, songID string) (LyricsResult, error) {
+	v := url.Values{"id": {id}}
+	if strings.TrimSpace(songID) != "" {
+		v.Set("song_id", songID)
+	}
 	var out LyricsResult
-	if err := c.getJSON(ctx, "/v1/source/lyrics", url.Values{"id": {id}}, &out); err != nil {
+	if err := c.getJSON(ctx, "/v1/source/lyrics", v, &out); err != nil {
 		return LyricsResult{}, err
 	}
 	return out, nil
@@ -401,7 +405,7 @@ func (c *Client) ArtistAvatar(ctx context.Context, name string, aliases []string
 	return resp, nil
 }
 
-func (c *Client) LyricsSearch(ctx context.Context, title, artist, album string, duration, limit int) ([]LyricsResult, error) {
+func (c *Client) LyricsSearch(ctx context.Context, songID, title, artist, album string, duration, limit int) ([]LyricsResult, error) {
 	var out struct {
 		Results []LyricsResult `json:"results"`
 	}
@@ -409,6 +413,9 @@ func (c *Client) LyricsSearch(ctx context.Context, title, artist, album string, 
 		"title":  {title},
 		"artist": {artist},
 		"album":  {album},
+	}
+	if strings.TrimSpace(songID) != "" {
+		v.Set("song_id", songID)
 	}
 	if duration > 0 {
 		v.Set("duration", strconv.Itoa(duration))
@@ -422,7 +429,7 @@ func (c *Client) LyricsSearch(ctx context.Context, title, artist, album string, 
 	return out.Results, nil
 }
 
-func (c *Client) LyricsGenerate(ctx context.Context, audioPath, title, artist, reference string) (LyricsResult, error) {
+func (c *Client) LyricsGenerate(ctx context.Context, audioPath, title, artist, reference, songID string) (LyricsResult, error) {
 	f, err := openMultipartFile(audioPath)
 	if err != nil {
 		return LyricsResult{}, err
@@ -437,7 +444,7 @@ func (c *Client) LyricsGenerate(ctx context.Context, audioPath, title, artist, r
 	if _, err := io.Copy(part, f); err != nil {
 		return LyricsResult{}, err
 	}
-	for k, v := range map[string]string{"title": title, "artist": artist, "reference": reference} {
+	for k, v := range map[string]string{"title": title, "artist": artist, "reference": reference, "song_id": songID} {
 		if v != "" {
 			if err := mw.WriteField(k, v); err != nil {
 				return LyricsResult{}, err
@@ -459,7 +466,7 @@ func (c *Client) LyricsGenerate(ctx context.Context, audioPath, title, artist, r
 	return out, nil
 }
 
-func (c *Client) MetadataSearch(ctx context.Context, title, artist, album string, duration, limit int) ([]MetadataResult, error) {
+func (c *Client) MetadataSearch(ctx context.Context, songID, title, artist, album string, duration, limit int) ([]MetadataResult, error) {
 	var out struct {
 		Results []MetadataResult `json:"results"`
 	}
@@ -467,6 +474,9 @@ func (c *Client) MetadataSearch(ctx context.Context, title, artist, album string
 		"title":  {title},
 		"artist": {artist},
 		"album":  {album},
+	}
+	if strings.TrimSpace(songID) != "" {
+		v.Set("song_id", songID)
 	}
 	if duration > 0 {
 		v.Set("duration", strconv.Itoa(duration))

@@ -64,7 +64,7 @@ func TestMatchUsesSourceLyrics(t *testing.T) {
 	track := setTrackMetadata(t, st, id, "七里香", 297)
 	track.OriginType = "other"
 	track.OriginID = "ot-2411c7mD"
-	svc.sourceLyrics = func(context.Context, string, string) (string, error) {
+	svc.sourceLyrics = func(context.Context, string, string, string) (string, error) {
 		return "[00:01.00]from other\n", nil
 	}
 	got, err := svc.Match(ctx, track)

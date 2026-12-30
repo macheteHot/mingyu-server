@@ -25,7 +25,6 @@ func TestLines(t *testing.T) {
 	content := "[ti:七里香]\n[ar:周杰伦]\n[00:28.95]故事的小黄花\n[00:32.380][01:02.10]重复行\n[00:00.000] 作词 : 周杰伦\n"
 	got := Lines(content)
 	want := []Line{
-		{Start: 0, Value: "作词 : 周杰伦"},
 		{Start: 28950, Value: "故事的小黄花"},
 		{Start: 32380, Value: "重复行"},
 		{Start: 62100, Value: "重复行"},
