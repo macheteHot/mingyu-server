@@ -220,6 +220,7 @@ type Service struct {
 	cleanCfgMu        sync.Mutex
 	cleanNotify       chan struct{}
 	artistCoverNotify chan struct{}
+	albumCoverNotify  chan struct{}
 	cleanActive       map[string]bool
 
 	previewMu sync.Mutex
@@ -272,6 +273,7 @@ func New(cfg config.External, dataDir, libraryDir string, st *store.Store, aiSvc
 		rankPending:       map[string]bool{},
 		cleanNotify:       make(chan struct{}, 1),
 		artistCoverNotify: make(chan struct{}, 1),
+		albumCoverNotify:  make(chan struct{}, 1),
 	}
 	// Load HTTP plugins. A plugin that fails to start is skipped; it never
 	// prevents the core from starting.

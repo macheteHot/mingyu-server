@@ -34,6 +34,9 @@ import {
   ThunderboltOutlined,
 } from '@ant-design/icons'
 import { ApiError, api } from './api'
+import { AdminCover } from './AdminCover'
+import { AlbumCoverLookup } from './AlbumCoverLookup'
+import { ArtistAvatarLookup } from './ArtistAvatarLookup'
 import { ArtistLinks } from './ArtistLinks'
 import { BatchPlay, localSong, usePlayer } from './player'
 import { setQueryParams, useQueryNumber, useQueryParam } from './router'
@@ -138,7 +141,53 @@ type ForcePreview = {
   candidates: ForceMetadataCandidate[]
 }
 
-type CleanView = 'pending' | 'manual' | 'sources'
+type CleanView = 'pending' | 'manual' | 'sources' | 'covers'
+
+type ArtistCoverItem = {
+  id: string
+  name: string
+  cover: string
+  songCount: number
+  albumCount: number
+  lastAttempt?: string
+  cooldownUntil?: string
+  status: 'ready' | 'cooldown'
+}
+
+type AlbumCoverItem = {
+  id: string
+  name: string
+  artist: string
+  cover: string
+  songCount: number
+  year: number
+  status: 'placeholder' | 'failed'
+}
+
+type CoverStatusResponse = {
+  artist: {
+    total: number
+    withCover: number
+    missing: number
+    ready: number
+    cooldown: number
+    available: boolean
+    plugins: string[]
+    retryDays: number
+    batchSize: number
+    items: ArtistCoverItem[]
+  }
+  album: {
+    total: number
+    withCover: number
+    missing: number
+    failed: number
+    available: boolean
+    sources: string[]
+    batchSize: number
+    items: AlbumCoverItem[]
+  }
+}
 
 type AudioSourceOption = {
   name: string
@@ -211,6 +260,12 @@ function hasAnyFilter(filters: CleanFilters) {
 
 function enabledFirst<T extends { enabled: boolean }>(list: T[]): T[] {
   return [...list.filter((item) => item.enabled), ...list.filter((item) => !item.enabled)]
+}
+
+function formatDateTime(value?: string) {
+  if (!value) return '—'
+  const d = new Date(value)
+  return Number.isNaN(d.getTime()) ? value : d.toLocaleString()
 }
 
 function formatDuration(seconds?: number) {
@@ -287,7 +342,9 @@ export default function Clean() {
   const [list, setList] = useState<CleanList | null>(null)
   const [viewParam] = useQueryParam('view', 'pending')
   const view: CleanView =
-    viewParam === 'manual' || viewParam === 'sources' ? viewParam : 'pending'
+    viewParam === 'manual' || viewParam === 'sources' || viewParam === 'covers'
+      ? viewParam
+      : 'pending'
   const [page, setPage] = useQueryNumber('page', 1)
   const [query, setQuery] = useState('')
   const [debounced, setDebounced] = useState('')
@@ -321,12 +378,58 @@ export default function Clean() {
   const [previewing, setPreviewing] = useState(false)
   const [forcing, setForcing] = useState(false)
   const [dragSource, setDragSource] = useState<number | null>(null)
+  const [coverStatus, setCoverStatus] = useState<CoverStatusResponse | null>(null)
+  const [coverBusy, setCoverBusy] = useState('')
+  const [coverError, setCoverError] = useState('')
   const seq = useRef(0)
   const prevRunning = useRef(false)
   const { current, playing, play } = usePlayer()
 
+  const loadCoverStatus = useCallback(async () => {
+    try {
+      setCoverStatus(await api<CoverStatusResponse>('/api/admin/ai/clean/cover-status'))
+      setCoverError('')
+    } catch (err) {
+      setCoverError(err instanceof ApiError ? err.message : t('无法读取封面补全状态'))
+    }
+  }, [t])
+
+  useEffect(() => {
+    if (view !== 'covers') return
+    void loadCoverStatus()
+    const timer = window.setInterval(() => void loadCoverStatus(), 5000)
+    return () => window.clearInterval(timer)
+  }, [view, loadCoverStatus])
+
+  const runCoverBackfill = async (target: 'artists' | 'albums', retryCooldown = false) => {
+    setCoverBusy(`${target}:${retryCooldown ? 'retry' : 'run'}`)
+    setCoverError('')
+    try {
+      const res = await api<{
+        status: CoverStatusResponse
+        clearedAttempts: number
+        resetMisses: number
+      }>('/api/admin/ai/clean/cover-status', {
+        method: 'POST',
+        body: JSON.stringify({ target, retryCooldown }),
+      })
+      setCoverStatus(res.status)
+      message.success(
+        retryCooldown
+          ? t('已重置冷却并开始重新补全')
+          : t('已触发自动补全'),
+      )
+    } catch (err) {
+      const text = err instanceof ApiError ? err.message : t('操作失败')
+      setCoverError(text)
+      message.error(text)
+    } finally {
+      setCoverBusy('')
+    }
+  }
+
   const loadList = useCallback(async () => {
-    if (view === 'sources') return
+    if (view === 'sources' || view === 'covers') return
     const id = ++seq.current
     const params = new URLSearchParams({ page: String(page) })
     if (view === 'pending') {
@@ -798,12 +901,204 @@ export default function Clean() {
             { key: 'pending', label: t('待刮削') },
             { key: 'manual', label: t('手动管理') },
             { key: 'sources', label: t('刮削来源与设置') },
+            { key: 'covers', label: t('封面补全') },
           ]}
           tabBarStyle={{ marginBottom: 0 }}
         />
       </Card>
 
       {error ? <Alert type="error" showIcon message={error} style={{ marginBottom: 12 }} /> : null}
+
+      {view === 'covers' ? (
+        <Flex vertical gap={16}>
+          {coverError ? <Alert type="error" showIcon message={coverError} /> : null}
+          <Card
+            title={t('歌手头像补全')}
+            extra={
+              <Space size={6} wrap>
+                <Button
+                  size="small"
+                  type="primary"
+                  loading={coverBusy === 'artists:run'}
+                  disabled={Boolean(coverBusy) || !coverStatus?.artist.available}
+                  onClick={() => void runCoverBackfill('artists')}
+                >
+                  {t('立即补全可用头像')}
+                </Button>
+                <Button
+                  size="small"
+                  loading={coverBusy === 'artists:retry'}
+                  disabled={Boolean(coverBusy) || !coverStatus?.artist.available}
+                  onClick={() => void runCoverBackfill('artists', true)}
+                >
+                  {t('清除冷却并重试')}
+                </Button>
+              </Space>
+            }
+          >
+            <Descriptions
+              size="small"
+              column={{ xs: 1, sm: 2, lg: 3 }}
+              items={[
+                { key: 'total', label: t('歌手总数'), children: coverStatus?.artist.total ?? '—' },
+                { key: 'with', label: t('已有头像'), children: coverStatus?.artist.withCover ?? '—' },
+                { key: 'missing', label: t('缺少头像'), children: coverStatus?.artist.missing ?? '—' },
+                { key: 'ready', label: t('可立即补全'), children: coverStatus?.artist.ready ?? '—' },
+                {
+                  key: 'cooldown',
+                  label: t('失败冷却中'),
+                  children: t('{0} 位（{1} 天）', coverStatus?.artist.cooldown ?? 0, coverStatus?.artist.retryDays ?? 7),
+                },
+                {
+                  key: 'plugin',
+                  label: t('头像插件'),
+                  children: coverStatus?.artist.available
+                    ? (coverStatus.artist.plugins || []).join('、')
+                    : t('未配置 artist.avatar 插件'),
+                },
+              ]}
+            />
+            <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginTop: 10 }}>
+              {t('启动、曲库变化、下载和刮削完成时自动补全；失败后冷却 {0} 天，每批最多 {1} 位。下方列出缺少头像的歌手，也可单独手动查找。', coverStatus?.artist.retryDays ?? 7, coverStatus?.artist.batchSize ?? 20)}
+            </Typography.Paragraph>
+            <Table<ArtistCoverItem>
+              rowKey="id"
+              size="small"
+              pagination={{ pageSize: 20, showSizeChanger: false }}
+              dataSource={coverStatus?.artist.items ?? []}
+              locale={{ emptyText: t('所有歌手都有头像。') }}
+              scroll={{ x: 760 }}
+              columns={[
+                {
+                  title: t('封面'),
+                  key: 'cover',
+                  width: 64,
+                  render: (_, item) => (
+                    <AdminCover id={item.cover} label={item.name} version={0} />
+                  ),
+                },
+                { title: t('歌手'), dataIndex: 'name', key: 'name', ellipsis: true },
+                { title: t('歌曲'), dataIndex: 'songCount', key: 'songCount', width: 74, align: 'right' },
+                { title: t('专辑'), dataIndex: 'albumCount', key: 'albumCount', width: 74, align: 'right' },
+                {
+                  title: t('状态'),
+                  key: 'status',
+                  width: 150,
+                  render: (_, item) =>
+                    item.status === 'cooldown' ? (
+                      <Tag color="orange">{t('冷却至 {0}', formatDateTime(item.cooldownUntil))}</Tag>
+                    ) : (
+                      <Tag color="blue">{t('待补全')}</Tag>
+                    ),
+                },
+                {
+                  title: t('操作'),
+                  key: 'actions',
+                  width: 120,
+                  align: 'right',
+                  render: (_, item) => (
+                    <ArtistAvatarLookup
+                      artist={{ id: item.id, name: item.name }}
+                      onApplied={() => void loadCoverStatus()}
+                      size="small"
+                    />
+                  ),
+                },
+              ]}
+            />
+          </Card>
+          <Card
+            title={t('专辑封面补全')}
+            extra={
+              <Space size={6} wrap>
+                <Button
+                  size="small"
+                  type="primary"
+                  loading={coverBusy === 'albums:run'}
+                  disabled={Boolean(coverBusy) || !coverStatus?.album.available}
+                  onClick={() => void runCoverBackfill('albums')}
+                >
+                  {t('立即补全缺失封面')}
+                </Button>
+                <Button
+                  size="small"
+                  loading={coverBusy === 'albums:retry'}
+                  disabled={Boolean(coverBusy) || !coverStatus?.album.available}
+                  onClick={() => void runCoverBackfill('albums', true)}
+                >
+                  {t('重置失败并重试')}
+                </Button>
+              </Space>
+            }
+          >
+            <Descriptions
+              size="small"
+              column={{ xs: 1, sm: 2, lg: 3 }}
+              items={[
+                { key: 'total', label: t('专辑总数'), children: coverStatus?.album.total ?? '—' },
+                { key: 'with', label: t('已有封面'), children: coverStatus?.album.withCover ?? '—' },
+                { key: 'missing', label: t('占位待补全'), children: coverStatus?.album.missing ?? '—' },
+                { key: 'failed', label: t('补全失败'), children: coverStatus?.album.failed ?? '—' },
+                {
+                  key: 'sources',
+                  label: t('元数据来源'),
+                  children: coverStatus?.album.available
+                    ? (coverStatus.album.sources || []).join('、')
+                    : t('未配置启用的 metadata.search 插件'),
+                },
+              ]}
+            />
+            <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginTop: 10 }}>
+              {t('启动和曲库变化时自动使用元数据插件补全占位封面，每批最多 {0} 张；失败会标记为补全失败，需重试时手动重置。', coverStatus?.album.batchSize ?? 20)}
+            </Typography.Paragraph>
+            <Table<AlbumCoverItem>
+              rowKey="id"
+              size="small"
+              pagination={{ pageSize: 20, showSizeChanger: false }}
+              dataSource={coverStatus?.album.items ?? []}
+              locale={{ emptyText: t('所有专辑都有封面。') }}
+              scroll={{ x: 760 }}
+              columns={[
+                {
+                  title: t('封面'),
+                  key: 'cover',
+                  width: 64,
+                  render: (_, item) => (
+                    <AdminCover id={item.cover} label={item.name} version={0} />
+                  ),
+                },
+                { title: t('专辑'), dataIndex: 'name', key: 'name', ellipsis: true },
+                { title: t('歌手'), dataIndex: 'artist', key: 'artist', ellipsis: true },
+                { title: t('歌曲'), dataIndex: 'songCount', key: 'songCount', width: 74, align: 'right' },
+                {
+                  title: t('状态'),
+                  key: 'status',
+                  width: 110,
+                  render: (_, item) =>
+                    item.status === 'failed' ? (
+                      <Tag color="red">{t('补全失败')}</Tag>
+                    ) : (
+                      <Tag color="gold">{t('占位封面')}</Tag>
+                    ),
+                },
+                {
+                  title: t('操作'),
+                  key: 'actions',
+                  width: 120,
+                  align: 'right',
+                  render: (_, item) => (
+                    <AlbumCoverLookup
+                      album={{ id: item.id, name: item.name, artist: item.artist }}
+                      onApplied={() => void loadCoverStatus()}
+                      size="small"
+                    />
+                  ),
+                },
+              ]}
+            />
+          </Card>
+        </Flex>
+      ) : null}
 
       {view === 'sources' ? (
         <Card title={t('刮削设置')}>

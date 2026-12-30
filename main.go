@@ -269,6 +269,7 @@ func run() error {
 	sc.SetOnLibraryChange(func() {
 		on.NotifyCleanNow()
 		on.NotifyArtistCovers()
+		on.NotifyAlbumCovers()
 	})
 
 	mux := http.NewServeMux()
@@ -317,6 +318,7 @@ func run() error {
 	go on.RunFM(ctx)
 	go on.RunPlaybackCache(ctx)
 	go on.RunArtistCovers(ctx)
+	go on.RunAlbumCovers(ctx)
 	go lyr.RunHighPrecision(ctx, lyricGen)
 	lyr.Start(ctx)
 
