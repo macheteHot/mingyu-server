@@ -35,6 +35,7 @@ func TestArtistPartsCredits(t *testing.T) {
 		{"AC/DC", []string{"AC/DC"}},
 		{"Simon & Garfunkel", []string{"Simon & Garfunkel"}},
 		{"Earth, Wind & Fire", []string{"Earth, Wind & Fire"}},
+		{"孙露 雷婷 张玮伽", []string{"孙露", "雷婷", "张玮伽"}},
 		{"周杰伦 & 周杰伦", []string{"周杰伦"}},
 	}
 	for _, tc := range cases {

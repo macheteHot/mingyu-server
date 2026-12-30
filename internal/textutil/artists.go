@@ -23,6 +23,21 @@ func ArtistParts(name string) []string {
 		return nil
 	}
 	hasHan := strings.ContainsFunc(name, func(r rune) bool { return unicode.Is(unicode.Han, r) })
+	// Space-separated CJK names like "孙露 雷婷 张玮伽" are collaboration
+	// credits; keep Latin names such as "Alan Walker" intact.
+	if fields := strings.Fields(name); len(fields) > 1 {
+		allHan := true
+		for _, field := range fields {
+			if !strings.ContainsFunc(field, func(r rune) bool { return unicode.Is(unicode.Han, r) }) ||
+				strings.ContainsFunc(field, func(r rune) bool { return unicode.Is(unicode.Latin, r) }) {
+				allHan = false
+				break
+			}
+		}
+		if allHan {
+			return dedupeArtistParts(fields)
+		}
+	}
 	if hasHan {
 		name = strings.ReplaceAll(name, "/", "、")
 	}
@@ -65,9 +80,13 @@ func ArtistParts(name string) []string {
 		}
 		out = expanded
 	}
+	return dedupeArtistParts(out)
+}
+
+func dedupeArtistParts(parts []string) []string {
 	seen := map[string]bool{}
-	result := make([]string, 0, len(out))
-	for _, part := range out {
+	result := make([]string, 0, len(parts))
+	for _, part := range parts {
 		part = strings.TrimSpace(strings.Trim(part, " -–—|·"))
 		if part == "" {
 			continue
@@ -80,7 +99,7 @@ func ArtistParts(name string) []string {
 		result = append(result, part)
 	}
 	if len(result) == 0 {
-		return []string{name}
+		return nil
 	}
 	return result
 }

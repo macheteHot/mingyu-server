@@ -107,7 +107,7 @@ func migrateAlbumArtistCredits(tx *sql.Tx) error {
 	if err != nil && err != sql.ErrNoRows {
 		return err
 	}
-	if version == "2" {
+	if version == "3" {
 		return nil
 	}
 	rows, err := tx.Query(`select al.id, al.artist_id, coalesce(ar.name,'')
@@ -149,7 +149,7 @@ func migrateAlbumArtistCredits(tx *sql.Tx) error {
 			return err
 		}
 	}
-	_, err = tx.Exec(`insert into setting(key, value) values('album_artist_credit.version', '2')
+	_, err = tx.Exec(`insert into setting(key, value) values('album_artist_credit.version', '3')
 		on conflict(key) do update set value = excluded.value`)
 	return err
 }
