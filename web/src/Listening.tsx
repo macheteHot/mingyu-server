@@ -16,6 +16,7 @@ import { api } from './api'
 import AppHandoffCard, { useIsMobile } from './AppHandoff'
 import { useT } from './i18n'
 import { Credits, Like, entityPath, useMusic } from './Music'
+import { artistText } from './ArtistLinks'
 import { BatchPlay, QueueActions, usePlayer, type PlayerSong } from './player'
 import { navigate } from './router'
 import {
@@ -167,7 +168,7 @@ function AlbumShelf({ title, albums }: { title: string; albums: V1Album[] }) {
           <button key={album.id} onClick={() => navigate(entityPath('album', album.id))}>
             <Artwork name={album.name} src={album.coverArt ? coverUrl(album.coverArt) : ''} />
             <span className="ellipsis">{album.name}</span>
-            <small className="ellipsis">{album.artist || t('未知')}</small>
+            <small className="ellipsis">{artistText(album, t('未知'))}</small>
           </button>
         ))}
       </div>
@@ -278,7 +279,7 @@ function Home() {
           </h1>
           <p>
             {current
-              ? `${t(playing ? '正在播放' : '上次听到')} · ${current.title} — ${current.artist}`
+              ? `${t(playing ? '正在播放' : '上次听到')} · ${current.title} — ${artistText(current)}`
               : t('从曲库中挑选常听歌手的作品，也听听新歌。')}
           </p>
           <Flex gap={10} wrap>
@@ -434,7 +435,7 @@ function Collection({ section }: { section: string }) {
   const songs = rows.filter(
     (s) =>
       (kind !== 'favorites' || music.liked(s.id)) &&
-      [s.title, s.artist, s.album].join(' ').toLowerCase().includes(q.trim().toLowerCase()),
+      [s.title, artistText(s, ''), s.album].join(' ').toLowerCase().includes(q.trim().toLowerCase()),
   )
   const activePage = Math.min(page, Math.max(1, Math.ceil(songs.length / 50)))
   return (

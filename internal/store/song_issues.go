@@ -105,7 +105,8 @@ func (s *Store) ListSongIssues(ctx context.Context, status string, limit int) ([
 	if limit <= 0 || limit > 200 {
 		limit = 100
 	}
-	query := `select i.id, i.track_id, coalesce(t.title,''), coalesce(ar.name,''), coalesce(al.name,''),
+	query := `select i.id, i.track_id, coalesce(t.title,''),
+		coalesce(nullif(t.artist_credit,''), ar.name, ''), coalesce(al.name,''),
 		t.album_id, t.year, t.duration, coalesce(t.file_path,''), i.status, i.created_at, i.updated_at
 		from song_issue i
 		left join track t on t.id = i.track_id

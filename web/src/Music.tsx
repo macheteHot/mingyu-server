@@ -10,6 +10,7 @@ import {
 import { App, Button, Flex, Input, Modal, Select, Typography, Descriptions, Alert } from 'antd'
 import { StarOutlined, StarFilled } from '@ant-design/icons'
 import { QUALITY_REASON_KEYS, songQualityText } from './SongQualityTag'
+import { ArtistLinks as ArtistLinksView, type ArtistCredit } from './ArtistLinks'
 import type { PlayerSong } from './queue'
 import type { Playlist, Me } from './types'
 import { api } from './api'
@@ -82,10 +83,25 @@ export function Entity({
     </a>
   )
 }
+export function ArtistLinks({
+  song,
+  fallback,
+}: {
+  song: ArtistCredit
+  fallback?: ReactNode
+}) {
+  return (
+    <ArtistLinksView
+      credit={song}
+      fallback={fallback}
+      render={(artist) => <Entity type="artist" id={artist.id || undefined} name={artist.name} />}
+    />
+  )
+}
 export function Credits({ song }: { song: PlayerSong }) {
   return (
     <>
-      <Entity type="artist" id={song.artistId} name={song.artist} />
+      <ArtistLinks song={song} />
       {song.album && (
         <>
           {' '}

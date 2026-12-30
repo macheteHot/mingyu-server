@@ -264,6 +264,24 @@
         ],
         "type": "object"
       },
+      "ArtistRef": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
       "ArtistSummary": {
         "properties": {
           "albumCount": {
@@ -3108,6 +3126,12 @@
           "artistId": {
             "type": "string"
           },
+          "artists": {
+            "items": {
+              "$ref": "#/components/schemas/ArtistRef"
+            },
+            "type": "array"
+          },
           "bitDepth": {
             "format": "int64",
             "type": [
@@ -3241,6 +3265,7 @@
           "artistId",
           "artist",
           "displayArtist",
+          "artists",
           "albumId",
           "album",
           "albumArtist",

@@ -64,7 +64,7 @@ func v1NonNilAlbums(in []Album) []Album {
 	return in
 }
 
-const artistVisibleWhere = `exists (select 1 from track t where t.artist_id = a.id and t.missing = 0)`
+const artistVisibleWhere = `exists (select 1 from track t where t.missing = 0 and ` + artistTrackCondition + `)`
 
 // ArtistPageV1 returns a page of artists that have visible tracks and the total
 // matching count. sortBy is "sortName" (default, empty sort_name falls back to
@@ -86,12 +86,12 @@ func (s *Store) ArtistPageV1(ctx context.Context, sortBy string, limit, offset i
 	case "name":
 		order = `a.name collate nocase, coalesce(nullif(trim(a.sort_name),''), a.name) collate nocase, a.id`
 	case "recent":
-		order = `(select max(t.created_at) from track t where t.artist_id = a.id and t.missing = 0) desc,
+		order = `(select max(t.created_at) from track t where t.missing = 0 and ` + artistTrackCondition + `) desc,
 			coalesce(nullif(trim(a.sort_name),''), a.name) collate nocase, a.name collate nocase, a.id`
 	case "frequent":
 		order = `coalesce((select sum(an.play_count) from annotation an
 			join track t on t.id = an.item_id
-			where an.item_type = 'track' and t.artist_id = a.id and t.missing = 0), 0) desc,
+			where an.item_type = 'track' and t.missing = 0 and ` + artistTrackCondition + `), 0) desc,
 			coalesce(nullif(trim(a.sort_name),''), a.name) collate nocase, a.name collate nocase, a.id`
 	case "", "sortName":
 		order = `coalesce(nullif(trim(a.sort_name),''), a.name) collate nocase, a.name collate nocase, a.id`
@@ -205,8 +205,8 @@ func (s *Store) albumPageV1(ctx context.Context, f AlbumFilterV1, limit, offset 
 	whereArgs := []any{}
 
 	if f.ArtistID != "" {
-		where += ` and al.artist_id = ?`
-		whereArgs = append(whereArgs, f.ArtistID)
+		where += ` and ` + albumByArtist
+		whereArgs = append(whereArgs, f.ArtistID, f.ArtistID, f.ArtistID)
 	}
 	if f.Genre != "" {
 		where += ` and exists (select 1 from track g where g.album_id = al.id and g.missing = 0 and g.genre = ?)`
@@ -310,8 +310,8 @@ func (s *Store) SongPageV1(ctx context.Context, f SongFilterV1, limit, offset in
 		args = append(args, f.Genre)
 	}
 	if f.ArtistID != "" {
-		where += ` and t.artist_id = ?`
-		args = append(args, f.ArtistID)
+		where += ` and ` + trackByArtist
+		args = append(args, f.ArtistID, f.ArtistID)
 	}
 	if f.AlbumID != "" {
 		where += ` and t.album_id = ?`
@@ -446,8 +446,8 @@ func (s *Store) RadioTrackIDsV1(ctx context.Context, genre, artistID string) ([]
 		args = append(args, genre)
 	}
 	if artistID != "" {
-		query += ` and t.artist_id = ?`
-		args = append(args, artistID)
+		query += ` and ` + trackByArtist
+		args = append(args, artistID, artistID)
 	}
 	query += ` order by t.id`
 	rows, err := s.db.QueryContext(ctx, query, args...)

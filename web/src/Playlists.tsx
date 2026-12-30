@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, useRef } from 'react'
-import { Credits, Entity, useMusic } from './Music'
+import { ArtistLinks, Credits, Entity, useMusic } from './Music'
 import { useQueryParam } from './router'
 import { SmartPlaylists } from './SmartPlaylists'
 import {
@@ -586,9 +586,7 @@ export default function Playlists() {
                       responsive: ['md'],
                       width: 120,
                       ellipsis: true,
-                      render: (value: string, row) => (
-                        <Entity type="artist" name={value} id={row.artistId} />
-                      ),
+                      render: (_, row) => <ArtistLinks song={row} />,
                     },
                     {
                       title: t('专辑'),

@@ -1,7 +1,9 @@
 // Shared typed helpers for the self-developed /api/v1 client API.
 import { api } from './api'
 import type { PlayerSong } from './queue'
-import type { Playlist } from './types'
+import type { ArtistRef, Playlist } from './types'
+
+export type { ArtistRef } from './types'
 
 export type V1Page<T> = {
   items: T[]
@@ -15,6 +17,7 @@ export type V1Song = {
   title: string
   artistId: string
   artist: string
+  artists?: ArtistRef[]
   displayArtist: string
   albumId: string
   album: string
@@ -69,6 +72,7 @@ export type V1Album = {
   sortName: string
   artistId: string
   artist: string
+  artists?: ArtistRef[]
   displayArtist: string
   year: number
   songCount: number
@@ -384,6 +388,7 @@ export function toPlayerSong(s: V1Song): PlayerSong {
     title: s.title,
     artist: s.artist,
     artistId: s.artistId || undefined,
+    artists: s.artists?.length ? s.artists : undefined,
     album: s.album,
     albumId: s.albumId || undefined,
     albumArtist: s.albumArtist || undefined,

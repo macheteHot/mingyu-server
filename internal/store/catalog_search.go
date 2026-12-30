@@ -30,7 +30,9 @@ func (s *Store) SearchPage(ctx context.Context, q string, artistLimit, albumLimi
 const searchArtistIDs = `(select id from artist where name like ? or alias like ? union select artist_id from artist_profile where aliases like ?)`
 const searchAlbumIDs = `(select id from album where name like ? or alias like ?)`
 const likeTokenCondition = `(t.title like ? or t.alias like ?
-	or t.artist_id in ` + searchArtistIDs + ` or t.album_id in ` + searchAlbumIDs + `)`
+	or t.artist_id in ` + searchArtistIDs + `
+	or exists (select 1 from track_artist ta where ta.track_id = t.id and ta.artist_id in ` + searchArtistIDs + `)
+	or t.album_id in ` + searchAlbumIDs + `)`
 
 func (s *Store) searchPage(ctx context.Context, q string, artistLimit, albumLimit, songLimit, songOffset int, literal bool) ([]Artist, []Album, []Track, error) {
 	if songOffset < 0 {
@@ -70,7 +72,7 @@ func (s *Store) searchPage(ctx context.Context, q string, artistLimit, albumLimi
 		tokens = []string{q}
 	}
 	conds := make([]string, 0, len(tokens))
-	args := make([]any, 0, len(tokens)*7+4)
+	args := make([]any, 0, len(tokens)*10+4)
 	for _, tok := range tokens {
 		tokLike := "%" + tok + "%"
 		cond := likeTokenCondition
@@ -78,7 +80,7 @@ func (s *Store) searchPage(ctx context.Context, q string, artistLimit, albumLimi
 			cond = ftsTokenCondition
 		}
 		conds = append(conds, cond)
-		args = append(args, tokLike, tokLike, tokLike, tokLike, tokLike, tokLike, tokLike)
+		args = append(args, tokLike, tokLike, tokLike, tokLike, tokLike, tokLike, tokLike, tokLike, tokLike, tokLike)
 	}
 	args = append(args, q, like, songLimit, songOffset)
 

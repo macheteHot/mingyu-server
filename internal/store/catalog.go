@@ -10,7 +10,8 @@ import (
 func (s *Store) Artists(ctx context.Context) ([]Artist, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`select id, name, sort_name, cover_art_id, created_at from artist
-		 where exists (select 1 from track t where t.artist_id = artist.id and t.missing = 0)
+		 where exists (select 1 from track t where t.missing = 0
+		   and (t.artist_id = artist.id or exists (select 1 from track_artist ta where ta.track_id = t.id and ta.artist_id = artist.id)))
 		 order by sort_name`)
 	if err != nil {
 		return nil, err
@@ -43,7 +44,7 @@ func (s *Store) Artist(ctx context.Context, id string) (*Artist, error) {
 
 func (s *Store) AlbumsByArtist(ctx context.Context, artistID string) ([]Album, error) {
 	rows, err := s.db.QueryContext(ctx, `select `+albumColumns+albumJoins+
-		` where al.artist_id = ? and al.song_count > 0 order by al.year, al.name`, artistID)
+		` where `+albumByArtist+` and al.song_count > 0 order by al.year, al.name`, artistID, artistID, artistID)
 	if err != nil {
 		return nil, err
 	}

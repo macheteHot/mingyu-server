@@ -30,7 +30,7 @@ type LiveTrack struct {
 // projection for userID; active counts that user's playing sessions rather
 // than unique users.
 func (s *Store) LiveTracks(ctx context.Context, now time.Time, userID string) (int, []LiveTrack, error) {
-	rows, err := s.db.QueryContext(ctx, `select substr(coalesce(t.title,p.title,''),1,256),substr(coalesce(ar.name,p.artist,''),1,256),coalesce(al.cover_art_id,''),
+	rows, err := s.db.QueryContext(ctx, `select substr(coalesce(t.title,p.title,''),1,256),substr(coalesce(nullif(t.artist_credit,''),ar.name,p.artist,''),1,256),coalesce(al.cover_art_id,''),
  n.position_ms,n.updated_ms,n.playback_rate,coalesce(t.duration,p.duration,0),n.session_id,n.client
  from now_playing n
  left join source_prefix spx on instr(n.media_id,':')>0 and spx.prefix=substr(n.media_id,1,instr(n.media_id,':')-1)

@@ -377,8 +377,10 @@ func (s *Store) LyricTracks(ctx context.Context, f LyricFilter) ([]Track, int, e
 		like := "%" + q + "%"
 		conds = append(conds, `(t.title like ? or t.alias like ?
 			or ar.name like ? or ar.alias like ?
+			or exists (select 1 from track_artist ta join artist ca on ca.id=ta.artist_id
+			            where ta.track_id=t.id and (ca.name like ? or ca.alias like ?))
 			or al.name like ? or al.alias like ?)`)
-		args = append(args, like, like, like, like, like, like)
+		args = append(args, like, like, like, like, like, like, like, like)
 	}
 	switch f.State {
 	case LyricNone, LyricPending, LyricDone, LyricMissing, LyricFailed:

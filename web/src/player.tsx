@@ -11,6 +11,7 @@ import {
 } from 'react'
 import { flushSync } from 'react-dom'
 import { Credits, Like, useMusic, entityPath } from './Music'
+import { artistText } from './ArtistLinks'
 import { navigate, useLocation } from './router'
 import { copyText } from './clipboard'
 import { Popover, Select } from 'antd'
@@ -396,7 +397,7 @@ function QueuePanel({ p, close }: { p: Playback; close?: () => void }) {
                     </span>
                     <span className="ellipsis">
                       {song.title}
-                      <small className="ellipsis">{song.artist || t('未知艺人')}</small>
+                      <small className="ellipsis">{artistText(song, t('未知艺人'))}</small>
                     </span>
                   </button>
                   <QueueActions song={song} remove={() => p.remove(pos)} />
@@ -1146,7 +1147,7 @@ export function PlayerProvider({
               <small className="ellipsis" style={{ color: p.error ? 'var(--danger)' : undefined }}>
                 {p.error ||
                   (current
-                    ? [current.artist || '—', current.album].filter(Boolean).join(' · ')
+                    ? [artistText(current), current.album].filter(Boolean).join(' · ')
                     : t('选择一首歌开始播放'))}
               </small>
             </span>

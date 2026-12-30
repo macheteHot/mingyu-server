@@ -40,9 +40,11 @@ func (s *Store) CleanupTracks(ctx context.Context, cachePrefix string, filter Cl
 			or t.origin_type like ? or t.origin_id like ? or t.file_path like ?
 			or t.genre like ? or cast(t.year as text) like ?
 			or coalesce(ar.name,'') like ? or coalesce(ar.alias,'') like ?
+			or exists (select 1 from track_artist ta join artist ca on ca.id=ta.artist_id
+			            where ta.track_id=t.id and (coalesce(ca.name,'') like ? or coalesce(ca.alias,'') like ?))
 			or coalesce(al.name,'') like ? or coalesce(al.alias,'') like ?
 			or coalesce(album_credit.name,'') like ? or coalesce(album_credit.alias,'') like ?)`)
-		for i := 0; i < 14; i++ {
+		for i := 0; i < 16; i++ {
 			args = append(args, like)
 		}
 	}
@@ -52,9 +54,11 @@ func (s *Store) CleanupTracks(ctx context.Context, cachePrefix string, filter Cl
 		args = append(args, like, like)
 	}
 	if v := strings.TrimSpace(filter.Artist); v != "" {
-		conds = append(conds, "(coalesce(ar.name,'') like ? or coalesce(ar.alias,'') like ?)")
+		conds = append(conds, `(coalesce(ar.name,'') like ? or coalesce(ar.alias,'') like ?
+			or exists (select 1 from track_artist ta join artist ca on ca.id=ta.artist_id
+			            where ta.track_id=t.id and (coalesce(ca.name,'') like ? or coalesce(ca.alias,'') like ?)))`)
 		like := likeArg(v)
-		args = append(args, like, like)
+		args = append(args, like, like, like, like)
 	}
 	if v := strings.TrimSpace(filter.Album); v != "" {
 		conds = append(conds, "(coalesce(al.name,'') like ? or coalesce(al.alias,'') like ?)")

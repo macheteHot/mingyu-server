@@ -128,19 +128,21 @@ func (s *Scanner) buildTrackWithBase(ctx context.Context, lib store.Library, pat
 		artist, albumArtist, album, title, genre, sortTitle string
 		number, discNo, year                                int
 		artistID, albumID                                   string
+		artists                                             []store.ArtistRef
 	)
 	if base != nil {
 		// Replacement inherits the existing library metadata and IDs. New file
 		// tags must never move the song to another artist/album or rename it.
-		artist = firstNonEmpty(base.ArtistName, "Unknown")
+		artist = firstNonEmpty(base.ArtistCredit, base.ArtistName, "Unknown")
 		albumArtist = firstNonEmpty(base.AlbumArtistName, artist)
 		album = firstNonEmpty(base.AlbumName, albumArtist)
 		title = firstNonEmpty(base.Title, "Unknown")
 		sortTitle = base.SortTitle
 		number, discNo, year, genre = base.TrackNo, base.DiscNo, base.Year, base.Genre
 		artistID = base.ArtistID
-		if artistID == "" {
-			artistID = idFor("ar", artist)
+		artists = append([]store.ArtistRef(nil), base.Artists...)
+		if len(artists) == 0 && artistID != "" {
+			artists = []store.ArtistRef{{ID: artistID, Name: artist, Role: "primary"}}
 		}
 		albumID = base.AlbumID
 		if albumID == "" {
@@ -172,11 +174,28 @@ func (s *Scanner) buildTrackWithBase(ctx context.Context, lib store.Library, pat
 		genre = tags["genre"]
 		sortTitle = title
 
-		artistID = idFor("ar", artist)
+		parts := textutil.ArtistParts(artist)
+		if len(parts) == 0 {
+			parts = []string{artist}
+		}
+		for i, part := range parts {
+			id := idFor("ar", part)
+			role := ""
+			if i == 0 {
+				role = "primary"
+				artistID = id
+			}
+			if err := s.store.UpsertArtist(ctx, store.Artist{
+				ID: id, Name: part, SortName: part,
+			}); err != nil {
+				return store.Track{}, "", err
+			}
+			artists = append(artists, store.ArtistRef{ID: id, Name: part, Role: role})
+		}
 		albumArtistID := idFor("ar", albumArtist)
 		albumID = idFor("al", albumArtist+"\x00"+album)
 
-		for _, a := range []struct{ id, name string }{{artistID, artist}, {albumArtistID, albumArtist}} {
+		for _, a := range []struct{ id, name string }{{albumArtistID, albumArtist}} {
 			if err := s.store.UpsertArtist(ctx, store.Artist{
 				ID: a.id, Name: a.name, SortName: a.name,
 			}); err != nil {
@@ -224,6 +243,8 @@ func (s *Scanner) buildTrackWithBase(ctx context.Context, lib store.Library, pat
 		ID:              idFor("so", rel),
 		LibraryID:       lib.ID,
 		ArtistID:        artistID,
+		ArtistCredit:    artist,
+		Artists:         artists,
 		AlbumID:         albumID,
 		ArtistName:      artist,
 		AlbumArtistName: albumArtist,

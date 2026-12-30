@@ -35,19 +35,20 @@ type playlistView struct {
 }
 
 type playlistEntryView struct {
-	ArtistID  string  `json:"artistId"`
-	Source    string  `json:"source,omitempty"`
-	ID        string  `json:"id"`
-	Title     string  `json:"title"`
-	Artist    string  `json:"artist"`
-	Album     string  `json:"album"`
-	AlbumID   string  `json:"albumId"`
-	Duration  float64 `json:"duration"`
-	Suffix    string  `json:"suffix"`
-	Cover     string  `json:"cover"`
-	Missing   bool    `json:"missing"`
-	Ready     bool    `json:"ready"`
-	PlayCount int     `json:"playCount"`
+	ArtistID  string            `json:"artistId"`
+	Artists   []store.ArtistRef `json:"artists,omitempty"`
+	Source    string            `json:"source,omitempty"`
+	ID        string            `json:"id"`
+	Title     string            `json:"title"`
+	Artist    string            `json:"artist"`
+	Album     string            `json:"album"`
+	AlbumID   string            `json:"albumId"`
+	Duration  float64           `json:"duration"`
+	Suffix    string            `json:"suffix"`
+	Cover     string            `json:"cover"`
+	Missing   bool              `json:"missing"`
+	Ready     bool              `json:"ready"`
+	PlayCount int               `json:"playCount"`
 }
 
 type playlistDetailView struct {
@@ -359,7 +360,7 @@ func (s *Server) writePlaylistDetail(w http.ResponseWriter, r *http.Request, p s
 			cover = s.coverRef(t.AlbumID)
 		}
 		entries = append(entries, playlistEntryView{
-			ID: t.ID, Title: t.Title, Artist: t.ArtistName, ArtistID: t.ArtistID, Album: t.AlbumName,
+			ID: t.ID, Title: t.Title, Artist: t.ArtistName, ArtistID: t.ArtistID, Artists: trackArtists(t), Album: t.AlbumName,
 			AlbumID: t.AlbumID, Duration: t.Duration, Suffix: t.Suffix, Cover: cover,
 			Missing: t.Missing, Ready: t.FilePath != "" && !t.Missing,
 		})

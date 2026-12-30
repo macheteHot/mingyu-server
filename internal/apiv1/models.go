@@ -93,40 +93,48 @@ type AuthExchangeResponse struct {
 // Library
 // ---------------------------------------------------------------------------
 
+// ArtistRef is one ordered artist credit on a song.
+type ArtistRef struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Role string `json:"role,omitempty"`
+}
+
 type Song struct {
-	ID              string     `json:"id"`
-	Title           string     `json:"title"`
-	ArtistID        string     `json:"artistId"`
-	Artist          string     `json:"artist"`
-	DisplayArtist   string     `json:"displayArtist"`
-	AlbumID         string     `json:"albumId"`
-	Album           string     `json:"album"`
-	AlbumArtist     string     `json:"albumArtist"`
-	Track           int        `json:"track"`
-	DiscNumber      int        `json:"discNumber"`
-	Year            int        `json:"year"`
-	Genres          []GenreRef `json:"genres"`
-	CoverArt        string     `json:"coverArt"`
-	Duration        float64    `json:"duration"`
-	Size            int64      `json:"size"`
-	Suffix          string     `json:"suffix"`
-	ContentType     string     `json:"contentType"`
-	Codec           string     `json:"codec"`
-	BitRate         int        `json:"bitRate"`
-	SampleRate      int        `json:"sampleRate"`
-	BitDepth        *int       `json:"bitDepth"`
-	Channels        int        `json:"channels"`
-	Source          string     `json:"source"`
-	Temporary       bool       `json:"temporary"`
-	DownloadState   string     `json:"downloadState,omitempty"`
-	Instrumental    bool       `json:"instrumental"`
-	Streamable      bool       `json:"streamable"`
-	Starred         bool       `json:"starred"`
-	StarredAt       *string    `json:"starredAt"`
-	PlayCount       int        `json:"playCount"`
-	LastPlayedAt    *string    `json:"lastPlayedAt"`
-	Created         string     `json:"created"`
-	MetadataPending bool       `json:"metadataPending,omitempty"`
+	ID              string      `json:"id"`
+	Title           string      `json:"title"`
+	ArtistID        string      `json:"artistId"`
+	Artist          string      `json:"artist"`
+	DisplayArtist   string      `json:"displayArtist"`
+	Artists         []ArtistRef `json:"artists"`
+	AlbumID         string      `json:"albumId"`
+	Album           string      `json:"album"`
+	AlbumArtist     string      `json:"albumArtist"`
+	Track           int         `json:"track"`
+	DiscNumber      int         `json:"discNumber"`
+	Year            int         `json:"year"`
+	Genres          []GenreRef  `json:"genres"`
+	CoverArt        string      `json:"coverArt"`
+	Duration        float64     `json:"duration"`
+	Size            int64       `json:"size"`
+	Suffix          string      `json:"suffix"`
+	ContentType     string      `json:"contentType"`
+	Codec           string      `json:"codec"`
+	BitRate         int         `json:"bitRate"`
+	SampleRate      int         `json:"sampleRate"`
+	BitDepth        *int        `json:"bitDepth"`
+	Channels        int         `json:"channels"`
+	Source          string      `json:"source"`
+	Temporary       bool        `json:"temporary"`
+	DownloadState   string      `json:"downloadState,omitempty"`
+	Instrumental    bool        `json:"instrumental"`
+	Streamable      bool        `json:"streamable"`
+	Starred         bool        `json:"starred"`
+	StarredAt       *string     `json:"starredAt"`
+	PlayCount       int         `json:"playCount"`
+	LastPlayedAt    *string     `json:"lastPlayedAt"`
+	Created         string      `json:"created"`
+	MetadataPending bool        `json:"metadataPending,omitempty"`
 	// LyricRequest is only populated by the single-song detail endpoint; list
 	// endpoints leave it nil to avoid per-song request lookups.
 	LyricRequest *LyricRequestInfo `json:"lyricRequest,omitempty"`
@@ -626,6 +634,7 @@ func (s *Server) SongDTO(t store.Track, starredAt string) Song {
 		ArtistID:        t.ArtistID,
 		Artist:          t.ArtistName,
 		DisplayArtist:   t.ArtistName,
+		Artists:         artistRefsDTO(t),
 		AlbumID:         t.AlbumID,
 		Album:           t.AlbumName,
 		AlbumArtist:     albumArtist,
@@ -651,6 +660,18 @@ func (s *Server) SongDTO(t store.Track, starredAt string) Song {
 		Created:         t.CreatedAt,
 		MetadataPending: !t.Locked,
 	}
+}
+
+func artistRefsDTO(t store.Track) []ArtistRef {
+	if len(t.Artists) > 0 {
+		out := make([]ArtistRef, 0, len(t.Artists))
+		for _, a := range t.Artists {
+			out = append(out, ArtistRef{ID: a.ID, Name: a.Name, Role: a.Role})
+		}
+		return out
+	}
+	role := "primary"
+	return []ArtistRef{{ID: t.ArtistID, Name: t.ArtistName, Role: role}}
 }
 
 // SongList maps a slice of tracks and hydrates starred/playCount annotations

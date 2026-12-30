@@ -34,14 +34,17 @@ import {
   ThunderboltOutlined,
 } from '@ant-design/icons'
 import { ApiError, api } from './api'
+import { ArtistLinks } from './ArtistLinks'
 import { BatchPlay, localSong, usePlayer } from './player'
 import { setQueryParams, useQueryNumber, useQueryParam } from './router'
+import type { ArtistRef } from './v1'
 import { useT } from './i18n'
 
 type CleanCandidate = {
   id: string
   title: string
   artist: string
+  artists?: ArtistRef[]
   album: string
   source: string
   url: string
@@ -696,7 +699,7 @@ export default function Clean() {
       key: 'artist',
       width: 140,
       ellipsis: true,
-      render: (value: string) => value || '—',
+      render: (_: string, song: CleanCandidate) => <ArtistLinks credit={song} />,
     },
     {
       title: t('专辑'),
@@ -1310,7 +1313,7 @@ export default function Clean() {
       >
         {forceTarget ? (
           <Typography.Paragraph type="secondary">
-            {forceTarget.artist || '—'} · {forceTarget.title}
+            <ArtistLinks credit={forceTarget} /> · {forceTarget.title}
           </Typography.Paragraph>
         ) : null}
         {forceStage === 'form' ? (

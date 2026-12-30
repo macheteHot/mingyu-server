@@ -43,9 +43,17 @@ func Open(path string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("migrating track md5: %w", err)
 	}
+	if err := migrateTrackArtistCredit(tx); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("migrating track artist credit: %w", err)
+	}
 	if _, err := tx.Exec(schema); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("initializing database: %w", err)
+	}
+	if err := migrateArtistCredits(tx); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("migrating artist credits: %w", err)
 	}
 	if err := migrateRemoveLyricCalibration(tx); err != nil {
 		_ = db.Close()
@@ -93,6 +101,31 @@ func migrateTrackMD5(tx *sql.Tx) error {
 		return nil
 	}
 	_, err := tx.Exec(`alter table track add column file_md5 text not null default ''`)
+	return err
+}
+
+// migrateTrackArtistCredit adds track.artist_credit to existing databases so
+// the original display credit stays available after splitting artist links.
+func migrateTrackArtistCredit(tx *sql.Tx) error {
+	var table int
+	if err := tx.QueryRow(`select count(*) from sqlite_master where type='table' and name='track'`).Scan(&table); err != nil {
+		return err
+	}
+	if table == 0 {
+		return nil
+	}
+	var col int
+	if err := tx.QueryRow(`select count(*) from pragma_table_info('track') where name='artist_credit'`).Scan(&col); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`drop index if exists track_artist`)
+	if err != nil {
+		return err
+	}
+	if col > 0 {
+		return nil
+	}
+	_, err = tx.Exec(`alter table track add column artist_credit text not null default ''`)
 	return err
 }
 

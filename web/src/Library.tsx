@@ -37,7 +37,8 @@ import {
 import { setQueryParams, useLocation, useQueryNumber, useQueryParam } from './router'
 import { SaveFilter } from './SmartPlaylists'
 import SongQualityTag from './SongQualityTag'
-import { coverUrl } from './v1'
+import { coverUrl, type ArtistRef } from './v1'
+import { ArtistLinks as ArtistCreditLinks } from './ArtistLinks'
 import { t, useT } from './i18n'
 
 type LibArtist = {
@@ -55,6 +56,7 @@ type LibAlbum = {
   name: string
   artistId: string
   artist: string
+  artists?: ArtistRef[]
   year: number
   songCount: number
   duration: number
@@ -66,6 +68,7 @@ type LibSong = {
   title: string
   artistId: string
   artist: string
+  artists?: ArtistRef[]
   albumId: string
   album: string
   track: number
@@ -322,6 +325,7 @@ export default function Library() {
     ) : (
       name || '—'
     )
+  const artistLink = (artist: ArtistRef) => entityLink(artist.name, artist.id, openArtist)
   const sorterFor = (field: ColumnSortField) => ({
     sorter: true,
     sortOrder:
@@ -399,7 +403,7 @@ export default function Library() {
                 {currentAlbum.name}
               </Typography.Title>
               <Typography.Text type="secondary" style={{ marginRight: 12 }}>
-                {entityLink(currentAlbum.artist, currentAlbum.artistId, openArtist)}
+                <ArtistCreditLinks credit={currentAlbum} render={artistLink} />
                 {currentAlbum.year ? ` · ${currentAlbum.year}` : ''} · {t('{0} 首', currentAlbum.songCount)} ·{' '}
                 {formatDuration(currentAlbum.duration)}
               </Typography.Text>
@@ -618,7 +622,7 @@ export default function Library() {
                             {entityLink(album.name, album.id, openAlbum)}
                           </Typography.Text>
                           <Typography.Text type="secondary" style={{ fontSize: 12 }} ellipsis>
-                            {entityLink(album.artist, album.artistId, openArtist)}
+                            <ArtistCreditLinks credit={album} render={artistLink} />
                             {album.year ? ` · ${album.year}` : ''} · {t('{0} 首', album.songCount)}
                           </Typography.Text>
                         </Card>
@@ -822,7 +826,7 @@ export default function Library() {
                               />
                             </Space>
                             <div className="library-mobile-meta">
-                              {entityLink(song.artist, song.artistId, openArtist)} ·{' '}
+                              <ArtistCreditLinks credit={song} render={artistLink} /> ·{' '}
                               {entityLink(song.album, song.albumId, openAlbum)}
                             </div>
                           </>
@@ -836,7 +840,7 @@ export default function Library() {
                         width: 150,
                         ellipsis: true,
                         ...sorterFor('artist'),
-                        render: (_, song) => entityLink(song.artist, song.artistId, openArtist),
+                        render: (_, song) => <ArtistCreditLinks credit={song} render={artistLink} />,
                       },
                       {
                         title: t('专辑'),

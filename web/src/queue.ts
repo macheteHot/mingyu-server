@@ -1,5 +1,8 @@
+import type { ArtistRef } from './types'
+
 export type PlayerSong = {
   artistId?: string
+  artists?: ArtistRef[]
   albumId?: string
   albumArtist?: string
   played?: string
@@ -30,6 +33,7 @@ export type Queue = {
 
 export function localSong({
   artistId,
+  artists,
   albumId,
   originUrl,
   id,
@@ -50,6 +54,7 @@ export function localSong({
     fileMTime,
     cover,
     artistId,
+    artists,
     albumId,
     originUrl,
     local: true,

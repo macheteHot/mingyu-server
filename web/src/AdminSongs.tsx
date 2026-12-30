@@ -34,7 +34,8 @@ import { BulkEdit } from './Maintenance'
 import SpectrogramModal from './SpectrogramModal'
 import SongQualityTag from './SongQualityTag'
 import { localSong, type PlayerSong } from './player'
-import { coverUrl } from './v1'
+import { coverUrl, type ArtistRef } from './v1'
+import { ArtistLinks } from './ArtistLinks'
 import { useT } from './i18n'
 
 type AdminSong = {
@@ -42,6 +43,7 @@ type AdminSong = {
   title: string
   artistId: string
   artist: string
+  artists?: ArtistRef[]
   albumId: string
   album: string
   track: number
@@ -474,7 +476,7 @@ export default function AdminSongs() {
             key: 'artist',
             width: 150,
             ellipsis: true,
-            render: (value?: string) => value || '—',
+            render: (_, song) => <ArtistLinks credit={song} />,
           },
           {
             title: t('专辑'),

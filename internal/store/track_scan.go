@@ -31,7 +31,7 @@ func (s *Store) TrackState(ctx context.Context, id string) (*TrackState, error) 
 	var missing int
 	err := s.db.QueryRowContext(ctx,
 		`select t.id, t.size, t.file_mtime, t.album_id, t.missing, t.lyric_state, t.lyric_source,
-		        t.lyric_requested_at, t.title, coalesce(ar.name, ''), coalesce(al.name, '')
+		        t.lyric_requested_at, t.title, coalesce(nullif(t.artist_credit,''), ar.name, ''), coalesce(al.name, '')
 		   from track t
 		   left join artist ar on ar.id = t.artist_id
 		   left join album al on al.id = t.album_id
@@ -55,7 +55,7 @@ func (s *Store) TrackStateByPath(ctx context.Context, libraryID int, filePath st
 	var missing int
 	err := s.db.QueryRowContext(ctx,
 		`select t.id, t.size, t.file_mtime, t.album_id, t.missing, t.lyric_state, t.lyric_source,
-		        t.lyric_requested_at, t.title, coalesce(ar.name, ''), coalesce(al.name, '')
+		        t.lyric_requested_at, t.title, coalesce(nullif(t.artist_credit,''), ar.name, ''), coalesce(al.name, '')
 		   from track t
 		   left join artist ar on ar.id = t.artist_id
 		   left join album al on al.id = t.album_id
@@ -166,11 +166,23 @@ func (s *Store) ReplaceMovedTrack(ctx context.Context, oldID string, t Track) er
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	credit := strings.TrimSpace(t.ArtistCredit)
+	if credit == "" {
+		credit = strings.TrimSpace(t.ArtistName)
+	}
+	artists := t.Artists
+	if len(artists) == 0 && strings.TrimSpace(t.ArtistID) != "" {
+		artists = []ArtistRef{{ID: t.ArtistID, Name: firstNonEmptyStore(t.ArtistName, t.ArtistID), Role: "primary"}}
+	}
+	artistID := t.ArtistID
+	if len(artists) > 0 && strings.TrimSpace(artists[0].ID) != "" {
+		artistID = artists[0].ID
+	}
 	if _, err := tx.ExecContext(ctx, `delete from track where id = ?`, t.ID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `update track set
-		 library_id = ?, artist_id = ?, album_id = ?, title = ?, sort_title = ?,
+		 library_id = ?, artist_id = ?, artist_credit = ?, album_id = ?, title = ?, sort_title = ?,
 		 track_no = ?, disc_no = ?, year = ?, genre = ?, duration = ?, size = ?,
 		 file_mtime = ?, file_md5 = ?, suffix = ?, content_type = ?, bit_rate = ?, bit_depth = ?, sample_rate = ?,
 		 channels = ?, file_path = ?,
@@ -178,11 +190,14 @@ func (s *Store) ReplaceMovedTrack(ctx context.Context, oldID string, t Track) er
 		 origin_id = case when ? <> '' then ? else origin_id end,
 		 download_state = ?, missing = 0, updated_at = ?
 		 where id = ?`,
-		t.LibraryID, t.ArtistID, t.AlbumID, t.Title, t.SortTitle,
+		t.LibraryID, artistID, credit, t.AlbumID, t.Title, t.SortTitle,
 		t.TrackNo, t.DiscNo, t.Year, t.Genre, t.Duration, t.Size,
 		t.FileMTime, t.FileMD5, t.Suffix, t.ContentType, t.BitRate, t.BitDepth, t.SampleRate,
 		t.Channels, t.FilePath, t.OriginType, t.OriginType, t.OriginID, t.OriginID,
 		t.DownloadState, Now(), oldID); err != nil {
+		return err
+	}
+	if err := syncTrackArtistsTx(ctx, tx, oldID, artists); err != nil {
 		return err
 	}
 	return tx.Commit()

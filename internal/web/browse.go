@@ -38,32 +38,33 @@ type browseAlbum struct {
 }
 
 type browseSong struct {
-	AlbumArtist    string  `json:"albumArtist"`
-	ID             string  `json:"id"`
-	Title          string  `json:"title"`
-	ArtistID       string  `json:"artistId"`
-	Artist         string  `json:"artist"`
-	AlbumID        string  `json:"albumId"`
-	Album          string  `json:"album"`
-	Track          int     `json:"track"`
-	Disc           int     `json:"disc"`
-	Year           int     `json:"year"`
-	Duration       float64 `json:"duration"`
-	Suffix         string  `json:"suffix"`
-	BitRate        int     `json:"bitRate"`
-	Size           int64   `json:"size"`
-	FileMTime      int64   `json:"fileMTime"`
-	Source         string  `json:"source"`
-	OriginType     string  `json:"originType"`
-	OriginID       string  `json:"originId"`
-	OriginURL      string  `json:"originUrl"`
-	Staged         bool    `json:"staged"`
-	Locked         bool    `json:"locked"`
-	Note           string  `json:"note"`
-	Cover          string  `json:"cover"`
-	CreatedAt      string  `json:"createdAt"`
-	QualityStatus  string  `json:"qualityStatus,omitempty"`
-	QualityVerdict string  `json:"qualityVerdict,omitempty"`
+	AlbumArtist    string            `json:"albumArtist"`
+	ID             string            `json:"id"`
+	Title          string            `json:"title"`
+	ArtistID       string            `json:"artistId"`
+	Artist         string            `json:"artist"`
+	Artists        []store.ArtistRef `json:"artists"`
+	AlbumID        string            `json:"albumId"`
+	Album          string            `json:"album"`
+	Track          int               `json:"track"`
+	Disc           int               `json:"disc"`
+	Year           int               `json:"year"`
+	Duration       float64           `json:"duration"`
+	Suffix         string            `json:"suffix"`
+	BitRate        int               `json:"bitRate"`
+	Size           int64             `json:"size"`
+	FileMTime      int64             `json:"fileMTime"`
+	Source         string            `json:"source"`
+	OriginType     string            `json:"originType"`
+	OriginID       string            `json:"originId"`
+	OriginURL      string            `json:"originUrl"`
+	Staged         bool              `json:"staged"`
+	Locked         bool              `json:"locked"`
+	Note           string            `json:"note"`
+	Cover          string            `json:"cover"`
+	CreatedAt      string            `json:"createdAt"`
+	QualityStatus  string            `json:"qualityStatus,omitempty"`
+	QualityVerdict string            `json:"qualityVerdict,omitempty"`
 }
 
 type browseCounts struct {
@@ -259,6 +260,7 @@ func (s *Server) browseSong(t store.Track) browseSong {
 	return browseSong{
 		AlbumArtist: t.AlbumArtistName,
 		ID:          t.ID, Title: t.Title, ArtistID: t.ArtistID, Artist: t.ArtistName,
+		Artists: trackArtists(t),
 		AlbumID: t.AlbumID, Album: t.AlbumName, Track: t.TrackNo, Disc: t.DiscNo,
 		Year: t.Year, Duration: t.Duration, Suffix: t.Suffix, BitRate: t.BitRate, Size: t.Size,
 		FileMTime: t.FileMTime,
@@ -266,6 +268,15 @@ func (s *Server) browseSong(t store.Track) browseSong {
 		OriginURL: originURL, Staged: strings.HasPrefix(t.FilePath, libraryfs.IncomingDir+"/"),
 		Locked: t.Locked, Note: t.Note, Cover: cover, CreatedAt: t.CreatedAt,
 	}
+}
+
+func trackArtists(t store.Track) []store.ArtistRef {
+	if len(t.Artists) > 0 {
+		out := make([]store.ArtistRef, len(t.Artists))
+		copy(out, t.Artists)
+		return out
+	}
+	return []store.ArtistRef{{ID: t.ArtistID, Name: t.ArtistName, Role: "primary"}}
 }
 
 // handleLibraryCover serves the generated album cover. The scanner always

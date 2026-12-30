@@ -23,6 +23,7 @@ func (s *Store) PruneEmptyAlbums(ctx context.Context) error {
 func (s *Store) PruneOrphanArtists(ctx context.Context) error {
 	_, err := s.db.ExecContext(ctx, `delete from artist
 		where id not in (select artist_id from album where artist_id <> '')
-		  and id not in (select artist_id from track where artist_id <> '')`)
+		  and id not in (select artist_id from track where artist_id <> '')
+		  and id not in (select artist_id from track_artist)`)
 	return err
 }

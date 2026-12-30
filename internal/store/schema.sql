@@ -236,6 +236,7 @@ CREATE TABLE IF NOT EXISTS track (
     id             text primary key,
     library_id     integer not null references library(id),
     artist_id      text not null default '',
+    artist_credit  text not null default '',
     album_id       text not null default '',
     title          text not null,
     alias          text not null default '',
@@ -278,6 +279,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS track_local  on track (library_id, file_path) 
 
 -- index track_origin
 CREATE UNIQUE INDEX IF NOT EXISTS track_origin on track (origin_type, origin_id) where origin_type <> '';
+
+-- table track_artist: ordered artist credits for a track
+CREATE TABLE IF NOT EXISTS track_artist (
+    track_id  text not null references track(id) on delete cascade,
+    artist_id text not null references artist(id) on delete cascade,
+    position  integer not null default 0,
+    role      text not null default '',
+    primary key (track_id, artist_id)
+);
+
+-- index track_artist_artist
+CREATE INDEX IF NOT EXISTS track_artist_artist on track_artist (artist_id, position);
 
 -- index track_path
 CREATE INDEX IF NOT EXISTS track_path on track (library_id, file_path);
@@ -349,8 +362,8 @@ END;
 -- index track_album
 CREATE INDEX IF NOT EXISTS track_album  on track (album_id);
 
--- index track_artist
-CREATE INDEX IF NOT EXISTS track_artist on track (artist_id);
+-- index track_artist_primary
+CREATE INDEX IF NOT EXISTS track_artist_primary on track (artist_id);
 
 -- index track_duplicate_match
 CREATE INDEX IF NOT EXISTS track_duplicate_match on track(artist_id,lower(sort_title)) where missing=0;

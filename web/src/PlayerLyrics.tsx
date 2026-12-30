@@ -13,6 +13,7 @@ import {
   EyeOutlined,
 } from '@ant-design/icons'
 import { ApiError, api } from './api'
+import { artistText } from './ArtistLinks'
 import { t, useT } from './i18n'
 import type { PlayerSong } from './queue'
 import type {
@@ -887,7 +888,7 @@ export default function PlayerLyricsPanel({
             {current.title}
           </Typography.Text>
           <Typography.Text type="secondary" style={{ fontSize: 12 }} ellipsis>
-            {current.artist}
+            {artistText(current, '')}
             {lyrics?.source ? ` · ${lyrics.source}` : ''}
             {currentLine ? ` · ${currentLine.words?.length ? t('逐字') : t('匀速')}` : ''}
           </Typography.Text>
@@ -1007,9 +1008,9 @@ export default function PlayerLyricsPanel({
                       >
                         <span className="lyric-candidate-title">
                           {candidate.title || current.title}
-                          {candidate.artist || current.artist ? (
+                          {candidate.artist || artistText(current, '') ? (
                             <span className="lyric-candidate-artist">
-                              {candidate.artist || current.artist}
+                              {candidate.artist || artistText(current, '')}
                             </span>
                           ) : null}
                         </span>

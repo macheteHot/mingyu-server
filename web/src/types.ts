@@ -1,5 +1,11 @@
 export type AuthMode = 'builtin' | 'dev' | 'demo'
 
+export type ArtistRef = {
+  id: string
+  name: string
+  role?: string
+}
+
 export type Me = {
   username: string
   isAdmin: boolean
@@ -53,6 +59,7 @@ export type Playlist = {
 
 export type PlaylistEntry = {
   artistId?: string
+  artists?: ArtistRef[]
   source?: string
   id: string
   title: string

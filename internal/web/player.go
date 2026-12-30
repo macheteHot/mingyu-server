@@ -16,18 +16,19 @@ import (
 // playerSong is the shape the minimal web player needs. It carries just enough
 // to render a row and build a stream URL.
 type playerSong struct {
-	ArtistID string `json:"artistId,omitempty"`
-	AlbumID  string `json:"albumId,omitempty"`
-	Played   string `json:"played,omitempty"`
-	Count    int    `json:"count,omitempty"`
-	ID       string `json:"id"`
-	Cover    string `json:"cover,omitempty"`
-	Title    string `json:"title"`
-	Artist   string `json:"artist"`
-	Album    string `json:"album"`
-	Duration int    `json:"duration"`
-	Source   string `json:"source"`
-	Local    bool   `json:"local"`
+	ArtistID string            `json:"artistId,omitempty"`
+	AlbumID  string            `json:"albumId,omitempty"`
+	Played   string            `json:"played,omitempty"`
+	Count    int               `json:"count,omitempty"`
+	ID       string            `json:"id"`
+	Cover    string            `json:"cover,omitempty"`
+	Title    string            `json:"title"`
+	Artist   string            `json:"artist"`
+	Artists  []store.ArtistRef `json:"artists"`
+	Album    string            `json:"album"`
+	Duration int               `json:"duration"`
+	Source   string            `json:"source"`
+	Local    bool              `json:"local"`
 }
 
 // playerSearchLimit bounds the local matches returned to the search page. The
@@ -197,6 +198,7 @@ func (s *Server) localPlayerSong(t store.Track) playerSong {
 		ID:       t.ID,
 		Title:    t.Title,
 		Artist:   t.ArtistName,
+		Artists:  trackArtists(t),
 		Album:    t.AlbumName,
 		Duration: int(t.Duration + 0.5),
 		Source:   "local",

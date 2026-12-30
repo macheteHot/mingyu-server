@@ -377,7 +377,7 @@ const lyricTaskSelect = `select t.id, t.track_id, t.status, t.base_version, t.re
 	t.stage, t.stage_detail, t.stage_updated_at, t.stage_durations,
 	t.prompt_tokens, t.completion_tokens, t.total_tokens, t.translation_ms,
 	t.created_at, t.updated_at, t.started_at, t.finished_at,
-	coalesce(tr.title, ''), coalesce(ar.name, '')
+	coalesce(tr.title, ''), coalesce(nullif(tr.artist_credit,''), ar.name, '')
 	from lyric_generation_task t
 	left join track tr on tr.id = t.track_id
 	left join artist ar on ar.id = tr.artist_id`
@@ -1554,7 +1554,7 @@ func (s *Store) FailLyricGenerationTask(ctx context.Context, taskID, code, detai
 }
 
 const lyricIssueSelect = `select i.id, i.track_id, i.version, i.status, i.first_at, i.last_at,
-	i.updated_at, coalesce(tr.title, ''), coalesce(ar.name, '')
+	i.updated_at, coalesce(tr.title, ''), coalesce(nullif(tr.artist_credit,''), ar.name, '')
 	from lyric_manual_issue i
 	left join track tr on tr.id = i.track_id
 	left join artist ar on ar.id = tr.artist_id`

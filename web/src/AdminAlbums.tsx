@@ -27,6 +27,8 @@ import { CardSizeSetting } from './CardSizeSetting'
 import { AlbumCoverLookup } from './AlbumCoverLookup'
 import { AlbumEdit } from './AlbumEdit'
 import { squareJpeg } from './image'
+import { ArtistLinks } from './ArtistLinks'
+import type { ArtistRef } from './v1'
 import { useT } from './i18n'
 import { useAdminPageSize, useCardSize } from './useCardSize'
 import { useKeyboardPaging } from './useKeyboardPaging'
@@ -36,6 +38,7 @@ type AdminAlbum = {
   name: string
   artistId: string
   artist: string
+  artists?: ArtistRef[]
   year: number
   songCount: number
   duration: number
@@ -391,7 +394,7 @@ export default function AdminAlbums() {
                         ellipsis
                         style={{ fontSize: 12, minWidth: 0, flex: 1 }}
                       >
-                        {album.artist || '—'}
+                        <ArtistLinks credit={album} />
                         {album.year ? ` · ${album.year}` : ''} · {t('{0} 首', album.songCount)}
                       </Typography.Text>
                     </Flex>
@@ -449,7 +452,7 @@ export default function AdminAlbums() {
                     <span className="admin-merge-option">
                       <span className="admin-merge-option-name">{album.name}</span>
                       <span className="admin-merge-option-meta">
-                        {album.artist || '—'}
+                        <ArtistLinks credit={album} />
                         {album.year ? ` · ${album.year}` : ''} · {t('{0} 首', album.songCount)}
                       </span>
                     </span>

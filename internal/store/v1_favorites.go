@@ -190,7 +190,7 @@ func (s *Store) StarTargetExists(ctx context.Context, itemType, id string) (bool
 			  and exists (select 1 from track t where t.album_id = al.id and t.missing = 0)`
 	case "artist":
 		query = `select count(*) from artist a
-			where a.id = ? and exists (select 1 from track t where t.artist_id = a.id and t.missing = 0)`
+			where a.id = ? and exists (select 1 from track t where t.missing = 0 and ` + artistTrackCondition + `)`
 	default:
 		return false, nil
 	}

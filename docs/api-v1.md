@@ -3181,6 +3181,14 @@ Empty collections encode as `[]`.
 | `offset` | `integer (int64)` | yes | no |
 | `total` | `integer (int64)` | yes | no |
 
+### ArtistRef
+
+| Field | Type | Required | Nullable |
+|---|---|---|---|
+| `id` | `string` | yes | no |
+| `name` | `string` | yes | no |
+| `role` | `string` | no | no |
+
 ### ArtistSummary
 
 | Field | Type | Required | Nullable |
@@ -4167,6 +4175,7 @@ Empty collections encode as `[]`.
 | `albumId` | `string` | yes | no |
 | `artist` | `string` | yes | no |
 | `artistId` | `string` | yes | no |
+| `artists` | `[]ArtistRef` | yes | no |
 | `bitDepth` | `integer (int64)` | yes | yes |
 | `bitRate` | `integer (int64)` | yes | no |
 | `channels` | `integer (int64)` | yes | no |

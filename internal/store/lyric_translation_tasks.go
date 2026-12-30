@@ -40,7 +40,7 @@ const translationTaskSelect = `select t.id, t.track_id, t.lang, t.status, t.base
 	t.result_version, t.model, t.error_code, t.error_detail, t.attempts,
 	t.next_attempt_at, t.lease_until, t.approved_by, t.rejected_by,
 	t.created_at, t.updated_at, t.started_at, t.finished_at,
-	coalesce(tr.title, ''), coalesce(ar.name, '')
+	coalesce(tr.title, ''), coalesce(nullif(tr.artist_credit,''), ar.name, '')
 	from lyric_translation_task t
 	left join track tr on tr.id = t.track_id
 	left join artist ar on ar.id = tr.artist_id`

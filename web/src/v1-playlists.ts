@@ -76,6 +76,7 @@ function mapEntry(e: V1PlaylistEntry): PlaylistEntryView {
     album: song?.album ?? '',
     albumId: song?.albumId ?? '',
     artistId: song?.artistId || undefined,
+    artists: song?.artists?.length ? song.artists : undefined,
     duration: song?.duration ?? 0,
     suffix: song?.suffix ?? '',
     cover: song?.coverArt ?? '',

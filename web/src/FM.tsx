@@ -17,6 +17,7 @@ import {
 } from 'antd'
 import { api } from './api'
 import { useT } from './i18n'
+import { artistText } from './ArtistLinks'
 import { BatchPlay, QueueActions, usePlayer, type PlayerSong } from './player'
 import { useMusic } from './Music'
 import { notifySongsSaved } from './saveEvents'
@@ -221,7 +222,7 @@ export default function FM() {
                 >
                   <span>
                     {current?.id === row.id ? t('正在播放 · ') : ''}
-                    {row.title} · {row.artist}
+                    {row.title} · {artistText(row)}
                   </span>
                 </Button>
               ),

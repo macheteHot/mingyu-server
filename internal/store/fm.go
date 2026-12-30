@@ -77,8 +77,8 @@ type FMReviewLog struct {
 // short result limit would hide both misspellings and ambiguous candidates.
 func (s *Store) FMArtistSongs(ctx context.Context, artist Artist) ([]FMSong, error) {
 	durationExpr := `cast(duration+0.5 as integer)`
-	rows, err := s.db.QueryContext(ctx, `select id,title,`+durationExpr+` from track
-	 where artist_id=? and missing=0 and file_path<>'' order by id`, artist.ID)
+	rows, err := s.db.QueryContext(ctx, `select t.id,t.title,`+durationExpr+` from track t
+	 where t.missing=0 and t.file_path<>'' and `+trackByArtist+` order by t.id`, artist.ID, artist.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -197,7 +197,7 @@ func (s *Store) PublishFM(ctx context.Context, uid string, m FMMix, b FMBatch) e
 // Reserve half the sample for repeat listens; fill the rest by recent activity.
 func (s *Store) FMSeeds(ctx context.Context, uid string) ([]FMSeed, error) {
 	rows, err := s.db.QueryContext(ctx, `with history as (
- select coalesce(t.id,p.id) id,coalesce(t.title,p.title) title,coalesce(ar.name,p.artist,'') artist,
+ select coalesce(t.id,p.id) id,coalesce(t.title,p.title) title,coalesce(nullif(t.artist_credit,''),ar.name,p.artist,'') artist,
  sum(a.play_count) plays,max(a.starred_at) starred,max(a.last_played_at) played
  from annotation a
  left join source_prefix spx on instr(a.item_id,':')>0 and spx.prefix=substr(a.item_id,1,instr(a.item_id,':')-1)

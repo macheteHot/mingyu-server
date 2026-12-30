@@ -16,8 +16,8 @@ type ArtistStat struct {
 
 const artistStatsSelect = `select a.id, a.name, a.sort_name, a.created_at,
   a.cover_art_id,
-  (select count(*) from album al where al.artist_id = a.id and al.song_count > 0),
-  (select count(*) from track t where t.artist_id = a.id and t.missing = 0),
+  (select count(*) from album al where al.song_count > 0 and ` + artistAlbumCondition + `),
+  (select count(distinct t.id) from track t where t.missing = 0 and ` + artistTrackCondition + `),
   coalesce(ap.bio,''),coalesce(ap.aliases,'')`
 
 const artistStatsFrom = ` from artist a left join artist_profile ap on ap.artist_id=a.id`
@@ -33,7 +33,7 @@ func (s *Store) ArtistStats(ctx context.Context, id string) (ArtistStat, error) 
 // ArtistPage returns a page of artists that have visible tracks, optionally
 // filtered by a case-insensitive substring of the name.
 func (s *Store) ArtistPage(ctx context.Context, query, sortBy string, limit, offset int) ([]ArtistStat, int, error) {
-	where := `exists (select 1 from track t where t.artist_id = a.id and t.missing = 0)`
+	where := `exists (select 1 from track t where t.missing = 0 and ` + artistTrackCondition + `)`
 	args := []any{}
 	if query != "" {
 		where += ` and (instr(lower(a.name), ?) > 0 or instr(lower(a.alias), ?) > 0 or exists(select 1 from artist_profile p where p.artist_id=a.id and instr(lower(p.aliases),?)>0))`
@@ -54,7 +54,7 @@ func (s *Store) ArtistPage(ctx context.Context, query, sortBy string, limit, off
 	pageOrder := `a.sort_name collate nocase, a.name collate nocase`
 	outerOrder := `p.sort_name collate nocase, p.name collate nocase`
 	if sortBy == "added" {
-		pageSelect += `, (select max(t.created_at) from track t where t.artist_id = a.id and t.missing = 0) as added_at`
+		pageSelect += `, (select max(t.created_at) from track t where t.missing = 0 and ` + artistTrackCondition + `) as added_at`
 		pageOrder = `added_at desc, a.name collate nocase`
 		outerOrder = `p.added_at desc, p.name collate nocase`
 	}
@@ -85,8 +85,8 @@ func (s *Store) AlbumPage(ctx context.Context, query, artistID, sortBy string, l
 	where := `al.song_count > 0`
 	args := []any{}
 	if artistID != "" {
-		where += ` and al.artist_id = ?`
-		args = append(args, artistID)
+		where += ` and ` + albumByArtist
+		args = append(args, artistID, artistID, artistID)
 	}
 	if query != "" {
 		where += ` and (instr(lower(al.name), ?) > 0 or instr(lower(al.alias), ?) > 0)`
@@ -160,7 +160,7 @@ func (s *Store) SongPage(ctx context.Context, query, artistID, albumID, sortBy, 
 		where += ` and t.bit_depth>=24 and t.sample_rate>=48000`
 	}
 	if f.Quality == "duplicates" {
-		where += ` and exists(select 1 from track d where d.artist_id=t.artist_id and d.missing=0 and d.id<>t.id and lower(d.sort_title)=lower(t.sort_title) and abs(d.duration-t.duration)<=3)`
+		where += ` and exists(select 1 from track d where d.missing=0 and d.id<>t.id and lower(d.sort_title)=lower(t.sort_title) and abs(d.duration-t.duration)<=3 and (d.artist_id=t.artist_id or exists(select 1 from track_artist ta join track_artist tb on tb.artist_id=ta.artist_id where ta.track_id=t.id and tb.track_id=d.id)))`
 	}
 	switch strings.TrimSpace(f.AudioQuality) {
 	case "":
@@ -173,8 +173,8 @@ func (s *Store) SongPage(ctx context.Context, query, artistID, albumID, sortBy, 
 		args = append(args, strings.TrimSpace(f.AudioQuality))
 	}
 	if artistID != "" {
-		where += ` and t.artist_id = ?`
-		args = append(args, artistID)
+		where += ` and ` + trackByArtist
+		args = append(args, artistID, artistID)
 	}
 	if albumID != "" {
 		where += ` and t.album_id = ?`

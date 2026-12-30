@@ -60,10 +60,15 @@ func (s *Server) pluginReady(pt store.PluginTrack) bool {
 }
 
 func (s *Server) pluginPlayerSong(pt store.PluginTrack) playerSong {
+	artists := []store.ArtistRef{}
+	if pt.Artist != "" {
+		artists = append(artists, store.ArtistRef{Name: pt.Artist, Role: "primary"})
+	}
 	return playerSong{
 		ID:       pt.ID,
 		Title:    pt.Title,
 		Artist:   pt.Artist,
+		Artists:  artists,
 		Cover:    s.onlineCoverRef(pt.Prefix, pt.RemoteID),
 		Duration: pt.Duration,
 		Source:   pt.Source,

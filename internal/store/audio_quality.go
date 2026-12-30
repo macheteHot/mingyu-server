@@ -354,7 +354,7 @@ func (s *Store) AudioQualityQueueStatus(ctx context.Context) (AudioQualityQueueS
 	}
 	_ = vrows.Close()
 	err = s.db.QueryRowContext(ctx, `
-		select q.track_id, coalesce(t.title, ''), coalesce(ar.name, '')
+		select q.track_id, coalesce(t.title, ''), coalesce(nullif(t.artist_credit,''), ar.name, '')
 		  from audio_quality q
 		  left join track t on t.id = q.track_id
 		  left join artist ar on ar.id = t.artist_id

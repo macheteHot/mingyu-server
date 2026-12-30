@@ -42,7 +42,7 @@ func (s *Store) EnsurePluginTrack(ctx context.Context, source, prefix, remoteID,
 	}
 	var localID, localTitle, localArtist string
 	var localDuration int
-	err := s.db.QueryRowContext(ctx, `select t.id, t.title, coalesce(ar.name,''), cast(t.duration+0.5 as integer)
+	err := s.db.QueryRowContext(ctx, `select t.id, t.title, coalesce(nullif(t.artist_credit,''),ar.name,''), cast(t.duration+0.5 as integer)
 		from track t left join artist ar on ar.id=t.artist_id
 		where t.origin_type=? and t.origin_id=? limit 1`, source, remoteID).
 		Scan(&localID, &localTitle, &localArtist, &localDuration)

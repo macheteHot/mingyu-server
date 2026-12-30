@@ -18,3 +18,35 @@ func TestArtistKey(t *testing.T) {
 		t.Error("split a band name")
 	}
 }
+
+func TestArtistPartsCredits(t *testing.T) {
+	cases := []struct {
+		in   string
+		want []string
+	}{
+		{"花粥/王勝娚", []string{"花粥", "王勝娚"}},
+		{"云の泣、银临", []string{"云の泣", "银临"}},
+		{"音阙诗听、王梓钰", []string{"音阙诗听", "王梓钰"}},
+		{"袁咏琳 feat. 周杰伦", []string{"袁咏琳", "周杰伦"}},
+		{"周杰伦 & 袁咏琳", []string{"周杰伦", "袁咏琳"}},
+		{"Jay-Z/Linkin Park", []string{"Jay-Z", "Linkin Park"}},
+		{"英雄联盟, Against the Current", []string{"英雄联盟", "Against the Current"}},
+		{"Wake Me Up x After Hours", []string{"Wake Me Up", "After Hours"}},
+		{"AC/DC", []string{"AC/DC"}},
+		{"Simon & Garfunkel", []string{"Simon & Garfunkel"}},
+		{"Earth, Wind & Fire", []string{"Earth, Wind & Fire"}},
+		{"周杰伦 & 周杰伦", []string{"周杰伦"}},
+	}
+	for _, tc := range cases {
+		got := ArtistParts(tc.in)
+		if len(got) != len(tc.want) {
+			t.Errorf("ArtistParts(%q) = %q, want %q", tc.in, got, tc.want)
+			continue
+		}
+		for i := range got {
+			if got[i] != tc.want[i] {
+				t.Errorf("ArtistParts(%q)[%d] = %q, want %q", tc.in, i, got[i], tc.want[i])
+			}
+		}
+	}
+}

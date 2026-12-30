@@ -31,4 +31,5 @@ const ftsTokenCondition = `t.id in (
         select rowid from track_fts where title like ?
         union all select rowid from track_fts where alias like ?)
     union all select id from track where artist_id in ` + searchArtistIDs + `
+    union all select track_id from track_artist where artist_id in ` + searchArtistIDs + `
     union all select id from track where album_id in ` + searchAlbumIDs + `)`

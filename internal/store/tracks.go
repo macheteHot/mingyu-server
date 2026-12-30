@@ -66,6 +66,8 @@ type Track struct {
 	UpdatedAt     string
 
 	ArtistName      string
+	ArtistCredit    string
+	Artists         []ArtistRef
 	AlbumName       string
 	AlbumArtistName string
 	HasCover        bool
@@ -75,7 +77,7 @@ const trackColumns = `t.id, t.library_id, t.artist_id, t.album_id, t.title, t.so
 	t.track_no, t.disc_no, t.year, t.genre, t.duration, t.size, t.file_mtime, t.file_md5, t.suffix, t.content_type,
 	t.bit_rate, t.bit_depth, t.codec, t.sample_rate, t.channels, t.file_path, t.origin_type, t.origin_id,
 	t.download_state, t.missing, t.created_at, t.updated_at,
-	coalesce(ar.name, ''), coalesce(al.name, ''), coalesce(al.cover_art_id, '') <> '', t.locked, t.note,
+	coalesce(nullif(t.artist_credit, ''), ar.name, ''), coalesce(al.name, ''), coalesce(al.cover_art_id, '') <> '', t.locked, t.note,
 	t.lyric_state, t.lyric_source, coalesce(album_credit.name,'')`
 
 const trackJoins = ` from track t
@@ -96,6 +98,7 @@ func scanTrack(row interface{ Scan(...any) error }) (Track, error) {
 	t.Missing = missing != 0
 	t.Locked = locked != 0
 	t.HasCover = hasCover
+	t.ArtistCredit = t.ArtistName
 	return t, err
 }
 
@@ -128,15 +131,32 @@ func (s *Store) UpsertAlbum(ctx context.Context, a Album) error {
 // so a re-download or re-index of the same source video never breaks the
 // playlists, annotations and play queues that already point at it.
 func (s *Store) UpsertTrack(ctx context.Context, t Track) (string, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback() }()
 	var id string
-	err := s.db.QueryRowContext(ctx,
-		`insert into track (id, library_id, artist_id, album_id, title, alias, sort_title, track_no, disc_no,
+	credit := strings.TrimSpace(t.ArtistCredit)
+	if credit == "" {
+		credit = strings.TrimSpace(t.ArtistName)
+	}
+	artists := t.Artists
+	if len(artists) == 0 && strings.TrimSpace(t.ArtistID) != "" {
+		artists = []ArtistRef{{ID: t.ArtistID, Name: firstNonEmptyStore(t.ArtistName, t.ArtistID), Role: "primary"}}
+	}
+	artistID := t.ArtistID
+	if len(artists) > 0 && strings.TrimSpace(artists[0].ID) != "" {
+		artistID = artists[0].ID
+	}
+	err = tx.QueryRowContext(ctx,
+		`insert into track (id, library_id, artist_id, artist_credit, album_id, title, alias, sort_title, track_no, disc_no,
 		   year, genre, duration, size, file_mtime, file_md5, suffix, content_type, bit_rate, bit_depth, codec, sample_rate, channels,
 		   file_path, origin_type, origin_id, download_state, missing, created_at, updated_at)
-		 values (coalesce((select id from plugin_track where source=? and remote_id=?), ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+		 values (coalesce((select id from plugin_track where source=? and remote_id=?), ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
 		 on conflict(id) do update set title = excluded.title, alias = excluded.alias,
 		   sort_title = excluded.sort_title,
-		   artist_id = excluded.artist_id, album_id = excluded.album_id, track_no = excluded.track_no,
+		   artist_id = excluded.artist_id, artist_credit = excluded.artist_credit, album_id = excluded.album_id, track_no = excluded.track_no,
 		   disc_no = excluded.disc_no, year = excluded.year, genre = excluded.genre,
 		   duration = excluded.duration, size = excluded.size, file_mtime = excluded.file_mtime,
 		   file_md5 = excluded.file_md5, suffix = excluded.suffix,
@@ -146,7 +166,7 @@ func (s *Store) UpsertTrack(ctx context.Context, t Track) (string, error) {
 		   file_path = excluded.file_path, missing = 0, updated_at = excluded.updated_at
 		 on conflict(origin_type, origin_id) where origin_type <> '' do update set
 		   title = excluded.title, alias = excluded.alias, sort_title = excluded.sort_title,
-		   artist_id = excluded.artist_id, album_id = excluded.album_id, track_no = excluded.track_no,
+		   artist_id = excluded.artist_id, artist_credit = excluded.artist_credit, album_id = excluded.album_id, track_no = excluded.track_no,
 		   disc_no = excluded.disc_no, year = excluded.year, genre = excluded.genre,
 		   duration = excluded.duration, size = excluded.size, file_mtime = excluded.file_mtime,
 		   file_md5 = excluded.file_md5, suffix = excluded.suffix,
@@ -157,7 +177,7 @@ func (s *Store) UpsertTrack(ctx context.Context, t Track) (string, error) {
 		   missing = 0, updated_at = excluded.updated_at
 		 on conflict(library_id, file_path) where file_path <> '' do update set
 		   title = excluded.title, alias = excluded.alias, sort_title = excluded.sort_title,
-		   artist_id = excluded.artist_id, album_id = excluded.album_id, track_no = excluded.track_no,
+		   artist_id = excluded.artist_id, artist_credit = excluded.artist_credit, album_id = excluded.album_id, track_no = excluded.track_no,
 		   disc_no = excluded.disc_no, year = excluded.year, genre = excluded.genre,
 		   duration = excluded.duration, size = excluded.size, file_mtime = excluded.file_mtime,
 		   file_md5 = excluded.file_md5, suffix = excluded.suffix,
@@ -169,13 +189,28 @@ func (s *Store) UpsertTrack(ctx context.Context, t Track) (string, error) {
 		   origin_type = case when excluded.origin_type <> '' then excluded.origin_type else track.origin_type end,
 		   origin_id = case when excluded.origin_type <> '' then excluded.origin_id else track.origin_id end
 		 returning id`,
-		t.OriginType, t.OriginID, t.ID, t.LibraryID, t.ArtistID, t.AlbumID, t.Title, textutil.Simplify(t.Title), t.SortTitle, t.TrackNo, t.DiscNo,
+		t.OriginType, t.OriginID, t.ID, t.LibraryID, artistID, credit, t.AlbumID, t.Title, textutil.Simplify(t.Title), t.SortTitle, t.TrackNo, t.DiscNo,
 		t.Year, t.Genre, t.Duration, t.Size, t.FileMTime, t.FileMD5, t.Suffix, t.ContentType, t.BitRate, t.BitDepth, t.Codec, t.SampleRate,
 		t.Channels, t.FilePath, t.OriginType, t.OriginID, t.DownloadState, Now(), Now()).Scan(&id)
 	if err != nil {
 		return "", err
 	}
+	if err := syncTrackArtistsTx(ctx, tx, id, artists); err != nil {
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
 	return id, nil
+}
+
+func firstNonEmptyStore(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // ResetMissing flags every file-backed track of a library as missing; the scan
@@ -296,6 +331,11 @@ func (s *Store) Track(ctx context.Context, id string) (*Track, error) {
 	if err != nil {
 		return nil, err
 	}
+	list := []Track{t}
+	if err := s.loadTrackArtists(ctx, list); err != nil {
+		return nil, err
+	}
+	t = list[0]
 	return &t, nil
 }
 
@@ -331,6 +371,16 @@ func (s *Store) TracksByIDs(ctx context.Context, ids []string) (map[string]Track
 			return nil, err
 		}
 		_ = rows.Close()
+	}
+	list := make([]Track, 0, len(out))
+	for _, t := range out {
+		list = append(list, t)
+	}
+	if err := s.loadTrackArtists(ctx, list); err != nil {
+		return nil, err
+	}
+	for i := range list {
+		out[list[i].ID] = list[i]
 	}
 	return out, nil
 }
@@ -384,11 +434,13 @@ func (s *Store) LowBitrateTracks(ctx context.Context, threshold int, query strin
 	if q := strings.TrimSpace(query); q != "" {
 		like := "%" + q + "%"
 		where += ` and (t.title like ? or t.alias like ? or t.id like ?
-			or t.file_path like ? or coalesce(ar.name,'') like ?
+			or t.file_path like ? or coalesce(nullif(t.artist_credit,''),ar.name,'') like ?
+			or exists (select 1 from track_artist ta join artist a on a.id=ta.artist_id
+				where ta.track_id=t.id and (a.name like ? or a.alias like ?))
 			or coalesce(ar.alias,'') like ? or coalesce(al.name,'') like ?
 			or coalesce(al.alias,'') like ? or coalesce(nullif(t.origin_type,''),'local') like ?
 			or t.origin_id like ?)`
-		for range 10 {
+		for range 11 {
 			args = append(args, like)
 		}
 	}
@@ -418,6 +470,11 @@ func (s *Store) TrackByOrigin(ctx context.Context, originType, originID string) 
 	if err != nil {
 		return nil, err
 	}
+	list := []Track{t}
+	if err := s.loadTrackArtists(ctx, list); err != nil {
+		return nil, err
+	}
+	t = list[0]
 	return &t, nil
 }
 
@@ -454,16 +511,24 @@ func (s *Store) tracks(ctx context.Context, query string, args ...any) ([]Track,
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []Track
 	for rows.Next() {
 		t, err := scanTrack(rows)
 		if err != nil {
+			_ = rows.Close()
 			return nil, err
 		}
 		out = append(out, t)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, err
+	}
+	_ = rows.Close()
+	if err := s.loadTrackArtists(ctx, out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // UncleanedTracks returns downloaded tracks that have no cached model result
@@ -563,7 +628,7 @@ func (s *Store) ArtistCount(ctx context.Context) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx,
 		`select count(*) from artist a where exists
-		   (select 1 from track t where t.artist_id = a.id and t.missing = 0)`).Scan(&n)
+		   (select 1 from track t where t.missing = 0 and `+artistTrackCondition+`)`).Scan(&n)
 	return n, err
 }
 
