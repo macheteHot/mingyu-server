@@ -97,8 +97,9 @@ func (s *Store) artistsLike(ctx context.Context, like string, limit int) ([]Arti
 		return nil, nil
 	}
 	rows, err := s.db.QueryContext(ctx,
-		`select id, name, sort_name, cover_art_id, created_at from artist
-		  where (name like ? or alias like ?) order by sort_name limit ?`, like, like, limit)
+		`select a.id, a.name, a.sort_name, a.cover_art_id, a.created_at from artist a
+		  where (a.name like ? or a.alias like ?) and `+artistVisibleWhere+`
+		  order by a.sort_name limit ?`, like, like, limit)
 	if err != nil {
 		return nil, err
 	}

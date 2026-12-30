@@ -19,6 +19,11 @@ const artistTrackCondition = `(t.artist_id = a.id or exists (select 1 from track
 // "a" (no bind parameters).
 const artistAlbumCondition = `(al.artist_id = a.id or exists (select 1 from track t where t.album_id = al.id and t.missing = 0 and (t.artist_id = a.id or exists (select 1 from track_artist ta where ta.track_id = t.id and ta.artist_id = a.id))))`
 
+// artistVisibleWhere matches an artist that has at least one visible credited
+// track or owns a visible album (e.g. compilation/group credits without a
+// track-level artist link).
+const artistVisibleWhere = `(exists (select 1 from track t where t.missing = 0 and ` + artistTrackCondition + `) or exists (select 1 from album al where al.artist_id = a.id and al.song_count > 0))`
+
 // TopSongs orders an artist's tracks by the accumulated play count, then by
 // album/track order for ties.
 func (s *Store) TopSongs(ctx context.Context, artistID string, limit int) ([]Track, error) {

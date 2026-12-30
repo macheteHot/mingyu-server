@@ -440,7 +440,7 @@ func (s *Store) LowBitrateTracks(ctx context.Context, threshold int, query strin
 			or coalesce(ar.alias,'') like ? or coalesce(al.name,'') like ?
 			or coalesce(al.alias,'') like ? or coalesce(nullif(t.origin_type,''),'local') like ?
 			or t.origin_id like ?)`
-		for range 11 {
+		for range 12 {
 			args = append(args, like)
 		}
 	}

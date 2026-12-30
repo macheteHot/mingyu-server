@@ -98,6 +98,60 @@ func migrateArtistCredits(tx *sql.Tx) error {
 	return err
 }
 
+// migrateAlbumArtistCredits retargets albums whose artist row was an old
+// combined credit (for example "伍佰 & China Blue") to the primary split
+// artist. Album IDs stay stable, while linked artist pages now resolve.
+func migrateAlbumArtistCredits(tx *sql.Tx) error {
+	var version string
+	err := tx.QueryRow(`select value from setting where key = 'album_artist_credit.version'`).Scan(&version)
+	if err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	if version == "1" {
+		return nil
+	}
+	rows, err := tx.Query(`select al.id, al.artist_id, coalesce(ar.name,'')
+		from album al join artist ar on ar.id = al.artist_id
+		where not exists (select 1 from track_artist ta where ta.artist_id = al.artist_id)`)
+	if err != nil {
+		return err
+	}
+	type legacyAlbum struct{ id, artistID, artistName string }
+	var albums []legacyAlbum
+	for rows.Next() {
+		var v legacyAlbum
+		if err := rows.Scan(&v.id, &v.artistID, &v.artistName); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		albums = append(albums, v)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	_ = rows.Close()
+	now := Now()
+	for _, v := range albums {
+		parts := textutil.ArtistParts(v.artistName)
+		if len(parts) < 2 {
+			continue
+		}
+		primaryID := artistIDFor(parts[0])
+		if _, err := tx.Exec(`insert or ignore into artist (id, name, alias, sort_name, cover_art_id, created_at)
+			values (?, ?, ?, ?, '', ?)`,
+			primaryID, parts[0], textutil.Simplify(parts[0]), parts[0], now); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`update album set artist_id = ? where id = ?`, primaryID, v.id); err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec(`insert into setting(key, value) values('album_artist_credit.version', '1')
+		on conflict(key) do update set value = excluded.value`)
+	return err
+}
+
 func syncTrackArtistsTx(ctx context.Context, tx *sql.Tx, trackID string, artists []ArtistRef) error {
 	if _, err := tx.ExecContext(ctx, `delete from track_artist where track_id = ?`, trackID); err != nil {
 		return err

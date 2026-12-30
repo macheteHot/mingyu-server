@@ -33,7 +33,7 @@ func (s *Store) ArtistStats(ctx context.Context, id string) (ArtistStat, error) 
 // ArtistPage returns a page of artists that have visible tracks, optionally
 // filtered by a case-insensitive substring of the name.
 func (s *Store) ArtistPage(ctx context.Context, query, sortBy string, limit, offset int) ([]ArtistStat, int, error) {
-	where := `exists (select 1 from track t where t.missing = 0 and ` + artistTrackCondition + `)`
+	where := artistVisibleWhere
 	args := []any{}
 	if query != "" {
 		where += ` and (instr(lower(a.name), ?) > 0 or instr(lower(a.alias), ?) > 0 or exists(select 1 from artist_profile p where p.artist_id=a.id and instr(lower(p.aliases),?)>0))`

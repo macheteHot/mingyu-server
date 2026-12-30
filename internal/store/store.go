@@ -55,6 +55,10 @@ func Open(path string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("migrating artist credits: %w", err)
 	}
+	if err := migrateAlbumArtistCredits(tx); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("migrating album artist credits: %w", err)
+	}
 	if err := migrateRemoveLyricCalibration(tx); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("removing lyric calibration schema: %w", err)

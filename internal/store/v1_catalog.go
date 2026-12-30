@@ -64,7 +64,8 @@ func v1NonNilAlbums(in []Album) []Album {
 	return in
 }
 
-const artistVisibleWhere = `exists (select 1 from track t where t.missing = 0 and ` + artistTrackCondition + `)`
+// artistVisibleWhere is shared with browse/search and includes direct album
+// artists so linked album credits never resolve to a 404 artist page.
 
 // ArtistPageV1 returns a page of artists that have visible tracks and the total
 // matching count. sortBy is "sortName" (default, empty sort_name falls back to

@@ -9,10 +9,9 @@ import (
 
 func (s *Store) Artists(ctx context.Context) ([]Artist, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`select id, name, sort_name, cover_art_id, created_at from artist
-		 where exists (select 1 from track t where t.missing = 0
-		   and (t.artist_id = artist.id or exists (select 1 from track_artist ta where ta.track_id = t.id and ta.artist_id = artist.id)))
-		 order by sort_name`)
+		`select a.id, a.name, a.sort_name, a.cover_art_id, a.created_at from artist a
+		 where `+artistVisibleWhere+`
+		 order by a.sort_name`)
 	if err != nil {
 		return nil, err
 	}
