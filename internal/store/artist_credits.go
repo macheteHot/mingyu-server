@@ -107,12 +107,11 @@ func migrateAlbumArtistCredits(tx *sql.Tx) error {
 	if err != nil && err != sql.ErrNoRows {
 		return err
 	}
-	if version == "1" {
+	if version == "2" {
 		return nil
 	}
 	rows, err := tx.Query(`select al.id, al.artist_id, coalesce(ar.name,'')
-		from album al join artist ar on ar.id = al.artist_id
-		where not exists (select 1 from track_artist ta where ta.artist_id = al.artist_id)`)
+		from album al join artist ar on ar.id = al.artist_id`)
 	if err != nil {
 		return err
 	}
@@ -138,6 +137,9 @@ func migrateAlbumArtistCredits(tx *sql.Tx) error {
 			continue
 		}
 		primaryID := artistIDFor(parts[0])
+		if primaryID == v.artistID {
+			continue
+		}
 		if _, err := tx.Exec(`insert or ignore into artist (id, name, alias, sort_name, cover_art_id, created_at)
 			values (?, ?, ?, ?, '', ?)`,
 			primaryID, parts[0], textutil.Simplify(parts[0]), parts[0], now); err != nil {
@@ -147,7 +149,7 @@ func migrateAlbumArtistCredits(tx *sql.Tx) error {
 			return err
 		}
 	}
-	_, err = tx.Exec(`insert into setting(key, value) values('album_artist_credit.version', '1')
+	_, err = tx.Exec(`insert into setting(key, value) values('album_artist_credit.version', '2')
 		on conflict(key) do update set value = excluded.value`)
 	return err
 }

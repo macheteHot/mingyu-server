@@ -192,10 +192,14 @@ func (s *Scanner) buildTrackWithBase(ctx context.Context, lib store.Library, pat
 			}
 			artists = append(artists, store.ArtistRef{ID: id, Name: part, Role: role})
 		}
-		albumArtistID := idFor("ar", albumArtist)
+		albumArtistPrimary := albumArtist
+		if parts := textutil.ArtistParts(albumArtist); len(parts) > 0 {
+			albumArtistPrimary = parts[0]
+		}
+		albumArtistID := idFor("ar", albumArtistPrimary)
 		albumID = idFor("al", albumArtist+"\x00"+album)
 
-		for _, a := range []struct{ id, name string }{{albumArtistID, albumArtist}} {
+		for _, a := range []struct{ id, name string }{{albumArtistID, albumArtistPrimary}} {
 			if err := s.store.UpsertArtist(ctx, store.Artist{
 				ID: a.id, Name: a.name, SortName: a.name,
 			}); err != nil {
