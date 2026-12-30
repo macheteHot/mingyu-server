@@ -164,7 +164,7 @@ func migrateDuplicateArtistNames(tx *sql.Tx) error {
 	if err != nil && err != sql.ErrNoRows {
 		return err
 	}
-	if version == "1" {
+	if version == "2" {
 		return nil
 	}
 	rows, err := tx.Query(`select id, name from artist order by created_at, id`)
@@ -231,9 +231,12 @@ func migrateDuplicateArtistNames(tx *sql.Tx) error {
 			if _, err := tx.Exec(`delete from annotation where item_type = 'artist' and item_id = ?`, old.id); err != nil {
 				return err
 			}
+			if _, err := tx.Exec(`delete from artist where id = ?`, old.id); err != nil {
+				return err
+			}
 		}
 	}
-	_, err = tx.Exec(`insert into setting(key, value) values('artist_name_dedupe.version', '1')
+	_, err = tx.Exec(`insert into setting(key, value) values('artist_name_dedupe.version', '2')
 		on conflict(key) do update set value = excluded.value`)
 	return err
 }
