@@ -154,6 +154,90 @@ func migrateAlbumArtistCredits(tx *sql.Tx) error {
 	return err
 }
 
+// migrateDuplicateArtistNames merges legacy artist rows that share the same
+// display name (for example an old orphan album-artist row and its canonical
+// hash-derived row) onto the canonical id. Albums, tracks, artist credits and
+// artist favorites are moved; the old row becomes unreferenced and hidden.
+func migrateDuplicateArtistNames(tx *sql.Tx) error {
+	var version string
+	err := tx.QueryRow(`select value from setting where key = 'artist_name_dedupe.version'`).Scan(&version)
+	if err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	if version == "1" {
+		return nil
+	}
+	rows, err := tx.Query(`select id, name from artist order by created_at, id`)
+	if err != nil {
+		return err
+	}
+	type artistRow struct{ id, name string }
+	byName := map[string][]artistRow{}
+	for rows.Next() {
+		var a artistRow
+		if err := rows.Scan(&a.id, &a.name); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		key := strings.ToLower(strings.TrimSpace(a.name))
+		if key == "" {
+			continue
+		}
+		byName[key] = append(byName[key], a)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	_ = rows.Close()
+	for _, list := range byName {
+		if len(list) < 2 {
+			continue
+		}
+		name := strings.TrimSpace(list[0].name)
+		canonicalID := artistIDFor(name)
+		canonicalFound := false
+		for _, a := range list {
+			if a.id == canonicalID {
+				canonicalFound = true
+				break
+			}
+		}
+		if !canonicalFound {
+			canonicalID = list[0].id
+		}
+		for _, old := range list {
+			if old.id == canonicalID {
+				continue
+			}
+			if _, err := tx.Exec(`update album set artist_id = ? where artist_id = ?`, canonicalID, old.id); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`update track set artist_id = ? where artist_id = ?`, canonicalID, old.id); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`insert or ignore into track_artist (track_id, artist_id, position, role)
+				select track_id, ?, position, role from track_artist where artist_id = ?`, canonicalID, old.id); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`delete from track_artist where artist_id = ?`, old.id); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`insert or ignore into annotation (user_id, item_type, item_id, starred_at, rating, play_count, last_played_at)
+				select user_id, 'artist', ?, starred_at, rating, play_count, last_played_at
+				from annotation where item_type = 'artist' and item_id = ?`, canonicalID, old.id); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`delete from annotation where item_type = 'artist' and item_id = ?`, old.id); err != nil {
+				return err
+			}
+		}
+	}
+	_, err = tx.Exec(`insert into setting(key, value) values('artist_name_dedupe.version', '1')
+		on conflict(key) do update set value = excluded.value`)
+	return err
+}
+
 func syncTrackArtistsTx(ctx context.Context, tx *sql.Tx, trackID string, artists []ArtistRef) error {
 	if _, err := tx.ExecContext(ctx, `delete from track_artist where track_id = ?`, trackID); err != nil {
 		return err
