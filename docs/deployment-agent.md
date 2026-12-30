@@ -94,7 +94,7 @@ cp config.example.toml config.toml
 ```
 
 The bundle contains `./mingyu-server`, `docker-compose.yml`,
-`deploy/entrypoint.sh` and `config.example.toml`. When building from a source
+`deploy/entrypoint.sh`, `deploy/Dockerfile` and `config.example.toml`. When building from a source
 checkout instead, run `make server-linux` and ensure both
 `mingyu-server` and `deploy/entrypoint.sh` are executable. Confirm outbound
 HTTPS and enough disk for library, SQLite WAL and backups. Check that host port
@@ -130,9 +130,10 @@ choose it with the user and keep it outside the library directory.
 
 ### 3. Start the backend
 
-Compose runs the Alpine base image, mounts the core binary, and installs ffmpeg
-and curl at container start. No Mingyu image pull or local image build is
-needed.
+Compose builds the fixed `mingyu-runtime:3.22` image from `deploy/Dockerfile`
+with ffmpeg, curl and CJK fonts preinstalled, then mounts the core binary. No
+Mingyu application image pull is needed; the first `--build` takes a moment,
+after which container recreation is fast.
 
 ```bash
 mkdir -p data
@@ -208,7 +209,7 @@ music.example.com {
 Use HTTPS; match `Auth.RPID`/`Auth.Origins` if Passkey is enabled; preserve
 `flush_interval -1`; never rewrite unauthenticated `/api/*` responses into HTML
 login redirects. When upgrading, update the backend runtime bundle files
-(`mingyu-server`, `docker-compose.yml`, `deploy/entrypoint.sh`) and the static
+(`mingyu-server`, `docker-compose.yml`, `deploy/entrypoint.sh`, `deploy/Dockerfile`) and the static
 `web/dist/` directory.
 
 ### 7. Verify
@@ -239,8 +240,8 @@ Acceptance:
   `./mingyu-server -config <config> -backup <dir>`), plus `config.toml`,
   `TokenEncryptionKey`, `SessionSecret`/`session.key`, cookies and covers.
 - Upgrade: download the new release bundle, verify `SHA256SUMS`, replace
-  `./mingyu-server`, `docker-compose.yml` and `deploy/entrypoint.sh`, and run
-  `docker compose up -d --force-recreate`; extract the new `mingyu-web.tar.gz`
+  `./mingyu-server`, `docker-compose.yml`, `deploy/entrypoint.sh` and `deploy/Dockerfile`, and run
+  `docker compose up -d --build --force-recreate`; extract the new `mingyu-web.tar.gz`
   into the static root (or rebuild/sync `web/dist/`), then re-verify health and
   login.
 - Rollback: stop the container/service and restore the previous binary and

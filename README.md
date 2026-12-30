@@ -62,7 +62,7 @@ Client requirements:
             mingyu-plugin services (sources / lyrics / metadata)
 ```
 
-- **Backend**: one static Go binary. The supplied Compose file runs that binary in an Alpine container and installs ffmpeg at startup. It serves the JSON API only.
+- **Backend**: one static Go binary. The supplied Compose file builds the fixed `mingyu-runtime:3.22` image from `deploy/Dockerfile` (with ffmpeg and CJK fonts preinstalled) and runs the mounted binary. It serves the JSON API only.
 - **Frontend**: static files built from `web/` and hosted by Caddy/nginx together with the API reverse proxy.
 - **Plugins**: independent services implementing the [plugin protocol](docs/plugin-protocol.md), providing audio sources, lyrics, metadata and artist portraits as first-class parts of the server.
 
@@ -78,7 +78,7 @@ go run . -config config.dev.toml   # API: http://127.0.0.1:4533/api/docs/
 
 Or run the backend container with the GitHub Release runtime bundle and Compose file. Releases do not publish a prebuilt Mingyu Docker image; assets are:
 
-- `mingyu-server-linux-amd64.tar.gz` / `mingyu-server-linux-arm64.tar.gz`: contains `mingyu-server`, `docker-compose.yml`, `deploy/entrypoint.sh`, `config.example.toml`, `LICENSE`
+- `mingyu-server-linux-amd64.tar.gz` / `mingyu-server-linux-arm64.tar.gz`: contains `mingyu-server`, `docker-compose.yml`, `deploy/entrypoint.sh`, `deploy/Dockerfile`, `config.example.toml`, `LICENSE`
 - `mingyu-web.tar.gz`: frontend static assets (`web/dist/` contents)
 - `SHA256SUMS`: archive checksums
 
@@ -92,12 +92,12 @@ cd mingyu-server
 cp config.example.toml config.toml
 mkdir -p data && sudo chown -R 10001:10001 data
 sudo chown 10001:10001 config.toml && sudo chmod 600 config.toml
-docker compose up -d
+docker compose up -d --build
 ```
 
-When building from a source checkout, run `cp config.example.toml config.toml && make server-linux && docker compose up -d --force-recreate`.
+When building from a source checkout, run `cp config.example.toml config.toml && make server-linux && docker compose up -d --build`.
 
-`docker-compose.yml` mounts `./mingyu-server`, `./data:/data` and `./config.toml:/config/config.toml`, publishes the backend on `127.0.0.1:4533`, and installs ffmpeg inside the container at startup. An empty `config.toml` works: `DataFolder=/data`, `Auth.Mode=builtin`, and `session.key` / `token.key` are generated under `/data` on first start. The frontend is not part of the container; extract `mingyu-web.tar.gz` and serve `web/dist/` separately. `GET /api/v1/server/info` returns the server `version` plus cached GitHub Releases update metadata in `update`.
+`docker-compose.yml` builds the fixed `mingyu-runtime:3.22` image from `deploy/Dockerfile` (Alpine with ffmpeg, curl, su-exec and CJK fonts preinstalled), mounts `./mingyu-server`, `./data:/data` and `./config.toml:/config/config.toml`, and publishes the backend on `127.0.0.1:4533`. An empty `config.toml` works: `DataFolder=/data`, `Auth.Mode=builtin`, and `session.key` / `token.key` are generated under `/data` on first start. The frontend is not part of the container; extract `mingyu-web.tar.gz` and serve `web/dist/` separately. `GET /api/v1/server/info` returns the server `version` plus cached GitHub Releases update metadata in `update`.
 
 ### 2. Build and serve the frontend
 

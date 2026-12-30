@@ -14,8 +14,8 @@
 - 前端资源：`web/dist/`（来自 Release 的 `mingyu-web.tar.gz` 或 `make web`）
 - 校验文件：Release 中的 `SHA256SUMS`；Release tag（如 `v1.0.0`）必须与
   `ServerVersion` 一致
-- Compose 使用 Alpine 基础镜像，挂载 `./mingyu-server`，启动时在容器内安装
-  ffmpeg/curl；不发布也不构建预构建 Mingyu 镜像
+- Compose 从 `deploy/Dockerfile` 构建固定的 `mingyu-runtime:3.22` 镜像（预装
+  ffmpeg/curl 和中文字体）后挂载 `./mingyu-server`；不发布预构建 Mingyu 应用镜像
 - 只把后端发布到 `127.0.0.1:4533`，由 Caddy/nginx 托管 `web/dist/` 并反代
   `/api/*`、`/healthz`、`/logout`、`/.well-known/*`
 - SQLite 放在本地持久化存储
@@ -56,7 +56,7 @@ cd mingyu-server
 cp config.example.toml config.toml
 ```
 
-运行包已包含 `./mingyu-server`、`docker-compose.yml`、`deploy/entrypoint.sh` 与
+运行包已包含 `./mingyu-server`、`docker-compose.yml`、`deploy/entrypoint.sh`、`deploy/Dockerfile` 与
 `config.example.toml`；源码构建时执行 `make server-linux` 并确认
 `chmod +x mingyu-server deploy/entrypoint.sh`。然后准备权限并启动：
 

@@ -62,7 +62,7 @@ Mingyu Server 从架构上就是插件优先：插件不是外挂或补丁，而
             mingyu-plugin 服务（音源 / 歌词 / 元数据）
 ```
 
-- **后端**：单个静态编译的 Go 二进制；附带的 Compose 文件会在 Alpine 容器中运行该二进制并在启动时安装 ffmpeg，只提供 JSON API
+- **后端**：单个静态编译的 Go 二进制；附带的 Compose 文件会从 `deploy/Dockerfile` 构建固定的 `mingyu-runtime:3.22` 镜像（预装 ffmpeg 和中文字体）并运行挂载的二进制，只提供 JSON API
 - **前端**：`web/` 构建出的静态文件，由 Caddy/nginx 托管并反代 API
 - **插件**：实现 [插件协议](docs/plugin-protocol.zh-CN.md) 的独立服务，作为一等公民提供音源、歌词、元数据与歌手头像能力
 
@@ -78,7 +78,7 @@ go run . -config config.dev.toml   # 后端 API：http://127.0.0.1:4533/api/docs
 
 也可以使用 GitHub Release 提供的后端运行包和 Compose 文件运行后端容器。Release 不发布预构建 Docker 镜像，资产包括：
 
-- `mingyu-server-linux-amd64.tar.gz` / `mingyu-server-linux-arm64.tar.gz`：内含 `mingyu-server`、`docker-compose.yml`、`deploy/entrypoint.sh`、`config.example.toml`、`LICENSE`
+- `mingyu-server-linux-amd64.tar.gz` / `mingyu-server-linux-arm64.tar.gz`：内含 `mingyu-server`、`docker-compose.yml`、`deploy/entrypoint.sh`、`deploy/Dockerfile`、`config.example.toml`、`LICENSE`
 - `mingyu-web.tar.gz`：前端 `web/dist/` 静态资源
 - `SHA256SUMS`：压缩包校验值
 
@@ -92,12 +92,12 @@ cd mingyu-server
 cp config.example.toml config.toml
 mkdir -p data && sudo chown -R 10001:10001 data
 sudo chown 10001:10001 config.toml && sudo chmod 600 config.toml
-docker compose up -d
+docker compose up -d --build
 ```
 
-本地源码构建时执行 `cp config.example.toml config.toml && make server-linux && docker compose up -d --force-recreate` 即可。
+本地源码构建时执行 `cp config.example.toml config.toml && make server-linux && docker compose up -d --build` 即可。
 
-`docker-compose.yml` 会挂载 `./mingyu-server`、`./data:/data` 和 `./config.toml:/config/config.toml`，只发布后端 `127.0.0.1:4533`，并在容器启动时安装 ffmpeg。空的 `config.toml` 即可使用：`DataFolder=/data`、`Auth.Mode=builtin`，首次启动自动生成 `/data` 下的 `session.key` 和 `token.key`。前端不包含在容器内，请单独解压 `mingyu-web.tar.gz` 并托管 `web/dist/`。`GET /api/v1/server/info` 会返回服务端 `version` 以及基于 GitHub Releases 缓存的 `update` 更新信息。
+`docker-compose.yml` 会从 `deploy/Dockerfile` 构建固定的 `mingyu-runtime:3.22` 镜像（已预装 ffmpeg、curl、su-exec 和中文字体），挂载 `./mingyu-server`、`./data:/data` 和 `./config.toml:/config/config.toml`，只发布后端 `127.0.0.1:4533`。空的 `config.toml` 即可使用：`DataFolder=/data`、`Auth.Mode=builtin`，首次启动自动生成 `/data` 下的 `session.key` 和 `token.key`。前端不包含在容器内，请单独解压 `mingyu-web.tar.gz` 并托管 `web/dist/`。`GET /api/v1/server/info` 会返回服务端 `version` 以及基于 GitHub Releases 缓存的 `update` 更新信息。
 
 ### 2. 构建并托管前端
 

@@ -4,9 +4,10 @@ Mingyu Server uses a **split frontend/backend deployment**:
 
 - **Backend**: one static Go binary shipped in the per-architecture release bundle
   `mingyu-server-linux-<arch>.tar.gz` (containing `mingyu-server`, `docker-compose.yml`,
-  `deploy/entrypoint.sh`, `config.example.toml`, `LICENSE`). No prebuilt Mingyu
-  Docker image is published; the Compose file runs the mounted binary in an
-  Alpine container and installs ffmpeg at startup. It provides the HTTP API on port `4533`.
+  `deploy/entrypoint.sh`, `deploy/Dockerfile`, `config.example.toml`, `LICENSE`). No prebuilt Mingyu
+  Docker image is published; the Compose file builds the fixed `mingyu-runtime:3.22`
+  runtime image from `deploy/Dockerfile` with ffmpeg and CJK fonts preinstalled, then mounts the binary.
+  It provides the HTTP API on port `4533`.
 - **Frontend**: static files built from `web/` (`npm run build` → `web/dist/`),
   or the separate `mingyu-web.tar.gz` release asset. Serve them with
   Caddy/nginx/your static host, and reverse-proxy `/api/*`, `/healthz`,
@@ -91,11 +92,13 @@ curl -fsS http://127.0.0.1:4533/healthz   # {"status":"ok"}
 curl -fsS http://127.0.0.1:4533/api/v1/server/info   # inspect version / update
 ```
 
-`docker-compose.yml` uses `alpine:3.22` and installs `ffmpeg`, `curl` and
-`su-exec` on container start, so no prebuilt or pulled Mingyu image is
-required. The container mounts `./mingyu-server`, `./data` and
-`./config.toml`; on upgrade replace the binary, Compose file and entrypoint
-from the new release bundle and rerun `docker compose up -d --force-recreate`.
+`docker-compose.yml` builds the fixed `mingyu-runtime:3.22` image from
+`deploy/Dockerfile` with `ffmpeg`, `curl`, `su-exec` and CJK fonts preinstalled,
+so no pull of a prebuilt Mingyu image is required and container recreation is
+fast. The container mounts `./mingyu-server`, `./data` and `./config.toml`; on
+upgrade replace the binary, Compose file, Dockerfile and entrypoint from the
+new release bundle, rebuild the runtime image if the Dockerfile changed, and
+rerun `docker compose up -d --force-recreate`.
 
 For a bare-metal install, run the binary directly:
 

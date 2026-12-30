@@ -79,10 +79,10 @@ curl -fsS http://127.0.0.1:4533/healthz   # {"status":"ok"}
 curl -fsS http://127.0.0.1:4533/api/v1/server/info   # 查看 version / update
 ```
 
-`docker-compose.yml` 使用 `alpine:3.22`，容器启动时安装 `ffmpeg`、`curl` 和
-`su-exec`，不需要预先构建或拉取 Mingyu 镜像。容器挂载 `./mingyu-server`、`./data` 和
-`./config.toml`；升级时用新 Release 运行包中的文件替换二进制、Compose 与入口脚本后
-重新执行 `docker compose up -d --force-recreate` 即可。
+`docker-compose.yml` 从 `deploy/Dockerfile` 构建固定的 `mingyu-runtime:3.22` 镜像，
+已预装 `ffmpeg`、`curl`、`su-exec` 和中文字体，不需要拉取 Mingyu 应用镜像，重建容器也很快。
+容器挂载 `./mingyu-server`、`./data` 和 `./config.toml`；升级时用新 Release 运行包中的文件替换
+二进制、Compose、Dockerfile 与入口脚本后重新执行 `docker compose up -d --force-recreate` 即可。
 
 裸机运行时直接执行：
 

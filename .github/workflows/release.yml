@@ -82,6 +82,7 @@ jobs:
             mkdir -p "$dir/deploy"
             install -m 0755 "assets/mingyu-server-linux-$arch" "$dir/mingyu-server"
             install -m 0755 deploy/entrypoint.sh "$dir/deploy/entrypoint.sh"
+            install -m 0644 deploy/Dockerfile "$dir/deploy/Dockerfile"
             install -m 0644 docker-compose.yml config.example.toml LICENSE "$dir/"
             tar -czf "out/mingyu-server-linux-$arch.tar.gz" -C "$dir" .
           done
