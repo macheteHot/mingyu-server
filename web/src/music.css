@@ -1117,15 +1117,34 @@
   height: 36px;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
   gap: 4px;
-  padding: 0 4px;
+  padding: 0 6px;
   box-sizing: border-box;
   background: linear-gradient(to top, rgba(0, 0, 0, 0.84), rgba(0, 0, 0, 0.46));
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.15s ease;
 }
+.admin-artist-cover-overlay > * {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.admin-artist-cover-overlay .ant-upload-wrapper,
+.admin-artist-cover-overlay .ant-upload-wrapper .ant-upload-select,
+.admin-artist-cover-overlay .ant-upload-wrapper .ant-upload {
+  display: block;
+  width: 100%;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.admin-artist-cover-overlay .artist-avatar-hover-btn {
+  width: 100%;
+  justify-content: center;
+}
+
 .admin-artist-cover-overlay .ant-btn {
   height: 24px;
   padding: 0 5px;

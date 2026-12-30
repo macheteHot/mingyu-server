@@ -11,7 +11,6 @@ import {
   Radio,
   Spin,
   Typography,
-  Upload,
 } from 'antd'
 import {
   CheckOutlined,
@@ -350,24 +349,28 @@ export default function AdminAlbums() {
                             onApplied={refresh}
                             overlay
                           />
-                          <Upload
-                            accept="image/jpeg,image/png,image/webp"
-                            showUploadList={false}
-                            disabled={uploadingId === album.id}
-                            beforeUpload={(file) => {
-                              void uploadCover(album, file)
-                              return false
+                          <label
+                            className="artist-avatar-hover-btn"
+                            aria-disabled={uploadingId === album.id}
+                            style={{
+                              opacity: uploadingId === album.id ? 0.6 : 1,
+                              cursor: uploadingId === album.id ? 'default' : 'pointer',
                             }}
                           >
-                            <button
-                              type="button"
-                              className="artist-avatar-hover-btn"
+                            <UploadOutlined />
+                            <span>{t('上传')}</span>
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp"
+                              style={{ display: 'none' }}
                               disabled={uploadingId === album.id}
-                            >
-                              <UploadOutlined />
-                              <span>{t('上传封面')}</span>
-                            </button>
-                          </Upload>
+                              onChange={(event) => {
+                                const file = event.target.files?.[0]
+                                event.target.value = ''
+                                if (file && uploadingId !== album.id) void uploadCover(album, file)
+                              }}
+                            />
+                          </label>
                         </div>
                       ) : null}
                       {selecting ? (

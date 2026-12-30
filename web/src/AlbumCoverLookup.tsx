@@ -197,7 +197,7 @@ export function AlbumCoverLookup({
           disabled={busy}
         >
           <SearchOutlined />
-          <span>{t('查找封面')}</span>
+          <span>{t('查找')}</span>
         </button>
       ) : (
         <Button size={size} icon={<PictureOutlined />} onClick={() => void lookup()} disabled={busy}>

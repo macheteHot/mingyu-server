@@ -141,7 +141,7 @@ type ForcePreview = {
   candidates: ForceMetadataCandidate[]
 }
 
-type CleanView = 'pending' | 'manual' | 'sources' | 'covers'
+type CleanView = 'pending' | 'manual' | 'sources' | 'artistCovers' | 'albumCovers'
 
 type ArtistCoverItem = {
   id: string
@@ -342,7 +342,10 @@ export default function Clean() {
   const [list, setList] = useState<CleanList | null>(null)
   const [viewParam] = useQueryParam('view', 'pending')
   const view: CleanView =
-    viewParam === 'manual' || viewParam === 'sources' || viewParam === 'covers'
+    viewParam === 'manual' ||
+    viewParam === 'sources' ||
+    viewParam === 'artistCovers' ||
+    viewParam === 'albumCovers'
       ? viewParam
       : 'pending'
   const [page, setPage] = useQueryNumber('page', 1)
@@ -395,7 +398,7 @@ export default function Clean() {
   }, [t])
 
   useEffect(() => {
-    if (view !== 'covers') return
+    if (view !== 'artistCovers' && view !== 'albumCovers') return
     void loadCoverStatus()
     const timer = window.setInterval(() => void loadCoverStatus(), 5000)
     return () => window.clearInterval(timer)
@@ -429,7 +432,13 @@ export default function Clean() {
   }
 
   const loadList = useCallback(async () => {
-    if (view === 'sources' || view === 'covers') return
+    if (
+      view === 'sources' ||
+      view === 'artistCovers' ||
+      view === 'albumCovers'
+    ) {
+      return
+    }
     const id = ++seq.current
     const params = new URLSearchParams({ page: String(page) })
     if (view === 'pending') {
@@ -901,7 +910,8 @@ export default function Clean() {
             { key: 'pending', label: t('待刮削') },
             { key: 'manual', label: t('手动管理') },
             { key: 'sources', label: t('刮削来源与设置') },
-            { key: 'covers', label: t('封面补全') },
+            { key: 'artistCovers', label: t('歌手头像') },
+            { key: 'albumCovers', label: t('专辑封面') },
           ]}
           tabBarStyle={{ marginBottom: 0 }}
         />
@@ -909,9 +919,10 @@ export default function Clean() {
 
       {error ? <Alert type="error" showIcon message={error} style={{ marginBottom: 12 }} /> : null}
 
-      {view === 'covers' ? (
+      {view === 'artistCovers' || view === 'albumCovers' ? (
         <Flex vertical gap={16}>
           {coverError ? <Alert type="error" showIcon message={coverError} /> : null}
+          {view === 'artistCovers' ? (
           <Card
             title={t('歌手头像补全')}
             extra={
@@ -1007,6 +1018,8 @@ export default function Clean() {
               ]}
             />
           </Card>
+          ) : null}
+          {view === 'albumCovers' ? (
           <Card
             title={t('专辑封面补全')}
             extra={
@@ -1097,6 +1110,7 @@ export default function Clean() {
               ]}
             />
           </Card>
+          ) : null}
         </Flex>
       ) : null}
 
