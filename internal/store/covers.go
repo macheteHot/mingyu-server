@@ -11,15 +11,19 @@ func (s *Store) SetArtistCover(ctx context.Context, id string) error {
 // excluding recent misses so a sweep can make progress. More-used artists come first.
 func (s *Store) ArtistsNeedingCovers(ctx context.Context, retryBefore string) ([]Artist, error) {
 	rows, err := s.db.QueryContext(ctx, `
+		with stats as (
+		  select ta.artist_id as artist_id, count(*) as n
+		    from track_artist ta join track t on t.id = ta.track_id
+		   where t.missing = 0
+		   group by ta.artist_id
+		)
 		select a.id, a.name, a.sort_name, a.cover_art_id, a.created_at
-		  from artist a
+		  from artist a join stats s on s.artist_id = a.id
 		 where a.cover_art_id = ''
-		   and exists (select 1 from track t where t.missing = 0 and `+artistTrackCondition+`)
 		   and not exists (
 		     select 1 from artist_cover_attempt c
 		      where c.artist_id = a.id and c.checked_at > ?)
-		 order by (select count(distinct t.id) from track t where t.missing = 0 and `+artistTrackCondition+`) desc,
-		          a.sort_name collate nocase, a.id`, retryBefore)
+		 order by s.n desc, a.sort_name collate nocase, a.id`, retryBefore)
 	if err != nil {
 		return nil, err
 	}

@@ -371,6 +371,9 @@ CREATE INDEX IF NOT EXISTS track_duplicate_match on track(artist_id,lower(sort_t
 -- index track_title
 CREATE INDEX IF NOT EXISTS track_title  on track (sort_title);
 
+-- index track_genre
+CREATE INDEX IF NOT EXISTS track_genre on track (genre) where missing = 0 and genre <> '';
+
 -- browse ordering indexes
 CREATE INDEX IF NOT EXISTS album_visible_name on album (name collate nocase, id) where song_count > 0;
 CREATE INDEX IF NOT EXISTS album_artist_id on album (artist_id) where song_count > 0;

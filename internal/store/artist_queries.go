@@ -50,11 +50,13 @@ func (s *Store) SimilarArtists(ctx context.Context, artistID string, limit int) 
 		   from artist a
 		  where a.id <> ?
 		    and exists (
-		      select 1 from track t1 join track t2 on t1.genre = t2.genre
-		       where t1.missing = 0 and t2.missing = 0 and t1.genre <> ''
-		         and (t1.artist_id = ? or exists (select 1 from track_artist ta1 where ta1.track_id = t1.id and ta1.artist_id = ?))
-		         and (t2.artist_id = a.id or exists (select 1 from track_artist ta2 where ta2.track_id = t2.id and ta2.artist_id = a.id)))
-		  order by a.sort_name collate nocase limit ?`, artistID, artistID, artistID, limit)
+		      select 1 from track_artist ta join track t on t.id = ta.track_id
+		       where ta.artist_id = a.id and t.missing = 0 and t.genre <> ''
+		         and t.genre in (
+		           select distinct t2.genre from track t2 join track_artist ta2 on ta2.track_id = t2.id
+		            where ta2.artist_id = ? and t2.missing = 0 and t2.genre <> ''
+		         ))
+		  order by a.sort_name collate nocase limit ?`, artistID, artistID, limit)
 	if err != nil {
 		return nil, err
 	}
