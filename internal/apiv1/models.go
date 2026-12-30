@@ -546,6 +546,17 @@ type LyricInstrumentalResponse struct {
 	Instrumental bool `json:"instrumental"`
 }
 
+// SongIssueRequest reports that a local song's metadata and audio do not match.
+type SongIssueRequest struct {
+	Note string `json:"note,omitempty"`
+}
+
+// SongIssueResponse acknowledges a song error report. Repeated reports by the
+// same user merge into the existing open issue.
+type SongIssueResponse struct {
+	Accepted bool `json:"accepted"`
+}
+
 type LyricLayer struct {
 	Kind     string         `json:"kind"`
 	Lang     string         `json:"lang"`

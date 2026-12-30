@@ -686,6 +686,34 @@ CREATE TABLE IF NOT EXISTS lyric_manual_report (
     primary key (issue_id, user_id)
 );
 
+-- table song_issue: client-reported song problems handled from the admin UI
+CREATE TABLE IF NOT EXISTS song_issue (
+    id         text primary key,
+    track_id   text not null references track(id) on delete cascade,
+    status     text not null default 'open',
+    created_at text not null default '',
+    updated_at text not null default ''
+);
+
+-- index song_issue_active
+CREATE UNIQUE INDEX IF NOT EXISTS song_issue_active
+    on song_issue (track_id)
+    where status = 'open';
+
+-- index song_issue_status
+CREATE INDEX IF NOT EXISTS song_issue_status
+    on song_issue (status, updated_at desc, id);
+
+-- table song_issue_report
+CREATE TABLE IF NOT EXISTS song_issue_report (
+    issue_id   text not null references song_issue(id) on delete cascade,
+    user_id    text not null references user(id) on delete cascade,
+    note       text not null default '',
+    created_at text not null default '',
+    updated_at text not null default '',
+    primary key (issue_id, user_id)
+);
+
 -- table lyric_version_history
 CREATE TABLE IF NOT EXISTS lyric_version_history (
     id                 integer primary key autoincrement,

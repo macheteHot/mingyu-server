@@ -281,6 +281,7 @@ bitrate fits the requested cap.
 | `GET` | `/api/v1/songs/random` | Library | authenticated | Random songs |
 | `GET` | `/api/v1/songs/{id}` | Library | authenticated | Single song detail |
 | `GET` | `/api/v1/songs/{id}/processing` | Library | authenticated | Song metadata cleanup and lyric queue status |
+| `POST` | `/api/v1/songs/{id}/report` | Library | authenticated | Report a song error |
 | `GET` | `/api/v1/songs/{id}/similar` | Library | authenticated | Similar songs |
 | `GET` | `/api/v1/radio/stations` | Radio | authenticated | List radio stations |
 | `GET` | `/api/v1/radio/stations/{id}/tracks` | Radio | authenticated | Get radio station tracks |
@@ -1846,6 +1847,41 @@ Reports processing status for a local song id or a plugin temporary song id (sta
 | 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 404 | Song not found | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 500 | Unexpected server failure | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+
+#### `POST /api/v1/songs/{id}/report`
+
+- **Operation ID:** `postSongIssueReport`
+- **Tag:** Library
+- **Auth:** authenticated: bearer token, `X-API-Key`, or same-origin session cookie
+
+**Summary:** Report a song error
+
+Reports that a local library song's metadata does not match its audio. The report is stored as an open song issue for the admin error-song queue; different users reporting the same song merge into one issue and the same user updating their note updates that report. Optional note is trimmed and capped at 1000 characters. Only local library songs with a file are accepted; temporary online songs and missing tracks return 404.
+
+**Path parameters**
+
+| Name | Type | Required | Description |
+|---|---|---|---|
+| `id` | `string` | yes | Local song id |
+
+**Request body** (`application/json`, required)
+
+Schema: [`SongIssueRequest`](#songissuerequest)
+
+| Field | Type | Required | Nullable |
+|---|---|---|---|
+| `note` | `string` | no | no |
+
+**Responses**
+
+| Status | Description | Body | Headers |
+|---|---|---|---|
+| 200 | Report accepted or merged | [`SongIssueResponse`](#songissueresponse) (`application/json`) | — |
+| 400 | Invalid JSON body | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 401 | Missing or invalid token | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 404 | Song not found | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 500 | Could not save song report | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 
 #### `GET /api/v1/songs/{id}/similar`
 
@@ -4161,6 +4197,18 @@ Empty collections encode as `[]`.
 | `title` | `string` | yes | no |
 | `track` | `integer (int64)` | yes | no |
 | `year` | `integer (int64)` | yes | no |
+
+### SongIssueRequest
+
+| Field | Type | Required | Nullable |
+|---|---|---|---|
+| `note` | `string` | no | no |
+
+### SongIssueResponse
+
+| Field | Type | Required | Nullable |
+|---|---|---|---|
+| `accepted` | `boolean` | yes | no |
 
 ### StarsResponse
 

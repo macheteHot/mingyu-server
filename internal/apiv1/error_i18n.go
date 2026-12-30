@@ -207,6 +207,7 @@ var errorMessagesZH = map[string]string{
 	"Could not load listening songs":                            "无法读取收听记录",
 	"Could not load listening stats":                            "无法读取收听统计",
 	"Could not load lyric request":                              "无法读取歌词请求状态",
+	"Could not save song report":                                "无法保存歌曲错误上报",
 	"Could not load lyrics":                                     "无法读取歌词",
 	"Could not search lyrics":                                   "无法搜索歌词",
 	"Lyrics providers are cooling down, please try again later": "歌词源限流中，请稍后再试",

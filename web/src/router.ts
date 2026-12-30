@@ -13,6 +13,7 @@ export const sectionPaths: Record<Section, string> = {
   albumsAdmin: '/admin/albums',
   songsAdmin: '/admin/songs',
   lowBitrateAdmin: '/admin/low-bitrate',
+  songIssuesAdmin: '/admin/song-issues',
   playlists: '/playlists',
   fm: '/fm',
   profile: '/profile',

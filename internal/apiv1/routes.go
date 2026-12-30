@@ -151,6 +151,7 @@ func AllRoutes() []RouteSpec {
 	routes = append(routes, favoriteRoutes()...)
 	routes = append(routes, searchRoutes()...)
 	routes = append(routes, lyricsRoutes()...)
+	routes = append(routes, songIssueRoutes()...)
 	routes = append(routes, eventRoutes()...)
 	// Web SPA compatibility/extension routes (still served by /api/v1).
 	routes = append(routes, webAuthRoutes()...)

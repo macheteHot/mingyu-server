@@ -3270,6 +3270,25 @@
         ],
         "type": "object"
       },
+      "SongIssueRequest": {
+        "properties": {
+          "note": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SongIssueResponse": {
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "accepted"
+        ],
+        "type": "object"
+      },
       "StarsResponse": {
         "properties": {
           "stars": {
@@ -11623,6 +11642,110 @@
           }
         ],
         "summary": "Song metadata cleanup and lyric queue status",
+        "tags": [
+          "Library"
+        ]
+      }
+    },
+    "/api/v1/songs/{id}/report": {
+      "post": {
+        "description": "Reports that a local library song's metadata does not match its audio. The report is stored as an open song issue for the admin error-song queue; different users reporting the same song merge into one issue and the same user updating their note updates that report. Optional note is trimmed and capped at 1000 characters. Only local library songs with a file are accepted; temporary online songs and missing tracks return 404.",
+        "operationId": "postSongIssueReport",
+        "parameters": [
+          {
+            "description": "Local song id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SongIssueRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SongIssueResponse"
+                }
+              }
+            },
+            "description": "Report accepted or merged"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid JSON body"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Cross-site cookie-authenticated request rejected"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Song not found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Could not save song report"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
+        "summary": "Report a song error",
         "tags": [
           "Library"
         ]

@@ -251,6 +251,12 @@ func (s *Store) DeleteTrack(ctx context.Context, id string) error {
 	if _, err := tx.ExecContext(ctx, `delete from annotation where item_id = ?`, id); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `delete from playback_events where song_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `delete from song_issue where track_id = ?`, id); err != nil {
+		return err
+	}
 	if err := removeTrackFromQueuesTx(ctx, tx, id); err != nil {
 		return err
 	}

@@ -22,6 +22,7 @@ import {
   TranslationOutlined,
   UnorderedListOutlined,
   UserOutlined,
+  WarningOutlined,
 } from '@ant-design/icons'
 import {
   Button,
@@ -75,6 +76,7 @@ export type Section =
   | 'albumsAdmin'
   | 'songsAdmin'
   | 'lowBitrateAdmin'
+  | 'songIssuesAdmin'
   | 'playlists'
   | 'fm'
   | 'profile'
@@ -105,6 +107,7 @@ export const adminSections: Section[] = [
   'albumsAdmin',
   'songsAdmin',
   'lowBitrateAdmin',
+  'songIssuesAdmin',
   'lyrics',
   'clean',
   'sources',
@@ -152,6 +155,7 @@ export default function Layout({ me, section, onSelect, children }: Props) {
         { id: 'albumsAdmin', label: t('专辑'), icon: <PictureOutlined /> },
         { id: 'songsAdmin', label: t('歌曲'), icon: <UnorderedListOutlined /> },
         { id: 'lowBitrateAdmin', label: t('低码率管理'), icon: <AudioOutlined /> },
+        { id: 'songIssuesAdmin', label: t('错误歌曲处理'), icon: <WarningOutlined /> },
         { id: 'lyrics', label: t('歌词'), icon: <FileTextOutlined /> },
         { id: 'clean', label: t('刮削'), icon: <ThunderboltOutlined /> },
         { id: 'sources', label: t('音源'), icon: <SoundOutlined /> },
@@ -179,6 +183,7 @@ export default function Layout({ me, section, onSelect, children }: Props) {
     albumsAdmin: { title: t('专辑'), desc: t('编辑专辑封面与合并专辑') },
     songsAdmin: { title: t('歌曲'), desc: t('编辑歌曲信息、锁定、删除与批量编辑') },
     lowBitrateAdmin: { title: t('低码率管理'), desc: t('筛选并上传替换低码率歌曲') },
+    songIssuesAdmin: { title: t('错误歌曲处理'), desc: t('处理客户端上报的歌曲错误，替换音频或删除') },
     playlists: { title: t('我的歌单'), desc: t('创建、编辑和整理个人歌单') },
     fm: {
       title: t('私人 FM'),

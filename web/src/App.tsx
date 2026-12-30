@@ -24,6 +24,7 @@ const AdminArtists = lazy(() => import('./AdminArtists'))
 const AdminAlbums = lazy(() => import('./AdminAlbums'))
 const AdminSongs = lazy(() => import('./AdminSongs'))
 const LowBitrate = lazy(() => import('./LowBitrate'))
+const SongIssues = lazy(() => import('./SongIssues'))
 const Lyrics = lazy(() => import('./Lyrics'))
 const Playlists = lazy(() => import('./Playlists'))
 const FM = lazy(() => import('./FM'))
@@ -174,6 +175,7 @@ export default function App() {
             {section === 'albumsAdmin' && me.isAdmin ? <AdminAlbums /> : null}
             {section === 'songsAdmin' && me.isAdmin ? <AdminSongs /> : null}
             {section === 'lowBitrateAdmin' && me.isAdmin ? <LowBitrate /> : null}
+            {section === 'songIssuesAdmin' && me.isAdmin ? <SongIssues /> : null}
             {section === 'playlists' ? <Playlists /> : null}
             {section === 'fm' ? <FM /> : null}
             {section === 'profile' ? <Profile me={me} onUpdated={refresh} /> : null}

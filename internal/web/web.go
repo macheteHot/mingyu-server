@@ -135,6 +135,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleLowBitrateSettings(w, r)
 	case r.URL.Path == "/api/admin/library/low-bitrate/replace":
 		s.handleLowBitrateReplace(w, r)
+	case r.URL.Path == "/api/admin/library/song-issues":
+		s.handleSongIssues(w, r)
+	case r.URL.Path == "/api/admin/library/song-issues/replace":
+		s.handleSongIssueReplace(w, r)
 	case r.URL.Path == "/api/admin/library/quality/status":
 		s.handleAudioQualityStatus(w, r)
 	case r.URL.Path == "/api/admin/library/quality/settings":
