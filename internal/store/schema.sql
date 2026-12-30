@@ -373,6 +373,7 @@ CREATE INDEX IF NOT EXISTS track_title  on track (sort_title);
 
 -- browse ordering indexes
 CREATE INDEX IF NOT EXISTS album_visible_name on album (name collate nocase, id) where song_count > 0;
+CREATE INDEX IF NOT EXISTS album_artist_id on album (artist_id) where song_count > 0;
 CREATE INDEX IF NOT EXISTS artist_sort_name on artist (sort_name collate nocase, name collate nocase);
 
 -- table lyric

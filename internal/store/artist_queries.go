@@ -20,9 +20,10 @@ const artistTrackCondition = `(t.artist_id = a.id or exists (select 1 from track
 const artistAlbumCondition = `(al.artist_id = a.id or exists (select 1 from track t where t.album_id = al.id and t.missing = 0 and (t.artist_id = a.id or exists (select 1 from track_artist ta where ta.track_id = t.id and ta.artist_id = a.id))))`
 
 // artistVisibleWhere matches an artist that has at least one visible credited
-// track or owns a visible album (e.g. compilation/group credits without a
-// track-level artist link).
-const artistVisibleWhere = `(exists (select 1 from track t where t.missing = 0 and ` + artistTrackCondition + `) or exists (select 1 from album al where al.artist_id = a.id and al.song_count > 0))`
+// track or owns a visible album. Each branch is indexed separately; combining
+// them as an OR inside one correlated track subquery forces a full track scan
+// per artist.
+const artistVisibleWhere = `(exists (select 1 from track_artist ta join track t on t.id = ta.track_id where ta.artist_id = a.id and t.missing = 0) or exists (select 1 from track t where t.artist_id = a.id and t.missing = 0 and not exists (select 1 from track_artist ta2 where ta2.track_id = t.id)) or exists (select 1 from album al where al.artist_id = a.id and al.song_count > 0))`
 
 // TopSongs orders an artist's tracks by the accumulated play count, then by
 // album/track order for ties.

@@ -87,12 +87,18 @@ func (s *Store) ArtistPageV1(ctx context.Context, sortBy string, limit, offset i
 	case "name":
 		order = `a.name collate nocase, coalesce(nullif(trim(a.sort_name),''), a.name) collate nocase, a.id`
 	case "recent":
-		order = `(select max(t.created_at) from track t where t.missing = 0 and ` + artistTrackCondition + `) desc,
+		order = `coalesce(
+		  (select max(t.created_at) from track_artist ta join track t on t.id = ta.track_id where ta.artist_id = a.id and t.missing = 0),
+		  (select max(t.created_at) from track t where t.artist_id = a.id and t.missing = 0 and not exists (select 1 from track_artist ta2 where ta2.track_id = t.id))
+		) desc,
 			coalesce(nullif(trim(a.sort_name),''), a.name) collate nocase, a.name collate nocase, a.id`
 	case "frequent":
 		order = `coalesce((select sum(an.play_count) from annotation an
-			join track t on t.id = an.item_id
-			where an.item_type = 'track' and t.missing = 0 and ` + artistTrackCondition + `), 0) desc,
+			where an.item_type = 'track' and an.item_id in (
+			  select ta.track_id from track_artist ta join track t on t.id = ta.track_id where ta.artist_id = a.id and t.missing = 0
+			  union
+			  select t.id from track t where t.artist_id = a.id and t.missing = 0 and not exists (select 1 from track_artist ta2 where ta2.track_id = t.id)
+			)), 0) desc,
 			coalesce(nullif(trim(a.sort_name),''), a.name) collate nocase, a.name collate nocase, a.id`
 	case "", "sortName":
 		order = `coalesce(nullif(trim(a.sort_name),''), a.name) collate nocase, a.name collate nocase, a.id`

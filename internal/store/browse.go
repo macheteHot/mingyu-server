@@ -16,8 +16,20 @@ type ArtistStat struct {
 
 const artistStatsSelect = `select a.id, a.name, a.sort_name, a.created_at,
   a.cover_art_id,
-  (select count(*) from album al where al.song_count > 0 and ` + artistAlbumCondition + `),
-  (select count(distinct t.id) from track t where t.missing = 0 and ` + artistTrackCondition + `),
+  (select count(*) from (
+     select al.id from album al where al.artist_id = a.id and al.song_count > 0
+     union
+     select t.album_id from track_artist ta join track t on t.id = ta.track_id
+       join album al on al.id = t.album_id and al.song_count > 0
+      where ta.artist_id = a.id and t.missing = 0
+  )),
+  (select count(*) from (
+     select t.id from track_artist ta join track t on t.id = ta.track_id
+      where ta.artist_id = a.id and t.missing = 0
+     union
+     select t.id from track t where t.artist_id = a.id and t.missing = 0
+       and not exists (select 1 from track_artist ta2 where ta2.track_id = t.id)
+  )),
   coalesce(ap.bio,''),coalesce(ap.aliases,'')`
 
 const artistStatsFrom = ` from artist a left join artist_profile ap on ap.artist_id=a.id`
@@ -54,7 +66,10 @@ func (s *Store) ArtistPage(ctx context.Context, query, sortBy string, limit, off
 	pageOrder := `a.sort_name collate nocase, a.name collate nocase`
 	outerOrder := `p.sort_name collate nocase, p.name collate nocase`
 	if sortBy == "added" {
-		pageSelect += `, (select max(t.created_at) from track t where t.missing = 0 and ` + artistTrackCondition + `) as added_at`
+		pageSelect += `, coalesce(
+		  (select max(t.created_at) from track_artist ta join track t on t.id = ta.track_id where ta.artist_id = a.id and t.missing = 0),
+		  (select max(t.created_at) from track t where t.artist_id = a.id and t.missing = 0 and not exists (select 1 from track_artist ta2 where ta2.track_id = t.id))
+		) as added_at`
 		pageOrder = `added_at desc, a.name collate nocase`
 		outerOrder = `p.added_at desc, p.name collate nocase`
 	}

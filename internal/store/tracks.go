@@ -627,8 +627,7 @@ func (s *Store) AlbumCount(ctx context.Context) (int, error) {
 func (s *Store) ArtistCount(ctx context.Context) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx,
-		`select count(*) from artist a where exists
-		   (select 1 from track t where t.missing = 0 and `+artistTrackCondition+`)`).Scan(&n)
+		`select count(*) from artist a where `+artistVisibleWhere).Scan(&n)
 	return n, err
 }
 
