@@ -29,11 +29,13 @@ func TestSongIssueReportAndHistoryReset(t *testing.T) {
 	if err := st.UpsertAlbum(ctx, Album{ID: "al-1", Name: "Album", ArtistID: "ar-1", ArtistName: "Artist"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.UpsertTrack(ctx, Track{
+	if id, err := st.UpsertTrack(ctx, Track{
 		ID: "so-1", LibraryID: int(libs[0].ID), ArtistID: "ar-1", AlbumID: "al-1",
 		Title: "Song", SortTitle: "Song", FilePath: "a/song.mp3", Suffix: "mp3",
 		Duration: 100, DownloadState: "done",
 	}); err != nil {
+		t.Fatal(err)
+	} else if err := st.SetTrackLocked(ctx, id, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.SetStar(ctx, u1.ID, "track", "so-1", true); err != nil {

@@ -198,13 +198,13 @@ func (s *Service) resolveShareRef(ctx context.Context, prefix, id, link string, 
 		return shareSingleResult("track", src.Def().Name, link, track, limit)
 	}
 	if s.store != nil && strings.TrimSpace(id) != "" {
-		if lt, err := s.store.TrackByOrigin(ctx, src.Def().Name, id); err == nil {
+		if lt, err := s.store.VisibleTrackByOrigin(ctx, src.Def().Name, id); err == nil {
 			return localResult(lt), nil
 		}
 	}
 	id = s.canonicalSourceID(ctx, prefix, id)
 	if s.store != nil && strings.TrimSpace(id) != "" {
-		if lt, err := s.store.TrackByOrigin(ctx, src.Def().Name, id); err == nil {
+		if lt, err := s.store.VisibleTrackByOrigin(ctx, src.Def().Name, id); err == nil {
 			return localResult(lt), nil
 		}
 	}

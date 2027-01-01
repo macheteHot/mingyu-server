@@ -239,12 +239,6 @@ func (s *Service) PreviewClean(ctx context.Context, id string, hints CleanHints)
 	if strings.TrimSpace(note) == "" {
 		note = fmt.Sprintf("原始标题: %s\n原始艺人: %s", t.Title, t.ArtistName)
 	}
-	if fresh, err := s.reindex(ctx, t); err == nil {
-		t = fresh
-	} else {
-		s.log.Warn("clean preview: reindex before model", "id", t.ID, "err", err)
-	}
-
 	inputTitle, inputArtist := t.Title, t.ArtistName
 	if v := strings.TrimSpace(hints.Title); v != "" {
 		inputTitle = v
@@ -432,11 +426,6 @@ func (s *Service) applyCleanPreview(ctx context.Context, id string, r ai.BatchRe
 		if err := s.store.SetTrackNoteIfEmpty(ctx, t.ID, clampRunes(note, 2000)); err != nil {
 			s.log.Warn("clean: save note", "id", t.ID, "err", err)
 		}
-	}
-	if fresh, err := s.reindex(ctx, t); err == nil {
-		t = fresh
-	} else {
-		s.log.Warn("clean: reindex before tags", "id", t.ID, "err", err)
 	}
 	return s.applyClean(ctx, t, r, true, choice)
 }

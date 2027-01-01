@@ -28,7 +28,7 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 		err = s.store.WebPaused(r.Context(), u.ID, body.ID)
 	} else {
 		mediaID := body.ID
-		if _, e := s.store.Track(r.Context(), mediaID); e != nil {
+		if _, e := s.store.VisibleTrack(r.Context(), mediaID); e != nil {
 			if pt, ok := s.lookupPluginTrack(r.Context(), mediaID); ok {
 				mediaID = pt.ID
 			} else if s.online == nil {

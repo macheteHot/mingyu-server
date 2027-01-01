@@ -136,6 +136,11 @@ func (s *Store) UpsertTrack(ctx context.Context, t Track) (string, error) {
 		return "", err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if ok, err := refreshProtectedTrack(ctx, tx, t.ID, t); err != nil {
+		return "", err
+	} else if ok {
+		return t.ID, tx.Commit()
+	}
 	var id string
 	credit := strings.TrimSpace(t.ArtistCredit)
 	if credit == "" {
@@ -246,13 +251,27 @@ func (s *Store) SetTrackNoteIfEmpty(ctx context.Context, id, note string) error 
 	return err
 }
 
-// SetTrackLocked prevents (or allows) AI cleanup from touching a track.
+// SetTrackLocked prevents (or allows) AI cleanup from touching a track. A
+// scraped (locked) track is part of the visible library, so album stats are
+// refreshed in the same transaction.
 func (s *Store) SetTrackLocked(ctx context.Context, id string, locked bool) error {
 	value := 0
 	if locked {
 		value = 1
 	}
-	res, err := s.db.ExecContext(ctx, `update track set locked = ?, updated_at = ? where id = ?`, value, Now(), id)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var albumID string
+	if err := tx.QueryRowContext(ctx, `select album_id from track where id = ?`, id).Scan(&albumID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `update track set locked = ?, updated_at = ? where id = ?`, value, Now(), id)
 	if err != nil {
 		return err
 	}
@@ -264,9 +283,96 @@ func (s *Store) SetTrackLocked(ctx context.Context, id string, locked bool) erro
 		return ErrNotFound
 	}
 	if locked {
-		_, _ = s.db.ExecContext(ctx, `delete from cleanup_queue where track_id = ?`, id)
+		if _, err := tx.ExecContext(ctx, `delete from cleanup_queue where track_id = ?`, id); err != nil {
+			return err
+		}
 	}
-	return nil
+	if err := refreshAlbumStatsTx(ctx, tx, albumID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// LockTracks marks file-backed pending tracks as scraped/locked in one
+// transaction, removes them from the cleanup queue and refreshes affected
+// album stats. Already locked tracks are left untouched.
+func (s *Store) LockTracks(ctx context.Context, ids []string) (int64, error) {
+	cleaned := make([]string, 0, len(ids))
+	seen := make(map[string]bool, len(ids))
+	for _, raw := range ids {
+		id := strings.TrimSpace(raw)
+		if id != "" && !seen[id] {
+			seen[id] = true
+			cleaned = append(cleaned, id)
+		}
+	}
+	if len(cleaned) == 0 {
+		return 0, nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	now := Now()
+	albums := map[string]bool{}
+	var total int64
+	const batch = 400
+	for start := 0; start < len(cleaned); start += batch {
+		end := min(start+batch, len(cleaned))
+		chunk := cleaned[start:end]
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")
+		idArgs := make([]any, len(chunk))
+		for i, id := range chunk {
+			idArgs[i] = id
+		}
+		rows, err := tx.QueryContext(ctx, `select distinct album_id from track
+			where id in (`+placeholders+`) and locked = 0 and missing = 0 and file_path <> ''`, idArgs...)
+		if err != nil {
+			return 0, err
+		}
+		for rows.Next() {
+			var albumID string
+			if err := rows.Scan(&albumID); err != nil {
+				_ = rows.Close()
+				return 0, err
+			}
+			if albumID != "" {
+				albums[albumID] = true
+			}
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return 0, err
+		}
+		_ = rows.Close()
+
+		updateArgs := make([]any, 0, len(chunk)+1)
+		updateArgs = append(updateArgs, now)
+		updateArgs = append(updateArgs, idArgs...)
+		res, err := tx.ExecContext(ctx, `update track set locked = 1, updated_at = ?
+			where id in (`+placeholders+`) and locked = 0 and missing = 0 and file_path <> ''`, updateArgs...)
+		if err != nil {
+			return 0, err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		total += n
+		if _, err := tx.ExecContext(ctx, `delete from cleanup_queue where track_id in (`+placeholders+`)`, idArgs...); err != nil {
+			return 0, err
+		}
+	}
+	for albumID := range albums {
+		if err := refreshAlbumStatsTx(ctx, tx, albumID); err != nil {
+			return 0, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return total, nil
 }
 
 // DeleteTrack removes a track and its references, compacting affected queues.
@@ -309,13 +415,29 @@ func (s *Store) DeleteTrack(ctx context.Context, id string) error {
 	return tx.Commit()
 }
 
-// RefreshAlbumStats recomputes song_count and duration from the visible tracks.
+// RefreshAlbumStats recomputes song_count and duration from scraped tracks.
+// Unscraped tracks are treated as not yet in the library.
 func (s *Store) RefreshAlbumStats(ctx context.Context) error {
 	_, err := s.db.ExecContext(ctx, `
 		update album set
-		  song_count = (select count(*) from track t where t.album_id = album.id and t.missing = 0),
-		  duration   = (select coalesce(sum(t.duration), 0) from track t where t.album_id = album.id and t.missing = 0)`)
+		  song_count = (select count(*) from track t where t.album_id = album.id and t.missing = 0 and t.locked = 1),
+		  duration   = (select coalesce(sum(t.duration), 0) from track t where t.album_id = album.id and t.missing = 0 and t.locked = 1)`)
 	return err
+}
+
+func refreshAlbumStatsTx(ctx context.Context, tx *sql.Tx, albumIDs ...string) error {
+	for _, albumID := range albumIDs {
+		if albumID == "" {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `update album set
+		  song_count = (select count(*) from track t where t.album_id = album.id and t.missing = 0 and t.locked = 1),
+		  duration   = (select coalesce(sum(t.duration), 0) from track t where t.album_id = album.id and t.missing = 0 and t.locked = 1)
+		  where id = ?`, albumID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------------------
@@ -339,12 +461,64 @@ func (s *Store) Track(ctx context.Context, id string) (*Track, error) {
 	return &t, nil
 }
 
+// VisibleTrack loads a scraped track that is visible in the library.
+func (s *Store) VisibleTrack(ctx context.Context, id string) (*Track, error) {
+	row := s.db.QueryRowContext(ctx, `select `+trackColumns+trackJoins+
+		` where t.id = ? and t.missing = 0 and t.locked = 1`, id)
+	t, err := scanTrack(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	list := []Track{t}
+	if err := s.loadTrackArtists(ctx, list); err != nil {
+		return nil, err
+	}
+	t = list[0]
+	return &t, nil
+}
+
+// VisibleTrackByOrigin resolves a scraped track by its external origin id.
+func (s *Store) VisibleTrackByOrigin(ctx context.Context, originType, originID string) (*Track, error) {
+	row := s.db.QueryRowContext(ctx, `select `+trackColumns+trackJoins+
+		` where t.origin_type = ? and t.origin_id = ? and t.missing = 0 and t.locked = 1`,
+		originType, originID)
+	t, err := scanTrack(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	list := []Track{t}
+	if err := s.loadTrackArtists(ctx, list); err != nil {
+		return nil, err
+	}
+	t = list[0]
+	return &t, nil
+}
+
 // TracksByIDs loads several tracks at once, keyed by id. Ids without a row are
 // simply absent from the map; callers keep their own order. The ids are sent in
 // batches because SQLite bounds the number of host parameters per statement.
 func (s *Store) TracksByIDs(ctx context.Context, ids []string) (map[string]Track, error) {
+	return s.tracksByIDs(ctx, ids, false)
+}
+
+// VisibleTracksByIDs is TracksByIDs restricted to scraped library tracks.
+func (s *Store) VisibleTracksByIDs(ctx context.Context, ids []string) (map[string]Track, error) {
+	return s.tracksByIDs(ctx, ids, true)
+}
+
+func (s *Store) tracksByIDs(ctx context.Context, ids []string, visibleOnly bool) (map[string]Track, error) {
 	const batch = 400
 	out := make(map[string]Track, len(ids))
+	filter := ``
+	if visibleOnly {
+		filter = ` and t.missing = 0 and t.locked = 1`
+	}
 	for start := 0; start < len(ids); start += batch {
 		end := min(start+batch, len(ids))
 		chunk := ids[start:end]
@@ -354,7 +528,7 @@ func (s *Store) TracksByIDs(ctx context.Context, ids []string) (map[string]Track
 			args = append(args, id)
 		}
 		rows, err := s.db.QueryContext(ctx,
-			`select `+trackColumns+trackJoins+` where t.id in (`+placeholders+`)`, args...)
+			`select `+trackColumns+trackJoins+` where t.id in (`+placeholders+`)`+filter, args...)
 		if err != nil {
 			return nil, err
 		}
@@ -390,10 +564,10 @@ func (s *Store) TracksByAlbum(ctx context.Context, albumID string) ([]Track, err
 		` where t.album_id = ? and t.missing = 0 order by t.disc_no, t.track_no, t.sort_title`, albumID)
 }
 
-// AllTracks returns every visible track in browse order.
+// AllTracks returns every visible (scraped) track in browse order.
 func (s *Store) AllTracks(ctx context.Context) ([]Track, error) {
 	return s.tracks(ctx, `select `+trackColumns+trackJoins+
-		` where t.missing = 0 order by ar.sort_name collate nocase, al.name collate nocase, t.disc_no, t.track_no, t.sort_title`)
+		` where t.missing = 0 and t.locked = 1 order by ar.sort_name collate nocase, al.name collate nocase, t.disc_no, t.track_no, t.sort_title`)
 }
 
 // StagedDownloads returns completed downloads only. A short grace period lets
@@ -421,7 +595,7 @@ func lowBitrateWhere(threshold int, query string) (string, []any) {
 	if threshold <= 0 {
 		threshold = 320
 	}
-	where := `t.missing = 0 and t.file_path <> '' and t.bit_rate > 0 and t.bit_rate < ? and not ` + losslessTrackSQL
+	where := `t.missing = 0 and t.locked = 1 and t.file_path <> '' and t.bit_rate > 0 and t.bit_rate < ? and not ` + losslessTrackSQL
 	args := []any{threshold}
 	if q := strings.TrimSpace(query); q != "" {
 		like := "%" + q + "%"
@@ -499,7 +673,7 @@ func (s *Store) OriginIDs(ctx context.Context, originType string, ids []string) 
 		return out, nil
 	}
 	rows, err := s.db.QueryContext(ctx,
-		`select origin_id from track where origin_type = ? and origin_id <> ''`, originType)
+		`select origin_id from track where origin_type = ? and origin_id <> '' and missing = 0 and locked = 1`, originType)
 	if err != nil {
 		return nil, err
 	}
@@ -628,13 +802,16 @@ func (s *Store) CountUncleanedBefore(ctx context.Context, cachePrefix, before st
 
 func (s *Store) TrackCount(ctx context.Context) (int, error) {
 	var n int
-	err := s.db.QueryRowContext(ctx, `select count(*) from track where missing = 0`).Scan(&n)
+	err := s.db.QueryRowContext(ctx, `select count(*) from track where missing = 0 and locked = 1`).Scan(&n)
 	return n, err
 }
 
 func (s *Store) AlbumCount(ctx context.Context) (int, error) {
 	var n int
-	err := s.db.QueryRowContext(ctx, `select count(*) from album where song_count > 0`).Scan(&n)
+	err := s.db.QueryRowContext(ctx, `select count(*) from album al
+		where al.song_count > 0
+		  and exists (select 1 from track t
+		               where t.album_id = al.id and t.missing = 0 and t.locked = 1)`).Scan(&n)
 	return n, err
 }
 

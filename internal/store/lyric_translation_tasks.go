@@ -233,7 +233,7 @@ func (s *Store) RequestLyricTranslation(ctx context.Context, userID, trackID, la
 		return LyricRequestOutcome{}, err
 	}
 	var exists int
-	if err := tx.QueryRowContext(ctx, `select count(*) from track where id = ? and missing = 0`, trackID).Scan(&exists); err != nil {
+	if err := tx.QueryRowContext(ctx, `select count(*) from track where id = ? and missing = 0 and locked = 1`, trackID).Scan(&exists); err != nil {
 		return LyricRequestOutcome{}, err
 	}
 	if exists == 0 {
@@ -358,7 +358,7 @@ func (s *Store) AdminQueueTranslation(ctx context.Context, adminID, trackID, lan
 		return LyricRequestOutcome{}, err
 	}
 	var exists int
-	if err := tx.QueryRowContext(ctx, `select count(*) from track where id = ? and missing = 0`, trackID).Scan(&exists); err != nil {
+	if err := tx.QueryRowContext(ctx, `select count(*) from track where id = ? and missing = 0 and locked = 1`, trackID).Scan(&exists); err != nil {
 		return LyricRequestOutcome{}, err
 	}
 	if exists == 0 {
@@ -652,9 +652,10 @@ func (s *Store) ClaimNextLyricTranslationTask(ctx context.Context, lease time.Du
 	}
 	var taskID string
 	err = tx.QueryRowContext(ctx,
-		`select id from lyric_translation_task
-		  where status = ? and (next_attempt_at = '' or next_attempt_at <= ?)
-		  order by created_at asc, rowid asc limit 1`,
+		`select g.id from lyric_translation_task g
+		  join track tr on tr.id = g.track_id and tr.missing = 0 and tr.locked = 1
+		  where g.status = ? and (g.next_attempt_at = '' or g.next_attempt_at <= ?)
+		  order by g.created_at asc, g.rowid asc limit 1`,
 		LyricTaskQueued, now).Scan(&taskID)
 	if errors.Is(err, sql.ErrNoRows) {
 		if err := tx.Commit(); err != nil {

@@ -66,6 +66,21 @@ func (s *Server) handleSongProcessing(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if !found && s.store != nil {
+		// Pending (unscraped) downloads stay addressable on the processing
+		// endpoint so clients can poll until cleanup makes them visible.
+		if t, err := s.store.Track(ctx, id); err == nil {
+			track, found = t, true
+		} else if s.online != nil {
+			if prefix, sourceID, ok := s.online.ParseRef(id); ok {
+				if name, known := s.online.SourceName(prefix); known {
+					if t, err := s.store.TrackByOrigin(ctx, name, sourceID); err == nil {
+						track, found = t, true
+					}
+				}
+			}
+		}
+	}
 	if !found || track.FilePath == "" {
 		writeError(w, http.StatusNotFound, CodeNotFound, "Song not found", nil)
 		return

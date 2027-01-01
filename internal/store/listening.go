@@ -16,8 +16,8 @@ func (s *Store) StarKeys(ctx context.Context, uid string) (map[string]string, er
  from annotation a
  left join source_prefix spx on instr(a.item_id,':')>0 and spx.prefix=substr(a.item_id,1,instr(a.item_id,':')-1)
  left join track t on t.id=case
- when spx.origin_type is not null then (select id from track where origin_type<>'' and origin_type=spx.origin_type and origin_id=substr(a.item_id,instr(a.item_id,':')+1))
- else a.item_id end
+ when spx.origin_type is not null then (select id from track where origin_type<>'' and missing=0 and locked=1 and origin_type=spx.origin_type and origin_id=substr(a.item_id,instr(a.item_id,':')+1))
+ else a.item_id end and t.missing=0 and t.locked=1
  left join plugin_track p on p.id=a.item_id
    or (spx.origin_type is not null and p.source=spx.origin_type and p.remote_id=substr(a.item_id,instr(a.item_id,':')+1))
  where a.user_id=? and a.item_type='track' and a.starred_at<>''`, uid)
@@ -73,21 +73,21 @@ func (s *Store) Listening(ctx context.Context, uid, kind string, limit int) ([]L
  where a.user_id=? and a.item_type='track' group by coalesce(real.id,a.item_id)),
  taste_scores as (
  select ta.artist_id artist_id, min(5,h.plays)+case when h.starred<>'' then 5 else 0 end score
- from history h join track x on x.id=h.id join track_artist ta on ta.track_id=x.id
+ from history h join track x on x.id=h.id and x.missing=0 and x.locked=1 join track_artist ta on ta.track_id=x.id
  union all
  select x.artist_id, min(5,h.plays)+case when h.starred<>'' then 5 else 0 end
- from history h join track x on x.id=h.id
+ from history h join track x on x.id=h.id and x.missing=0 and x.locked=1
  where x.artist_id<>'' and not exists (select 1 from track_artist ta where ta.track_id=x.id)),
  taste as (select artist_id,sum(score) score from taste_scores group by artist_id),
- songs as (select id,title,artist_id,album_id,duration,created_at,artist_credit,1 local,'' artist,'local' source from track where missing=0 and file_path<>''
+ songs as (select id,title,artist_id,album_id,duration,created_at,artist_credit,1 local,'' artist,'local' source from track where missing=0 and locked=1 and file_path<>''
  union all select p.id,p.title,'','',p.duration,'',p.artist,0,p.artist,p.source from plugin_track p join history h on p.id=h.id where ? in ('favorites','history','frequent') and not exists(select 1 from track x where x.id=p.id)),
  song_taste as (
  select ta.track_id track_id, sum(ts.score) score
- from track_artist ta join taste ts on ts.artist_id=ta.artist_id group by ta.track_id
+ from track_artist ta join track tx on tx.id=ta.track_id and tx.missing=0 and tx.locked=1 join taste ts on ts.artist_id=ta.artist_id group by ta.track_id
  union all
  select x.id, coalesce(ts.score,0)
  from track x join taste ts on ts.artist_id=x.artist_id
- where not exists (select 1 from track_artist ta where ta.track_id=x.id))
+ where x.missing=0 and x.locked=1 and not exists (select 1 from track_artist ta where ta.track_id=x.id))
  select t.id,t.title,coalesce(nullif(t.artist_credit,''),ar.name,t.artist),t.artist_id,coalesce(al.name,''),t.album_id,coalesce(al.cover_art_id,''),t.duration,coalesce(h.plays,0),coalesce(h.played,''),t.local,t.source
  from songs t left join history h on h.id=t.id left join artist ar on ar.id=t.artist_id left join album al on al.id=t.album_id left join song_taste st on st.track_id=t.id where `+where+` order by `+order+` limit ?`, uid, kind, limit)
 	if err != nil {
@@ -112,7 +112,7 @@ func (s *Store) FrequentArtists(ctx context.Context, uid string) ([]Artist, erro
        union all
        select id,artist_id from track where artist_id<>'' and not exists (select 1 from track_artist ta where ta.track_id=track.id)) tc on tc.track_id=t.id
  join artist a on a.id=tc.artist_id
- where h.user_id=? and h.item_type='track' and h.play_count>0 and t.missing=0
+ where h.user_id=? and h.item_type='track' and h.play_count>0 and t.missing=0 and t.locked=1
  group by a.id order by sum(h.play_count) desc,max(h.last_played_at) desc limit 12`, uid)
 	if err != nil {
 		return nil, err

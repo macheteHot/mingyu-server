@@ -83,12 +83,14 @@ func TestLibraryBrowseDefaultsToRecentlyAdded(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("album %s: %v", s.album, err)
 		}
-		if _, err := rig.store.UpsertTrack(ctx, store.Track{
+		if id, err := rig.store.UpsertTrack(ctx, store.Track{
 			ID: s.id, LibraryID: int(lib), ArtistID: artistID, AlbumID: albumID,
 			Title: s.album, SortTitle: s.album, Duration: 60, Suffix: "mp3",
 			ContentType: "audio/mpeg", DownloadState: "done", FilePath: s.id + ".mp3",
 		}); err != nil {
 			t.Fatalf("track %s: %v", s.id, err)
+		} else if err := rig.store.SetTrackLocked(ctx, id, true); err != nil {
+			t.Fatalf("lock %s: %v", s.id, err)
 		}
 		if _, err := rig.store.DB().Exec(`update track set created_at = ? where id = ?`, s.created, s.id); err != nil {
 			t.Fatalf("created_at %s: %v", s.id, err)
@@ -154,5 +156,50 @@ func TestLibraryBrowseDefaultsToRecentlyAdded(t *testing.T) {
 	}
 	if want := []string{"ar-Artist C", "ar-Artist B", "ar-Artist A"}; !slices.Equal(artistOrder, want) {
 		t.Fatalf("artist order = %v, want %v", artistOrder, want)
+	}
+	// Adding tracks to an existing artist or album must not change its creation date.
+	for i, s := range seed {
+		created := seed[len(seed)-1-i].created
+		if _, err := rig.store.DB().Exec(`update artist set created_at=? where name=?`, created, s.artist); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := rig.store.DB().Exec(`update album set created_at=? where name=?`, created, s.album); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := rig.store.DB().Exec(`update track set bit_rate=?,size=? where id=?`, 100+i, 300-i, s.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ query, id, created string }{
+		{"artists&sort=created&order=desc", "ar-Artist A", seed[2].created},
+		{"artists&sort=created&order=asc", "ar-Artist C", seed[0].created},
+		{"albums&sort=created&order=desc", "al-Alpha", seed[2].created},
+		{"albums&sort=created&order=asc", "al-Gamma", seed[0].created},
+		{"songs&sort=created&order=desc", "so-c", seed[2].created},
+		{"songs&sort=created&order=asc", "so-a", seed[0].created},
+		{"artists&sort=songCount&page=2", "ar-Artist B", seed[1].created},
+		{"artists&sort=albumCount&page=3", "ar-Artist C", seed[0].created},
+		{"albums&sort=artist&order=desc&page=2", "al-Beta", seed[1].created},
+		{"albums&sort=duration&page=2", "al-Beta", seed[1].created},
+		{"songs&sort=bitRate&order=desc", "so-c", seed[2].created},
+		{"songs&sort=size&order=desc", "so-a", seed[0].created},
+	} {
+		resp := rig.do(t, http.MethodGet, "/api/admin/library/browse?perPage=1&kind="+tc.query, nil, "")
+		var got browseResponse
+		if resp.Code != 200 || json.Unmarshal(resp.Body.Bytes(), &got) != nil {
+			t.Fatalf("%s: %s", tc.query, resp.Body.String())
+		}
+		var id, created string
+		switch {
+		case len(got.Artists) == 1:
+			id, created = got.Artists[0].ID, got.Artists[0].CreatedAt
+		case len(got.Albums) == 1:
+			id, created = got.Albums[0].ID, got.Albums[0].CreatedAt
+		case len(got.Songs) == 1:
+			id, created = got.Songs[0].ID, got.Songs[0].CreatedAt
+		}
+		if id != tc.id || created != tc.created {
+			t.Errorf("%s: got %q %q, want %q %q", tc.query, id, created, tc.id, tc.created)
+		}
 	}
 }

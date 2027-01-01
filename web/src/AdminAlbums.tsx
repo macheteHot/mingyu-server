@@ -22,6 +22,7 @@ import {
 import { ApiError, api } from './api'
 import { createPrefetchCache } from './adminPrefetch'
 import { AdminCover } from './AdminCover'
+import { AddedTime, useAdminLibrarySort } from './AdminLibrarySort'
 import { CardSizeSetting } from './CardSizeSetting'
 import { AlbumCoverLookup } from './AlbumCoverLookup'
 import { AlbumEdit } from './AlbumEdit'
@@ -33,6 +34,7 @@ import { useAdminPageSize, useCardSize } from './useCardSize'
 import { useKeyboardPaging } from './useKeyboardPaging'
 
 type AdminAlbum = {
+  createdAt: string
   id: string
   name: string
   artistId: string
@@ -59,6 +61,7 @@ export default function AdminAlbums() {
   const [albums, setAlbums] = useState<AdminAlbum[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
+  const { sort, order, control } = useAdminLibrarySort('albums', setPage)
   const [query, setQuery] = useState('')
   const [debounced, setDebounced] = useState('')
   const [loading, setLoading] = useState(false)
@@ -87,21 +90,21 @@ export default function AdminAlbums() {
     setPage(1)
   }, [pageSize])
 
-  const pageKey = (targetPage: number) =>
-    `albums|${targetPage}|${pageSize}|${debounced}`
+  const pageKey = useCallback((targetPage: number) =>
+    `albums|${targetPage}|${pageSize}|${sort}|${order}|${debounced}`, [pageSize, sort, order, debounced])
 
   const prefetchPage = useCallback(
     (targetPage: number, totalCount: number) => {
       const maxPage = Math.max(1, Math.ceil(totalCount / pageSize))
       if (targetPage < 1 || targetPage > maxPage) return
-      const key = `albums|${targetPage}|${pageSize}|${debounced}`
+      const key = pageKey(targetPage)
       if (prefetchCache.has(key) || prefetchInflight.current.has(key)) return
       const gen = prefetchGen.current
       const params = new URLSearchParams({
         kind: 'albums',
         page: String(targetPage),
         perPage: String(pageSize),
-        sort: 'name',
+        sort, order,
       })
       if (debounced) params.set('q', debounced)
       const request = api<AlbumList>(`/api/admin/library/browse?${params.toString()}`).then(
@@ -119,7 +122,7 @@ export default function AdminAlbums() {
           }
         })
     },
-    [debounced, pageSize, prefetchCache],
+    [debounced, pageSize, prefetchCache, pageKey, sort, order],
   )
 
   const load = useCallback(async () => {
@@ -154,7 +157,7 @@ export default function AdminAlbums() {
           kind: 'albums',
           page: String(page),
           perPage: String(pageSize),
-          sort: 'name',
+          sort, order,
         })
         if (debounced) params.set('q', debounced)
         next = await api<AlbumList>(`/api/admin/library/browse?${params.toString()}`)
@@ -168,7 +171,7 @@ export default function AdminAlbums() {
     } finally {
       if (id === seq.current) setLoading(false)
     }
-  }, [page, debounced, pageSize, prefetchCache, prefetchPage])
+  }, [page, debounced, pageSize, prefetchCache, prefetchPage, pageKey, sort, order])
 
   useEffect(() => {
     void load()
@@ -267,6 +270,7 @@ export default function AdminAlbums() {
             placeholder={t('搜索专辑名')}
             style={{ maxWidth: 320 }}
           />
+          {control}
           <Button
             icon={<MergeCellsOutlined />}
             type={selecting ? 'primary' : 'default'}
@@ -401,6 +405,9 @@ export default function AdminAlbums() {
                         {album.year ? ` · ${album.year}` : ''} · {t('{0} 首', album.songCount)}
                       </Typography.Text>
                     </Flex>
+                    <Typography.Text type="secondary" ellipsis style={{ fontSize: 12 }}>
+                      <AddedTime value={album.createdAt} compact />
+                    </Typography.Text>
                   </Flex>
                 </Card>
               )

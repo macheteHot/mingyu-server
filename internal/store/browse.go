@@ -21,15 +21,15 @@ const artistStatsSelect = `select a.id, a.name, a.sort_name, a.created_at,
      union
      select t.album_id from track_artist ta join track t on t.id = ta.track_id
        join album al on al.id = t.album_id and al.song_count > 0
-      where ta.artist_id = a.id and t.missing = 0
-  )),
+      where ta.artist_id = a.id and t.missing = 0 and t.locked = 1
+  )) as album_count,
   (select count(*) from (
      select t.id from track_artist ta join track t on t.id = ta.track_id
-      where ta.artist_id = a.id and t.missing = 0
+      where ta.artist_id = a.id and t.missing = 0 and t.locked = 1
      union
-     select t.id from track t where t.artist_id = a.id and t.missing = 0
+     select t.id from track t where t.artist_id = a.id and t.missing = 0 and t.locked = 1
        and not exists (select 1 from track_artist ta2 where ta2.track_id = t.id)
-  )),
+  )) as song_count,
   coalesce(ap.bio,''),coalesce(ap.aliases,'')`
 
 const artistStatsFrom = ` from artist a left join artist_profile ap on ap.artist_id=a.id`
@@ -45,6 +45,17 @@ func (s *Store) ArtistStats(ctx context.Context, id string) (ArtistStat, error) 
 // ArtistPage returns a page of artists that have visible tracks, optionally
 // filtered by a case-insensitive substring of the name.
 func (s *Store) ArtistPage(ctx context.Context, query, sortBy string, limit, offset int) ([]ArtistStat, int, error) {
+	return s.ArtistPageOrdered(ctx, query, sortBy, "", limit, offset)
+}
+
+func browseDirection(order string) string {
+	if order == "desc" {
+		return " desc"
+	}
+	return " asc"
+}
+
+func (s *Store) ArtistPageOrdered(ctx context.Context, query, sortBy, order string, limit, offset int) ([]ArtistStat, int, error) {
 	where := artistVisibleWhere
 	args := []any{}
 	if query != "" {
@@ -62,22 +73,33 @@ func (s *Store) ArtistPage(ctx context.Context, query, sortBy string, limit, off
 	// Select the page ids first, then compute the correlated stats only for
 	// those rows. A plain OFFSET over artistStatsSQL evaluated every per-artist
 	// subquery for all skipped rows, making later pages progressively slower.
-	pageSelect := `select a.id, a.sort_name, a.name`
-	pageOrder := `a.sort_name collate nocase, a.name collate nocase`
-	outerOrder := `p.sort_name collate nocase, p.name collate nocase`
-	if sortBy == "added" {
+	dir := browseDirection(order)
+	pageSelect := `select a.id, a.name`
+	switch sortBy {
+	case "created":
+		pageSelect += `, a.created_at as sort_key`
+	case "added":
+		dir = " desc"
 		pageSelect += `, coalesce(
-		  (select max(t.created_at) from track_artist ta join track t on t.id = ta.track_id where ta.artist_id = a.id and t.missing = 0),
-		  (select max(t.created_at) from track t where t.artist_id = a.id and t.missing = 0 and not exists (select 1 from track_artist ta2 where ta2.track_id = t.id))
-		) as added_at`
-		pageOrder = `added_at desc, a.name collate nocase`
-		outerOrder = `p.added_at desc, p.name collate nocase`
+		  (select max(t.created_at) from track_artist ta join track t on t.id = ta.track_id where ta.artist_id = a.id and t.missing = 0 and t.locked = 1),
+		  (select max(t.created_at) from track t where t.artist_id = a.id and t.missing = 0 and t.locked = 1 and not exists (select 1 from track_artist ta2 where ta2.track_id = t.id))
+        ) as sort_key`
+	default:
+		pageSelect += `, a.sort_name collate nocase as sort_key`
 	}
-	rows, err := s.db.QueryContext(ctx,
-		`with page as (`+pageSelect+` from artist a where `+where+`
-		 order by `+pageOrder+` limit ? offset ?)
-		 `+artistStatsSelect+artistStatsFrom+` join page p on p.id = a.id
-		 order by `+outerOrder, append(args, limit, offset)...)
+	pageOrder := `sort_key` + dir + `, a.name collate nocase, a.id`
+	stmt := `with page as (` + pageSelect + ` from artist a where ` + where + `
+   order by ` + pageOrder + ` limit ? offset ?)
+   ` + artistStatsSelect + artistStatsFrom + ` join page p on p.id = a.id
+   order by p.` + pageOrder
+	if sortBy == "albumCount" || sortBy == "songCount" {
+		field := "album_count"
+		if sortBy == "songCount" {
+			field = "song_count"
+		}
+		stmt = artistStatsSQL + where + ` order by ` + field + dir + `, a.name collate nocase, a.id limit ? offset ?`
+	}
+	rows, err := s.db.QueryContext(ctx, stmt, append(args, limit, offset)...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -97,6 +119,10 @@ func (s *Store) ArtistPage(ctx context.Context, query, sortBy string, limit, off
 
 // AlbumPage returns a page of albums with visible tracks.
 func (s *Store) AlbumPage(ctx context.Context, query, artistID, sortBy string, limit, offset int) ([]Album, int, error) {
+	return s.AlbumPageOrdered(ctx, query, artistID, sortBy, "", limit, offset)
+}
+
+func (s *Store) AlbumPageOrdered(ctx context.Context, query, artistID, sortBy, order string, limit, offset int) ([]Album, int, error) {
 	where := `al.song_count > 0`
 	args := []any{}
 	if artistID != "" {
@@ -118,24 +144,32 @@ func (s *Store) AlbumPage(ctx context.Context, query, artistID, sortBy string, l
 
 	// Limit the ordered album ids first and join the artist only for the page
 	// rows; deep OFFSET then avoids repeating work for every skipped album.
-	pageSelect := `select al.id, al.name, al.year`
-	pageOrder := `al.name collate nocase, al.id`
-	outerOrder := `p.name collate nocase, p.id`
-	if sortBy == "release" {
-		pageOrder = `al.year desc, al.name collate nocase, al.id`
-		outerOrder = `p.year desc, p.name collate nocase, p.id`
+	dir := browseDirection(order)
+	field := `al.name collate nocase`
+	switch sortBy {
+	case "release":
+		field, dir = "al.year", " desc"
+	case "added":
+		field, dir = `(select max(t.created_at) from track t where t.album_id = al.id and t.missing = 0 and t.locked = 1)`, " desc"
+	case "created":
+		field = "al.created_at"
+	case "year":
+		field = "al.year"
+	case "duration":
+		field = "al.duration"
+	case "songCount":
+		field = "al.song_count"
+	case "artist":
+		field = `(select ar.name from artist ar where ar.id=al.artist_id) collate nocase`
 	}
-	if sortBy == "added" {
-		pageSelect += `, (select max(t.created_at) from track t where t.album_id = al.id and t.missing = 0) as added_at`
-		pageOrder = `added_at desc, al.name collate nocase, al.id`
-		outerOrder = `p.added_at desc, p.name collate nocase, p.id`
-	}
+	pageSelect := `select al.id, ` + field + ` as sort_key`
+	pageOrder := `sort_key` + dir + `, al.name collate nocase, al.id`
 	rows, err := s.db.QueryContext(ctx,
 		`with page as (`+pageSelect+` from album al where `+where+`
 		 order by `+pageOrder+` limit ? offset ?)
 		 select `+albumColumns+` from page p join album al on al.id = p.id
 		 left join artist ar on ar.id = al.artist_id
-		 order by `+outerOrder, append(args, limit, offset)...)
+   order by p.`+pageOrder, append(args, limit, offset)...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -152,7 +186,7 @@ func (s *Store) AlbumPage(ctx context.Context, query, artistID, sortBy string, l
 type SongFilter struct{ Source, Format, Quality, AudioQuality, UserID string }
 
 func (s *Store) SongPage(ctx context.Context, query, artistID, albumID, sortBy, sortOrder string, limit, offset int, filters ...SongFilter) ([]Track, int, error) {
-	where := `t.missing = 0`
+	where := `t.missing = 0 and t.locked = 1`
 	args := []any{}
 	var f SongFilter
 	if len(filters) > 0 {
@@ -175,7 +209,7 @@ func (s *Store) SongPage(ctx context.Context, query, artistID, albumID, sortBy, 
 		where += ` and t.bit_depth>=24 and t.sample_rate>=48000`
 	}
 	if f.Quality == "duplicates" {
-		where += ` and exists(select 1 from track d where d.missing=0 and d.id<>t.id and lower(d.sort_title)=lower(t.sort_title) and abs(d.duration-t.duration)<=3 and (d.artist_id=t.artist_id or exists(select 1 from track_artist ta join track_artist tb on tb.artist_id=ta.artist_id where ta.track_id=t.id and tb.track_id=d.id)))`
+		where += ` and exists(select 1 from track d where d.missing=0 and d.locked=1 and d.id<>t.id and lower(d.sort_title)=lower(t.sort_title) and abs(d.duration-t.duration)<=3 and (d.artist_id=t.artist_id or exists(select 1 from track_artist ta join track_artist tb on tb.artist_id=ta.artist_id where ta.track_id=t.id and tb.track_id=d.id)))`
 	}
 	switch strings.TrimSpace(f.AudioQuality) {
 	case "":
@@ -212,10 +246,7 @@ func (s *Store) SongPage(ctx context.Context, query, artistID, albumID, sortBy, 
 	if albumID != "" {
 		order = `t.disc_no, t.track_no, t.sort_title, t.id`
 	}
-	direction := " asc"
-	if sortOrder == "desc" {
-		direction = " desc"
-	}
+	direction := browseDirection(sortOrder)
 	switch sortBy {
 	case "popular", "recent":
 		field := "play_count"
@@ -229,13 +260,17 @@ func (s *Store) SongPage(ctx context.Context, query, artistID, albumID, sortBy, 
 	case "title":
 		order = `t.sort_title collate nocase` + direction + `, t.id`
 	case "artist":
-		order = `ar.sort_name collate nocase` + direction + `, al.name collate nocase, t.disc_no, t.track_no`
+		order = `ar.sort_name collate nocase` + direction + `, al.name collate nocase, t.disc_no, t.track_no, t.id`
 	case "album":
 		order = `al.name collate nocase` + direction + `, t.disc_no, t.track_no, t.id`
 	case "year":
 		order = `t.year` + direction + `, ar.sort_name collate nocase, t.id`
 	case "duration":
 		order = `t.duration` + direction + `, t.id`
+	case "bitRate":
+		order = `t.bit_rate` + direction + `, t.id`
+	case "size":
+		order = `t.size` + direction + `, t.id`
 	case "format":
 		order = `t.suffix collate nocase` + direction + `, t.id`
 	}

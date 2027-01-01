@@ -144,10 +144,12 @@ func seedLyricTestTrack(t *testing.T, st *store.Store) string {
 		t.Fatal(err)
 	}
 	id := "so-ly"
-	if _, err := st.UpsertTrack(ctx, store.Track{
+	if trackID, err := st.UpsertTrack(ctx, store.Track{
 		ID: id, LibraryID: int(lid), ArtistID: "ar-ly", AlbumID: "al-ly",
 		Title: "Track", SortTitle: "Track", FilePath: "lyric.flac", Duration: 210, DownloadState: "done",
 	}); err != nil {
+		t.Fatal(err)
+	} else if err := st.SetTrackLocked(ctx, trackID, true); err != nil {
 		t.Fatal(err)
 	}
 	return id

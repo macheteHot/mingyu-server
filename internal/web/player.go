@@ -150,7 +150,7 @@ func (s *Server) handlePlayerSearch(w http.ResponseWriter, r *http.Request) {
 				out = append(out, s.localPlayerSong(lt))
 				continue
 			}
-			if lt, err := s.store.Track(ctx, t.ID); err == nil {
+			if lt, err := s.store.VisibleTrack(ctx, t.ID); err == nil {
 				out = append(out, s.localPlayerSong(*lt))
 			}
 			continue
@@ -176,10 +176,13 @@ func (s *Server) handlePlayerSearch(w http.ResponseWriter, r *http.Request) {
 			}
 			continue
 		}
-		if local, err := s.store.Track(ctx, pt.ID); err == nil && local.FilePath != "" {
+		if local, err := s.store.VisibleTrack(ctx, pt.ID); err == nil && local.FilePath != "" {
 			song := s.localPlayerSong(*local)
 			song.Source = t.Source
 			out = append(out, song)
+			continue
+		}
+		if s.hiddenLocalTrack(ctx, pt.ID) {
 			continue
 		}
 		out = append(out, s.pluginPlayerSong(pt))
@@ -221,7 +224,7 @@ func (s *Server) handlePlayerStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if t, err := s.store.Track(r.Context(), id); err == nil {
+	if t, err := s.store.VisibleTrack(r.Context(), id); err == nil {
 		if s.online != nil {
 			s.online.PromotePlayingTrack(r.Context(), t.ID)
 		}
@@ -245,7 +248,11 @@ func (s *Server) handlePlayerStream(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if sourceName, found := s.online.SourceName(prefix); found {
-				if t, err := s.store.TrackByOrigin(r.Context(), sourceName, sourceID); err == nil && t.FilePath != "" {
+				if s.hiddenLocalOrigin(r.Context(), sourceName, sourceID) {
+					http.Error(w, "song not found", http.StatusNotFound)
+					return
+				}
+				if t, err := s.store.VisibleTrackByOrigin(r.Context(), sourceName, sourceID); err == nil && t.FilePath != "" {
 					s.online.PromotePlayingTrack(r.Context(), t.ID)
 					s.servePlayerFile(w, r, *t)
 					return

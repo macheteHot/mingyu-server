@@ -116,15 +116,19 @@ func newTestEnv(t *testing.T) *testEnv {
 		if originType == "" {
 			downloadState = "none"
 		}
-		if _, err := st.UpsertTrack(ctx, store.Track{
+		id, err := st.UpsertTrack(ctx, store.Track{
 			ID: spec.id, LibraryID: libID, ArtistID: spec.artistID, AlbumID: spec.albumID,
 			Title: spec.title, SortTitle: spec.title, TrackNo: spec.trackNo, DiscNo: 1,
 			Year: spec.year, Genre: spec.genre, Duration: spec.duration,
 			Size: int64(len(data)), Suffix: "m4a", ContentType: "audio/mp4", Codec: "aac",
 			BitRate: 256, SampleRate: 44100, Channels: 2, FilePath: spec.path,
 			OriginType: originType, OriginID: spec.originID, DownloadState: downloadState,
-		}); err != nil {
+		})
+		if err != nil {
 			t.Fatalf("track %s: %v", spec.id, err)
+		}
+		if err := st.SetTrackLocked(ctx, id, true); err != nil {
+			t.Fatalf("lock track %s: %v", spec.id, err)
 		}
 	}
 	if err := st.RefreshAlbumStats(ctx); err != nil {

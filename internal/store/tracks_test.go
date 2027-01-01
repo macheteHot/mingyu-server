@@ -54,6 +54,18 @@ func seedAlbum(t *testing.T, s *Store, id, artist, name string) {
 
 func seedTrack(t *testing.T, s *Store, t2 Track) {
 	t.Helper()
+	id, err := s.UpsertTrack(context.Background(), t2)
+	if err != nil {
+		t.Fatalf("insert track %s: %v", t2.ID, err)
+	}
+	if err := s.SetTrackLocked(context.Background(), id, true); err != nil {
+		t.Fatalf("lock track %s: %v", t2.ID, err)
+	}
+}
+
+// seedUnlockedTrack inserts a track that is still waiting for metadata cleanup.
+func seedUnlockedTrack(t *testing.T, s *Store, t2 Track) {
+	t.Helper()
 	if _, err := s.UpsertTrack(context.Background(), t2); err != nil {
 		t.Fatalf("insert track %s: %v", t2.ID, err)
 	}
@@ -565,7 +577,7 @@ func TestLockedTrackSkippedByCleanup(t *testing.T) {
 		ContentType: "audio/mp4", FilePath: "Artist/Album/Song.m4a",
 		OriginType: "example", OriginID: "lock-test", DownloadState: "done",
 	}
-	seedTrack(t, s, track)
+	seedUnlockedTrack(t, s, track)
 
 	if n, err := s.CountUncleaned(ctx, "v1:"); err != nil || n != 1 {
 		t.Fatalf("CountUncleaned before lock = %d, %v", n, err)
@@ -581,7 +593,7 @@ func TestLockedTrackSkippedByCleanup(t *testing.T) {
 	}
 
 	// A scan/upsert must not clear the lock.
-	seedTrack(t, s, track)
+	seedUnlockedTrack(t, s, track)
 	got, err := s.Track(ctx, "so-lock")
 	if err != nil {
 		t.Fatalf("track: %v", err)
@@ -720,6 +732,48 @@ func TestSearchByTrackID(t *testing.T) {
 	}
 }
 
+func TestUnscrapedHiddenUntilLockedOrIngested(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	lib := seedLibrary(t, s)
+	seedAlbum(t, s, "al-pending", "Artist", "Pending Album")
+	seedUnlockedTrack(t, s, Track{
+		ID: "so-pending", LibraryID: int(lib), ArtistID: "ar-Artist", AlbumID: "al-pending",
+		Title: "Pending Song", SortTitle: "Pending Song", Duration: 60, Suffix: "flac",
+		ContentType: "audio/flac", FilePath: "Artist/Pending Album/Song.flac", DownloadState: "done",
+	})
+	if err := s.RefreshAlbumStats(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if tracks, total, err := s.SongPage(ctx, "", "", "", "", "", 10, 0); err != nil || total != 0 || len(tracks) != 0 {
+		t.Fatalf("pending song visible = %v total=%d err=%v", tracks, total, err)
+	}
+	if _, _, tracks, err := s.Search(ctx, "Pending", 0, 0, 10); err != nil || len(tracks) != 0 {
+		t.Fatalf("pending search = %v, %v", tracks, err)
+	}
+	if n, err := s.TrackCount(ctx); err != nil || n != 0 {
+		t.Fatalf("TrackCount = %d, %v", n, err)
+	}
+	if _, _, ok, err := s.CleanupQueueState(ctx, "so-pending"); err != nil || !ok {
+		t.Fatalf("pending track not queued: ok=%v err=%v", ok, err)
+	}
+
+	locked, err := s.LockTracks(ctx, []string{"so-pending"})
+	if err != nil || locked != 1 {
+		t.Fatalf("LockTracks = %d, %v", locked, err)
+	}
+	if _, _, ok, err := s.CleanupQueueState(ctx, "so-pending"); err != nil || ok {
+		t.Fatalf("ingested track still queued: ok=%v err=%v", ok, err)
+	}
+	album, err := s.Album(ctx, "al-pending")
+	if err != nil || album.SongCount != 1 {
+		t.Fatalf("album stats after ingest = %+v, %v", album, err)
+	}
+	if _, _, tracks, err := s.Search(ctx, "Pending", 0, 0, 10); err != nil || len(tracks) != 1 {
+		t.Fatalf("ingested search = %v, %v", tracks, err)
+	}
+}
+
 func TestUncleanedTracksSinceAndBeforeBaseline(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
@@ -732,13 +786,13 @@ func TestUncleanedTracksSinceAndBeforeBaseline(t *testing.T) {
 	}
 	oldTrack := base
 	oldTrack.ID, oldTrack.OriginID, oldTrack.FilePath = "so-old", "old", "old.flac"
-	seedTrack(t, s, oldTrack)
+	seedUnlockedTrack(t, s, oldTrack)
 	newTrack := base
 	newTrack.ID, newTrack.OriginID, newTrack.FilePath = "so-new", "new", "new.flac"
-	seedTrack(t, s, newTrack)
+	seedUnlockedTrack(t, s, newTrack)
 	local := base
 	local.ID, local.OriginType, local.OriginID, local.FilePath = "so-local", "", "", "local.flac"
-	seedTrack(t, s, local)
+	seedUnlockedTrack(t, s, local)
 	if _, err := s.DB().Exec(`update track set created_at = ? where id = ?`, "2026-01-01T00:00:00Z", "so-old"); err != nil {
 		t.Fatal(err)
 	}

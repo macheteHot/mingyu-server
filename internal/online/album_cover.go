@@ -371,7 +371,7 @@ func (s *Service) UpdateAlbum(ctx context.Context, albumID, name, artistName str
 }
 
 // MergeAlbums moves every track of the source albums into the target album by
-// rewriting their album tags to the target's name, artist and year. The target
+// updating their catalog album, artist and year. The target
 // album's cover is preserved and emptied source albums are pruned.
 func (s *Service) MergeAlbums(ctx context.Context, targetID string, sourceIDs []string) (int, error) {
 	if s == nil || s.store == nil {

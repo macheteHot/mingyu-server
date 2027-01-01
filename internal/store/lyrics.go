@@ -371,7 +371,7 @@ func (s *Store) LyricTracks(ctx context.Context, f LyricFilter) ([]Track, int, e
 	joins := ` left join artist ar on ar.id = t.artist_id
 	 left join album al on al.id = t.album_id`
 	extra := ""
-	conds := []string{"t.missing = 0", "t.file_path <> ''"}
+	conds := []string{"t.missing = 0", "t.locked = 1", "t.file_path <> ''"}
 	args := []any{}
 	if q := strings.TrimSpace(f.Query); q != "" {
 		like := "%" + q + "%"
@@ -433,7 +433,7 @@ func (s *Store) LyricTracks(ctx context.Context, f LyricFilter) ([]Track, int, e
 func (s *Store) LyricCounts(ctx context.Context) (map[string]int, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`select lyric_state, count(*) from track
-		 where missing = 0 and file_path <> '' group by lyric_state`)
+		 where missing = 0 and locked = 1 and file_path <> '' group by lyric_state`)
 	if err != nil {
 		return nil, err
 	}
@@ -452,7 +452,7 @@ func (s *Store) LyricCounts(ctx context.Context) (map[string]int, error) {
 
 func (s *Store) WordCandidates(ctx context.Context, limit int) ([]Track, error) {
 	return s.tracks(ctx, `select `+trackColumns+trackJoins+` join lyric l on l.track_id=t.id
- where t.missing=0 and t.file_path<>'' and l.synced=1 and l.word_timing='' and l.word_checked<? and (t.origin_type='' or t.locked=1)
+ where t.missing=0 and t.locked=1 and t.file_path<>'' and l.synced=1 and l.word_timing='' and l.word_checked<?
  order by t.lyric_requested_at desc,t.created_at desc limit ?`, time.Now().AddDate(0, 0, -30).UTC().Format(time.RFC3339), limit)
 }
 func (s *Store) CacheWords(ctx context.Context, id, content, words string) error {
@@ -461,7 +461,7 @@ func (s *Store) CacheWords(ctx context.Context, id, content, words string) error
 }
 func (s *Store) WordCount(ctx context.Context) int {
 	var n int
-	_ = s.db.QueryRowContext(ctx, `select count(*) from lyric l join track t on t.id=l.track_id where t.missing=0 and t.file_path<>'' and l.word_timing<>''`).Scan(&n)
+	_ = s.db.QueryRowContext(ctx, `select count(*) from lyric l join track t on t.id=l.track_id where t.missing=0 and t.locked=1 and t.file_path<>'' and l.word_timing<>''`).Scan(&n)
 	return n
 }
 
@@ -474,7 +474,7 @@ func (s *Store) UnsyncedLyrics(ctx context.Context, limit int) ([]Track, error) 
 	}
 	return s.tracks(ctx, `select `+trackColumns+trackJoins+`
 		join lyric l on l.track_id = t.id
-		where t.missing = 0 and t.file_path <> '' and l.synced = 0 and l.content <> ''
+		where t.missing = 0 and t.locked = 1 and t.file_path <> '' and l.synced = 0 and l.content <> ''
 		order by case when t.lyric_requested_at <> '' then t.lyric_requested_at else t.created_at end desc,
 		         t.updated_at desc
 		limit ?`, limit)
@@ -485,7 +485,7 @@ func (s *Store) CountUnsyncedLyrics(ctx context.Context) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `select count(*) from lyric l
 		join track t on t.id = l.track_id
-		where t.missing = 0 and t.file_path <> '' and l.synced = 0 and l.content <> ''`).Scan(&n)
+		where t.missing = 0 and t.locked = 1 and t.file_path <> '' and l.synced = 0 and l.content <> ''`).Scan(&n)
 	return n, err
 }
 
@@ -511,7 +511,7 @@ func (s *Store) UntranslatedLyrics(ctx context.Context, limit int) ([]Track, err
 	}
 	return s.tracks(ctx, `select `+trackColumns+trackJoins+`
 		join lyric l on l.track_id = t.id
-		where t.missing = 0 and t.file_path <> '' and t.lyric_state = ? and l.translated = 0
+		where t.missing = 0 and t.locked = 1 and t.file_path <> '' and t.lyric_state = ? and l.translated = 0
 		order by case
 		           when exists (select 1 from annotation a
 		                         where a.item_type = 'track' and a.item_id = t.id and a.starred_at <> '') then 0
@@ -530,7 +530,7 @@ func (s *Store) LyricTranslationCounts(ctx context.Context) (decided, pending in
 		coalesce(sum(case when l.translated = 1 then 1 else 0 end), 0),
 		coalesce(sum(case when l.translated = 0 then 1 else 0 end), 0)
 		from lyric l join track t on t.id = l.track_id
-		where t.missing = 0 and t.file_path <> '' and t.lyric_state = ?`, LyricDone).
+		where t.missing = 0 and t.locked = 1 and t.file_path <> '' and t.lyric_state = ?`, LyricDone).
 		Scan(&decided, &pending)
 	return decided, pending, err
 }
@@ -541,7 +541,7 @@ func (s *Store) CountUntranslatedLyrics(ctx context.Context) (int, error) {
 	var n int
 	if err := s.db.QueryRowContext(ctx, `select count(*) from lyric l
 		join track t on t.id = l.track_id
-		where l.translated = 0 and t.missing = 0 and t.file_path <> ''
+		where l.translated = 0 and t.missing = 0 and t.locked = 1 and t.file_path <> ''
 		  and t.lyric_state = ?`, LyricDone).Scan(&n); err != nil {
 		return 0, err
 	}
@@ -554,7 +554,7 @@ func (s *Store) TracksByTitle(ctx context.Context, title string, limit int) ([]T
 		limit = 20
 	}
 	return s.tracks(ctx, `select `+trackColumns+trackJoins+`
-		where t.missing = 0 and (t.title = ? or t.alias = ?) limit ?`, title, title, limit)
+		where t.missing = 0 and t.locked = 1 and (t.title = ? or t.alias = ?) limit ?`, title, title, limit)
 }
 
 // TracksBySortTitle returns visible file-backed tracks with the same sort
@@ -565,7 +565,7 @@ func (s *Store) TracksBySortTitle(ctx context.Context, title, excludeID string, 
 		limit = 20
 	}
 	return s.tracks(ctx, `select `+trackColumns+trackJoins+`
-		where t.missing = 0 and t.file_path <> '' and t.id <> ? and t.sort_title = ?
+		where t.missing = 0 and t.locked = 1 and t.file_path <> '' and t.id <> ? and t.sort_title = ?
 		order by t.id limit ?`, excludeID, title, limit)
 }
 
@@ -651,9 +651,8 @@ func (s *Store) pendingLyricLane(ctx context.Context, limit int, lane string) ([
 	}
 	args := []any{LyricPending, LyricFailed, LyricNone, LyricPending, limit}
 	return s.tracks(ctx, `select `+trackColumns+trackJoins+` where
-		  t.missing = 0 and t.file_path <> ''
+		  t.missing = 0 and t.locked = 1 and t.file_path <> ''
 		  and t.lyric_state in (?, ?, ?)
-		  and (t.locked = 1 or t.origin_type = '')
 		  and `+lane+`
 		  and not exists (select 1 from lyric_request r where r.track_id=t.id and r.finished=0)
 		order by case when t.lyric_requested_at <> '' then 0 when t.lyric_state = ? then 1

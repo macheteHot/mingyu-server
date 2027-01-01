@@ -5,24 +5,32 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/macheteHot/mingyu-server/internal/store"
 )
 
 func TestSongProcessingPendingFlagsAndPlayingPriority(t *testing.T) {
 	env := newTestEnv(t)
+	ctx := t.Context()
 
+	// Make so-1 unscraped/pending again.
+	if err := env.store.SetTrackLocked(ctx, "so-1", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.store.EnqueueCleanupTrack(ctx, "so-1", store.CleanupPriorityBackground); err != nil {
+		t.Fatal(err)
+	}
+
+	// Pending tracks are invisible: song detail and playback are 404.
 	rec := env.request(t, http.MethodGet, "/api/v1/songs/so-1", nil, nil)
-	libRequireStatus(t, rec, http.StatusOK)
-	song := libDecode[Song](t, rec)
-	if !song.MetadataPending || song.CoverArt == "" {
-		t.Fatalf("unscraped song = %+v", song)
-	}
-	if cc := rec.Header().Get("Cache-Control"); cc != "private, no-cache" {
-		t.Fatalf("song detail Cache-Control = %q", cc)
+	libRequireStatus(t, rec, http.StatusNotFound)
+	rec = env.request(t, http.MethodPost, "/api/v1/playback/now-playing",
+		NowPlayingRequest{SongID: "so-1", PositionSec: 1, IsPlaying: true}, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("pending now-playing = %d %s", rec.Code, rec.Body.String())
 	}
 
-	rec = env.request(t, http.MethodGet, "/api/v1/albums/al-1", nil, nil)
-	libRequireStatus(t, rec, http.StatusOK)
-
+	// The processing endpoint remains pollable while cleanup is pending.
 	rec = env.request(t, http.MethodGet, "/api/v1/songs/so-1/processing", nil, nil)
 	libRequireStatus(t, rec, http.StatusOK)
 	proc := libDecode[map[string]any](t, rec)
@@ -44,29 +52,8 @@ func TestSongProcessingPendingFlagsAndPlayingPriority(t *testing.T) {
 		t.Fatalf("processing Cache-Control = %q", cc)
 	}
 
-	// Cover of an album with unscraped tracks is not cacheable.
-	if err := os.WriteFile(env.coversDir+"/al-1.jpg", []byte("\xff\xd8\xff\xe0cover-al-1\xff\xd9"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	rec = env.request(t, http.MethodGet, "/api/v1/covers/"+env.coverRef("al-1"), nil, nil)
-	libRequireStatus(t, rec, http.StatusOK)
-	if cc := rec.Header().Get("Cache-Control"); cc != "private, no-cache" {
-		t.Fatalf("pending cover Cache-Control = %q", cc)
-	}
-
-	// Reporting the song as now-playing promotes it to the playing lane.
-	rec = env.request(t, http.MethodPost, "/api/v1/playback/now-playing",
-		NowPlayingRequest{SongID: "so-1", PositionSec: 1, IsPlaying: true}, nil)
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("now-playing = %d %s", rec.Code, rec.Body.String())
-	}
-	item, _, ok, err := env.store.CleanupQueueState(t.Context(), "so-1")
-	if err != nil || !ok || item.Priority != 0 {
-		t.Fatalf("playing queue state = %+v ok=%v err=%v", item, ok, err)
-	}
-
-	// Once all tracks are scraped/locked, metadata is complete and cacheable.
-	if _, err := env.store.DB().Exec(`update track set locked = 1`); err != nil {
+	// Once scraped/locked, the track enters the library and is ready.
+	if err := env.store.SetTrackLocked(ctx, "so-1", true); err != nil {
 		t.Fatal(err)
 	}
 	rec = env.request(t, http.MethodGet, "/api/v1/songs/so-1", nil, nil)
@@ -83,6 +70,10 @@ func TestSongProcessingPendingFlagsAndPlayingPriority(t *testing.T) {
 	}
 	if _, exists := proc["metadataPending"]; exists {
 		t.Fatalf("ready local track kept metadataPending: %+v", proc)
+	}
+	// Cover of a scraped album is cacheable.
+	if err := os.WriteFile(env.coversDir+"/al-1.jpg", []byte("\xff\xd8\xff\xe0cover-al-1\xff\xd9"), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	rec = env.request(t, http.MethodGet, "/api/v1/covers/"+env.coverRef("al-1"), nil, nil)
 	libRequireStatus(t, rec, http.StatusOK)

@@ -11,7 +11,7 @@ func BeijingDay(at time.Time) string { return at.In(beijing).Format(time.DateOnl
 
 func (s *Store) DashboardCounts(ctx context.Context, now time.Time) (songs, albums, plays int, err error) {
 	err = s.db.QueryRowContext(ctx, `select count(*),count(distinct nullif(album_id,'')),
- coalesce((select plays from dashboard_plays where day=?),0) from track where missing=0 and file_path<>''`, BeijingDay(now)).Scan(&songs, &albums, &plays)
+ coalesce((select plays from dashboard_plays where day=?),0) from track where missing=0 and locked=1 and file_path<>''`, BeijingDay(now)).Scan(&songs, &albums, &plays)
 	return
 }
 
@@ -36,7 +36,7 @@ func (s *Store) LiveTracks(ctx context.Context, now time.Time, userID string) (i
  left join source_prefix spx on instr(n.media_id,':')>0 and spx.prefix=substr(n.media_id,1,instr(n.media_id,':')-1)
  left join track t on t.id=case
  when spx.origin_type is not null then (select id from track where origin_type=spx.origin_type and origin_id=substr(n.media_id,instr(n.media_id,':')+1))
- else n.media_id end and t.missing=0
+ else n.media_id end and t.missing=0 and t.locked=1
  left join plugin_track p on p.id=n.media_id left join artist ar on ar.id=t.artist_id left join album al on al.id=t.album_id
  where n.user_id=? and n.state='playing' and n.updated_ms>? and n.media_id not like 'hint:%'
  order by n.updated_ms desc, n.session_id`, userID, now.Add(-45*time.Second).UnixMilli())

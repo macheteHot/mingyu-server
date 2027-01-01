@@ -105,7 +105,7 @@ func (s *Store) EnsureAudioQualityBacklog(ctx context.Context) (int64, error) {
 	res, err := s.db.ExecContext(ctx, `
 		insert or ignore into audio_quality (track_id, status, priority, queued_at, updated_at)
 		select t.id, ?, 20, ?, ? from track t
-		 where t.missing = 0 and t.file_path <> ''
+		 where t.missing = 0 and t.locked = 1 and t.file_path <> ''
 		   and not exists (select 1 from audio_quality q where q.track_id = t.id)`,
 		AudioQualityQueued, now, now)
 	if err != nil {
@@ -196,7 +196,7 @@ func (s *Store) ClaimNextAudioQuality(ctx context.Context, lease time.Duration) 
 	err = tx.QueryRowContext(ctx, `
 		select q.track_id from audio_quality q
 		join track t on t.id = q.track_id
-		where t.missing = 0 and t.file_path <> '' and q.attempts < 3
+		where t.missing = 0 and t.locked = 1 and t.file_path <> '' and q.attempts < 3
 		  and (q.status = ?
 		    or (q.status = ? and q.next_at <> '' and q.next_at <= ?)
 		    or (q.status = ? and q.lease_until <> '' and q.lease_until <= ?))

@@ -399,7 +399,7 @@ func (s *Server) mapSearchTracks(ctx context.Context, userID string, ordered []o
 			found := false
 			if v, ok := localByID[t.ID]; ok {
 				lt, found = v, true
-			} else if v, err := s.store.Track(ctx, t.ID); err == nil {
+			} else if v, err := s.store.VisibleTrack(ctx, t.ID); err == nil {
 				lt, found = *v, true
 			}
 			if !found {
@@ -422,6 +422,9 @@ func (s *Server) mapSearchTracks(ctx context.Context, userID string, ordered []o
 		if local, found := s.pluginLocalTrack(ctx, pt); found {
 			slots = append(slots, slot{kind: "local", localIdx: len(localTracks)})
 			localTracks = append(localTracks, *local)
+			continue
+		}
+		if s.hiddenLocalTrack(ctx, pt.ID) {
 			continue
 		}
 		slots = append(slots, slot{kind: "online", plugin: pt})
@@ -484,6 +487,9 @@ func (s *Server) onlineSongDTO(ctx context.Context, userID string, t online.Trac
 		if len(songs) > 0 {
 			return songs[0], nil
 		}
+	}
+	if s.hiddenLocalTrack(ctx, pt.ID) {
+		return Song{}, store.ErrNotFound
 	}
 	return s.pluginSongForUser(ctx, userID, pt)
 }

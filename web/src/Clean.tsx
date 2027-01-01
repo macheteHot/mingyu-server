@@ -152,7 +152,7 @@ type ArtistCoverItem = {
   albumCount: number
   lastAttempt?: string
   cooldownUntil?: string
-  status: 'ready' | 'cooldown'
+  status: 'ready' | 'cooldown' | 'pending'
 }
 
 type AlbumCoverItem = {
@@ -162,7 +162,7 @@ type AlbumCoverItem = {
   cover: string
   songCount: number
   year: number
-  status: 'placeholder' | 'failed'
+  status: 'placeholder' | 'failed' | 'pending'
 }
 
 type CoverStatusResponse = {
@@ -170,6 +170,7 @@ type CoverStatusResponse = {
     total: number
     withCover: number
     missing: number
+    pending: number
     ready: number
     cooldown: number
     available: boolean
@@ -182,6 +183,7 @@ type CoverStatusResponse = {
     total: number
     withCover: number
     missing: number
+    pending: number
     failed: number
     available: boolean
     sources: string[]
@@ -371,6 +373,7 @@ export default function Clean() {
   const [savingCleanSettings, setSavingCleanSettings] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [starting, setStarting] = useState(false)
+  const [ingesting, setIngesting] = useState(false)
   const [sources, setSources] = useState<MetadataSource[]>([])
   const [savingSources, setSavingSources] = useState(false)
   const [forceTarget, setForceTarget] = useState<CleanCandidate | null>(null)
@@ -629,6 +632,26 @@ export default function Clean() {
     }
   }
 
+  const ingestSelected = async () => {
+    if (selected.size === 0) return
+    setIngesting(true)
+    setError('')
+    try {
+      const ids = [...selected]
+      const res = await api<{ locked: number }>('/api/admin/ai/clean/ingest', {
+        method: 'POST',
+        body: JSON.stringify({ ids }),
+      })
+      message.success(t('已入库所选 {0} 首', res.locked))
+      setSelected(new Set())
+      await Promise.all([loadList(), loadStatus()])
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t('批量入库失败'))
+    } finally {
+      setIngesting(false)
+    }
+  }
+
   const openForce = (song: CleanCandidate) => {
     setForceTarget(song)
     setForce(emptyForce)
@@ -863,19 +886,21 @@ export default function Clean() {
       align: 'right' as const,
       render: (_: unknown, song: CleanCandidate) => (
         <Space size={6}>
-          <Button
-            size="small"
-            shape="circle"
-            title={current?.id === song.id ? t('暂停 / 继续') : t('临时播放')}
-            icon={
-              current?.id === song.id && playing ? (
-                <PauseCircleOutlined style={{ color: '#52d6c7' }} />
-              ) : (
-                <PlayCircleOutlined style={{ color: '#52d6c7' }} />
-              )
-            }
-            onClick={() => playSong(song)}
-          />
+          {song.locked ? (
+            <Button
+              size="small"
+              shape="circle"
+              title={current?.id === song.id ? t('暂停 / 继续') : t('临时播放')}
+              icon={
+                current?.id === song.id && playing ? (
+                  <PauseCircleOutlined style={{ color: '#52d6c7' }} />
+                ) : (
+                  <PlayCircleOutlined style={{ color: '#52d6c7' }} />
+                )
+              }
+              onClick={() => playSong(song)}
+            />
+          ) : null}
           <Button size="small" icon={<EditOutlined />} onClick={() => startEdit(song)}>
             {t('编辑')}
           </Button>
@@ -955,6 +980,7 @@ export default function Clean() {
                 { key: 'total', label: t('歌手总数'), children: coverStatus?.artist.total ?? '—' },
                 { key: 'with', label: t('已有头像'), children: coverStatus?.artist.withCover ?? '—' },
                 { key: 'missing', label: t('缺少头像'), children: coverStatus?.artist.missing ?? '—' },
+                { key: 'pending', label: t('待刮削'), children: coverStatus?.artist.pending ?? '—' },
                 { key: 'ready', label: t('可立即补全'), children: coverStatus?.artist.ready ?? '—' },
                 {
                   key: 'cooldown',
@@ -971,7 +997,7 @@ export default function Clean() {
               ]}
             />
             <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginTop: 10 }}>
-              {t('启动、曲库变化、下载和刮削完成时自动补全；失败后冷却 {0} 天，每批最多 {1} 位。下方列出缺少头像的歌手，也可单独手动查找。', coverStatus?.artist.retryDays ?? 7, coverStatus?.artist.batchSize ?? 20)}
+              {t('启动、曲库变化、刮削完成和手动锁定后自动补全；仅刮削完成的歌手进入队列，失败后冷却 {0} 天，每批最多 {1} 位。下方列出缺少头像的歌手，也可单独手动查找。', coverStatus?.artist.retryDays ?? 7, coverStatus?.artist.batchSize ?? 20)}
             </Typography.Paragraph>
             <Table<ArtistCoverItem>
               rowKey="id"
@@ -997,7 +1023,9 @@ export default function Clean() {
                   key: 'status',
                   width: 150,
                   render: (_, item) =>
-                    item.status === 'cooldown' ? (
+                    item.status === 'pending' ? (
+                      <Tag>{t('待刮削')}</Tag>
+                    ) : item.status === 'cooldown' ? (
                       <Tag color="orange">{t('冷却至 {0}', formatDateTime(item.cooldownUntil))}</Tag>
                     ) : (
                       <Tag color="blue">{t('待补全')}</Tag>
@@ -1052,6 +1080,7 @@ export default function Clean() {
                 { key: 'total', label: t('专辑总数'), children: coverStatus?.album.total ?? '—' },
                 { key: 'with', label: t('已有封面'), children: coverStatus?.album.withCover ?? '—' },
                 { key: 'missing', label: t('占位待补全'), children: coverStatus?.album.missing ?? '—' },
+                { key: 'pending', label: t('待刮削'), children: coverStatus?.album.pending ?? '—' },
                 { key: 'failed', label: t('补全失败'), children: coverStatus?.album.failed ?? '—' },
                 {
                   key: 'sources',
@@ -1063,7 +1092,7 @@ export default function Clean() {
               ]}
             />
             <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginTop: 10 }}>
-              {t('启动和曲库变化时自动使用元数据插件补全占位封面，每批最多 {0} 张；失败会标记为补全失败，需重试时手动重置。', coverStatus?.album.batchSize ?? 20)}
+              {t('启动、曲库变化、刮削完成和手动锁定后自动使用元数据插件补全占位封面；仅刮削完成的专辑进入队列，每批最多 {0} 张；失败会标记为补全失败，需重试时手动重置。', coverStatus?.album.batchSize ?? 20)}
             </Typography.Paragraph>
             <Table<AlbumCoverItem>
               rowKey="id"
@@ -1091,6 +1120,8 @@ export default function Clean() {
                   render: (_, item) =>
                     item.status === 'failed' ? (
                       <Tag color="red">{t('补全失败')}</Tag>
+                    ) : item.status === 'pending' ? (
+                      <Tag>{t('待刮削')}</Tag>
                     ) : (
                       <Tag color="gold">{t('占位封面')}</Tag>
                     ),
@@ -1123,7 +1154,7 @@ export default function Clean() {
                 {t('AI 模型清洗')}
               </Typography.Title>
               <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }}>
-                {t('使用已配置的模型清洗标题、艺人和专辑并写回文件标签；模型配置在「模型」页面。')}
+                {t('刮削结果仅保存到曲库数据库，不修改音频文件。可在「模型」页面配置模型。')}
               </Typography.Paragraph>
               <Typography.Text type="secondary">
                 {t('待刮削: {0} 首', status?.pending ?? '—')}
@@ -1316,16 +1347,31 @@ export default function Clean() {
               </Button>
               <Button
                 onClick={() => void startSelected()}
-                disabled={starting || status?.running || selected.size === 0}
+                disabled={starting || ingesting || status?.running || selected.size === 0}
               >
                 {t('刮削所选')}{selected.size > 0 ? ` (${selected.size})` : ''}
               </Button>
+              <Popconfirm
+                title={t('将所选曲目视为已刮削并入库？')}
+                description={t('仅标记为已刮削并锁定，不修改当前歌曲信息。入库后会进入正常曲库流程。')}
+                okText={t('入库')}
+                cancelText={t('取消')}
+                disabled={selected.size === 0}
+                onConfirm={() => void ingestSelected()}
+              >
+                <Button
+                  loading={ingesting}
+                  disabled={ingesting || starting || selected.size === 0}
+                >
+                  {t('批量入库')}{selected.size > 0 ? ` (${selected.size})` : ''}
+                </Button>
+              </Popconfirm>
               <Button icon={<ReloadOutlined />} onClick={() => void loadStatus()} disabled={status?.running}>
                 {t('刷新')}
               </Button>
             </Space>
             <Typography.Paragraph type="secondary" style={{ margin: '12px 0 0' }}>
-              {t('「全部刮削」处理所有待刮削曲目;勾选表格可以只刮削选中的曲目。刮削会改写文件标签并锁定曲目。')}
+              {t('「全部刮削」处理所有待刮削曲目;勾选表格可以只刮削选中的曲目。刮削会更新曲库数据库并锁定曲目。未刮削的曲目视为尚未进入曲库，不会出现在搜索、播放和其他补全流程中；也可以勾选后「批量入库」直接视为已刮削。')}
             </Typography.Paragraph>
           </Card>
           <Card>
@@ -1342,10 +1388,6 @@ export default function Clean() {
                 {t('刷新')}
               </Button>
             </Flex>
-            <BatchPlay
-              songs={(list?.items ?? []).filter((s) => !selected.size || selected.has(s.id)).map(localSong)}
-              label={selected.size ? t('播放本页所选') : t('播放本页')}
-            />
             <Table<CleanCandidate>
               rowKey="id"
               loading={busy && !list}
@@ -1536,7 +1578,7 @@ export default function Clean() {
             {t('支持关键词综合搜索，以及按来源、状态、歌名、艺人、专辑、专辑艺人、流派、年份筛选；可对单条记录执行强制刮削并补充歌曲信息。')}
           </Typography.Paragraph>
           <BatchPlay
-            songs={(list?.items ?? []).map(localSong)}
+            songs={(list?.items ?? []).filter((s) => s.locked).map(localSong)}
             label={t('播放本页')}
           />
           <Table<CleanCandidate>
@@ -1668,7 +1710,7 @@ export default function Clean() {
               {t('填写的歌曲名、歌手、专辑、年份会作为清洗和元数据补全依据，并覆盖模型对应字段；留空的字段沿用模型结果。')}
             </Typography.Paragraph>
             <Typography.Paragraph type="secondary" style={{ margin: '8px 0 0' }}>
-              {t('点击「预览刮削结果」后会先展示清洗结果和元数据匹配项，确认后才写入文件标签。')}
+              {t('点击「预览刮削结果」后会先展示清洗结果和元数据匹配项，确认后才保存到曲库数据库。')}
             </Typography.Paragraph>
           </>
         ) : forcePreview ? (
@@ -1679,7 +1721,7 @@ export default function Clean() {
                   {t('选择一个刮削结果')}
                 </Typography.Title>
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  {t('确认后才会写入文件标签和封面')}
+                  {t('确认后才会保存曲库信息和封面')}
                 </Typography.Text>
               </div>
               <Button size="small" onClick={backToForceForm}>

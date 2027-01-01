@@ -35,8 +35,9 @@ func TestWebMusic(t *testing.T) {
 	check(r.store.UpsertArtist(ctx, store.Artist{ID: "ar-a", Name: "Alpha"}))
 	check(r.store.UpsertAlbum(ctx, store.Album{ID: "al-a", ArtistID: "ar-a", Name: "Album"}))
 	for _, id := range []string{"so-a", "so-b", "so-c"} {
-		_, err := r.store.UpsertTrack(ctx, store.Track{ID: id, LibraryID: int(lid), Title: id, SortTitle: id, ArtistID: "ar-a", AlbumID: "al-a", Duration: 60, FilePath: id + ".flac", Suffix: "flac", DownloadState: "done"})
+		trackID, err := r.store.UpsertTrack(ctx, store.Track{ID: id, LibraryID: int(lid), Title: id, SortTitle: id, ArtistID: "ar-a", AlbumID: "al-a", Duration: 60, FilePath: id + ".flac", Suffix: "flac", DownloadState: "done"})
 		check(err)
+		check(r.store.SetTrackLocked(ctx, trackID, true))
 	}
 	check(r.store.RefreshAlbumStats(ctx))
 	const music = "player/music?kind="

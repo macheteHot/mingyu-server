@@ -34,6 +34,9 @@ func TestFMFrequentAndRecentSeeds(t *testing.T) {
 	if err := s.RecordPlay(ctx, "b", "so-0", time.Now()); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.DB().Exec(`update track set locked=1`); err != nil {
+		t.Fatal(err)
+	}
 	seeds, err := s.FMSeeds(ctx, "a")
 	if err != nil || len(seeds) != 40 {
 		t.Fatalf("seeds %v %v", seeds, err)
@@ -71,6 +74,9 @@ func TestFMSeedRecentWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := s.RecordPlay(ctx, "a", "so-new", now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().Exec(`update track set locked=1`); err != nil {
 		t.Fatal(err)
 	}
 	seeds, err := s.FMSeeds(ctx, "a")
@@ -187,6 +193,9 @@ func TestFMSeedListeningMetrics(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := s.RecordScrobbleV1(ctx, "a", "e2", "so-1", true, now, 100000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().Exec(`update track set locked=1`); err != nil {
 		t.Fatal(err)
 	}
 	seeds, err := s.FMSeeds(ctx, "a")

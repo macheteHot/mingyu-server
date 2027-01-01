@@ -3,7 +3,6 @@ package scanner
 import (
 	"context"
 	"crypto/md5"
-	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -97,13 +96,14 @@ func (s *Scanner) ValidateAudioFile(ctx context.Context, path string) error {
 }
 
 func (s *Scanner) buildTrack(ctx context.Context, lib store.Library, path, rel, ext, contentType string) (store.Track, string, error) {
-	return s.buildTrackWithBase(ctx, lib, path, rel, ext, contentType, nil)
+	base, err := s.store.MetadataByPath(ctx, lib.ID, rel)
+	if err != nil {
+		return store.Track{}, "", err
+	}
+	return s.buildTrackWithBase(ctx, lib, path, rel, ext, contentType, base)
 }
 
-// buildTrackWithBase probes path. When base is non-nil, missing metadata tags
-// keep the existing row values while file properties and present tags are
-// rebuilt from the new file. This keeps cleaned metadata from reverting when
-// an untagged replacement is uploaded.
+// With a base, only technical properties come from the file.
 func (s *Scanner) buildTrackWithBase(ctx context.Context, lib store.Library, path, rel, ext, contentType string, base *store.Track) (store.Track, string, error) {
 	probe, err := probeFile(ctx, path)
 	if err != nil {
@@ -343,8 +343,7 @@ func stateNeedsReprobe(st *store.TrackState) bool {
 }
 
 func idFor(prefix, key string) string {
-	sum := sha1.Sum([]byte(key))
-	return prefix + "-" + hex.EncodeToString(sum[:])[:16]
+	return store.CatalogID(prefix, key)
 }
 
 func parentDir(rel string) string {

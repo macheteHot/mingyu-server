@@ -63,6 +63,9 @@ func (s *Server) pluginSongsForUser(ctx context.Context, userID string, pts []st
 		}
 	}
 	for _, pt := range pts {
+		if s.hiddenLocalTrack(ctx, pt.ID) {
+			continue
+		}
 		a := ann[pt.ID]
 		aStar := ""
 		if a.Starred() {
@@ -101,6 +104,9 @@ func (s *Server) lookupPluginTrack(ctx context.Context, id string) (store.Plugin
 		return store.PluginTrack{}, false
 	}
 	if pt, err := s.store.PluginTrack(ctx, id); err == nil {
+		if s.hiddenLocalTrack(ctx, pt.ID) {
+			return store.PluginTrack{}, false
+		}
 		return pt, true
 	} else if err != nil && !errors.Is(err, store.ErrNotFound) && s.log != nil {
 		s.log.Warn("lookup plugin track", "id", id, "err", err)
@@ -111,13 +117,22 @@ func (s *Server) lookupPluginTrack(ctx context.Context, id string) (store.Plugin
 			return store.PluginTrack{}, false
 		}
 		if name, found := s.online.SourceName(prefix); found {
+			if s.hiddenLocalOrigin(ctx, name, remote) {
+				return store.PluginTrack{}, false
+			}
 			if pt, err := s.store.PluginTrackBySource(ctx, name, remote); err == nil {
+				if s.hiddenLocalTrack(ctx, pt.ID) {
+					return store.PluginTrack{}, false
+				}
 				return pt, true
 			}
 		}
 	}
 	if prefix, remote, ok := strings.Cut(id, ":"); ok && strings.TrimSpace(prefix) != "" && strings.TrimSpace(remote) != "" {
 		if pt, err := s.store.PluginTrackByPrefix(ctx, prefix, remote); err == nil {
+			if s.hiddenLocalTrack(ctx, pt.ID) {
+				return store.PluginTrack{}, false
+			}
 			return pt, true
 		}
 	}
@@ -127,6 +142,16 @@ func (s *Server) lookupPluginTrack(ctx context.Context, id string) (store.Plugin
 // ensurePluginRef resolves a stable plugin id or legacy source reference,
 // creating the plugin_track row with source metadata when necessary.
 func (s *Server) ensurePluginRef(ctx context.Context, id string) (store.PluginTrack, error) {
+	if s.hiddenLocalTrack(ctx, id) {
+		return store.PluginTrack{}, store.ErrNotFound
+	}
+	if s.online != nil {
+		if prefix, remote, ok := s.online.ParseRef(id); ok && prefix != online.HintPrefix && remote != "" {
+			if name, found := s.online.SourceName(prefix); found && s.hiddenLocalOrigin(ctx, name, remote) {
+				return store.PluginTrack{}, store.ErrNotFound
+			}
+		}
+	}
 	if pt, ok := s.lookupPluginTrack(ctx, id); ok {
 		return pt, nil
 	}
@@ -155,11 +180,11 @@ func (s *Server) pluginLocalTrack(ctx context.Context, pt store.PluginTrack) (*s
 	if s.store == nil {
 		return nil, false
 	}
-	if t, err := s.store.Track(ctx, pt.ID); err == nil {
+	if t, err := s.store.VisibleTrack(ctx, pt.ID); err == nil {
 		return t, true
 	}
 	if pt.Source != "" && pt.RemoteID != "" {
-		if t, err := s.store.TrackByOrigin(ctx, pt.Source, pt.RemoteID); err == nil {
+		if t, err := s.store.VisibleTrackByOrigin(ctx, pt.Source, pt.RemoteID); err == nil {
 			return t, true
 		}
 	}

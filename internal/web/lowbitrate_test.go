@@ -441,8 +441,10 @@ func TestLowBitrateReplaceFromLibraryMergesRecords(t *testing.T) {
 		},
 	}
 	for _, tr := range tracks {
-		if _, err := rig.store.UpsertTrack(ctx, tr); err != nil {
+		if id, err := rig.store.UpsertTrack(ctx, tr); err != nil {
 			t.Fatalf("track %s: %v", tr.ID, err)
+		} else if err := rig.store.SetTrackLocked(ctx, id, true); err != nil {
+			t.Fatalf("lock %s: %v", tr.ID, err)
 		}
 	}
 
@@ -610,18 +612,22 @@ func TestLowBitrateReplaceFromLibraryDoesNotMigrateLyrics(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := rig.store.UpsertTrack(ctx, store.Track{
+	if id, err := rig.store.UpsertTrack(ctx, store.Track{
 		ID: "so-low", LibraryID: int(libs[0].ID), ArtistID: "ar-a", AlbumID: "al-a",
 		Title: "Song", SortTitle: "Song", Duration: 120, Suffix: "mp3",
 		BitRate: 128, Codec: "mp3", FilePath: "Old/One.mp3", DownloadState: "done",
 	}); err != nil {
 		t.Fatal(err)
+	} else if err := rig.store.SetTrackLocked(ctx, id, true); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := rig.store.UpsertTrack(ctx, store.Track{
+	if id, err := rig.store.UpsertTrack(ctx, store.Track{
 		ID: "so-high", LibraryID: int(libs[0].ID), ArtistID: "ar-a", AlbumID: "al-a",
 		Title: "Song", SortTitle: "Song", Duration: 121, Suffix: "flac",
 		BitRate: 900, Codec: "flac", FilePath: "New/One.flac", DownloadState: "done",
 	}); err != nil {
+		t.Fatal(err)
+	} else if err := rig.store.SetTrackLocked(ctx, id, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := rig.srv.lyrics.ApplyText(ctx, "so-low", "[00:01.00]stale lyric", "lrclib", "1"); err != nil {

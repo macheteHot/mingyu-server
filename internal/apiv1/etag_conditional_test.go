@@ -309,9 +309,9 @@ func TestConditionalETagLibraryMetadataChanges(t *testing.T) {
 		if err != nil {
 			t.Fatalf("load track: %v", err)
 		}
-		track.Title = "Song One Renamed"
-		track.SortTitle = track.Title
-		if _, err := env.store.UpsertTrack(t.Context(), *track); err != nil {
+		if _, err := env.store.SaveTrackMetadata(t.Context(), track.ID, store.TrackMetadata{
+			Title: "Song One Renamed", Artist: track.ArtistName, Album: track.AlbumName, Year: track.Year,
+		}, true, true); err != nil {
 			t.Fatalf("update track: %v", err)
 		}
 		etagTestExpectChanged(t, env, env.token, "/api/v1/songs", listETag)

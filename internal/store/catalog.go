@@ -122,7 +122,7 @@ func (s *Store) AlbumList(ctx context.Context, userID, typ string, size, offset,
 		                     sum(an.play_count) as plays
 		               from annotation an
 		               join track t on t.id = an.item_id
-		              where an.user_id = ? and an.item_type = 'track' and t.missing = 0
+		              where an.user_id = ? and an.item_type = 'track' and t.missing = 0 and t.locked = 1
 		              group by t.album_id) p on p.album_id = al.id`
 		args = append(args, userID)
 		if typ == "recent" {
@@ -140,7 +140,7 @@ func (s *Store) AlbumList(ctx context.Context, userID, typ string, size, offset,
 		args = append(args, fromYear, toYear)
 		order = "al.year desc"
 	case "byGenre":
-		where += " and exists (select 1 from track t where t.album_id = al.id and t.genre = ? and t.missing = 0)"
+		where += " and exists (select 1 from track t where t.album_id = al.id and t.genre = ? and t.missing = 0 and t.locked = 1)"
 		args = append(args, genre)
 		order = "al.name collate nocase"
 	default:
@@ -164,7 +164,7 @@ func (s *Store) RandomTracks(ctx context.Context, n int) ([]Track, error) {
 		n = 20
 	}
 	return s.tracks(ctx, `select `+trackColumns+trackJoins+
-		` where t.missing = 0 order by random() limit ?`, n)
+		` where t.missing = 0 and t.locked = 1 order by random() limit ?`, n)
 }
 
 func (s *Store) TracksByGenre(ctx context.Context, genre string, n int) ([]Track, error) {
@@ -172,7 +172,7 @@ func (s *Store) TracksByGenre(ctx context.Context, genre string, n int) ([]Track
 		n = 20
 	}
 	return s.tracks(ctx, `select `+trackColumns+trackJoins+
-		` where t.missing = 0 and t.genre = ? order by t.sort_title limit ?`, genre, n)
+		` where t.missing = 0 and t.locked = 1 and t.genre = ? order by t.sort_title limit ?`, genre, n)
 }
 
 type GenreCount struct {
@@ -183,7 +183,7 @@ type GenreCount struct {
 func (s *Store) Genres(ctx context.Context) ([]GenreCount, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`select genre, count(*) from track
-		  where missing = 0 and genre <> '' group by genre order by genre collate nocase`)
+		  where missing = 0 and locked = 1 and genre <> '' group by genre order by genre collate nocase`)
 	if err != nil {
 		return nil, err
 	}

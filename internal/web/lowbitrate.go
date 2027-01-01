@@ -201,7 +201,7 @@ func (s *Server) handleLowBitrateReplace(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "缺少歌曲 ID"})
 		return
 	}
-	track, err := s.store.Track(ctx, id)
+	track, err := s.store.VisibleTrack(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "找不到这首歌"})
 		return
@@ -254,7 +254,7 @@ func (s *Server) handleLowBitrateReplace(w http.ResponseWriter, r *http.Request)
 
 	// Re-read after taking the library lock: the organizer may have moved the
 	// file while the upload was still streaming in.
-	track, err = s.store.Track(ctx, id)
+	track, err = s.store.VisibleTrack(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "找不到这首歌"})
 		return
@@ -390,7 +390,7 @@ func (s *Server) handleLowBitrateReplaceFromLibrary(w http.ResponseWriter, r *ht
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "无法读取曲库路径"})
 		return
 	}
-	oldTrack, err := s.store.Track(ctx, id)
+	oldTrack, err := s.store.VisibleTrack(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "找不到这首歌"})
 		return
@@ -399,7 +399,7 @@ func (s *Server) handleLowBitrateReplaceFromLibrary(w http.ResponseWriter, r *ht
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "无法读取歌曲"})
 		return
 	}
-	sourceTrack, err := s.store.Track(ctx, sourceID)
+	sourceTrack, err := s.store.VisibleTrack(ctx, sourceID)
 	if errors.Is(err, store.ErrNotFound) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "找不到选中的替换曲目"})
 		return
@@ -435,7 +435,7 @@ func (s *Server) handleLowBitrateReplaceFromLibrary(w http.ResponseWriter, r *ht
 
 	// Re-read after taking the library lock: the organizer may have moved the
 	// files while the request was waiting.
-	oldTrack, err = s.store.Track(ctx, id)
+	oldTrack, err = s.store.VisibleTrack(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "找不到这首歌"})
 		return
@@ -444,7 +444,7 @@ func (s *Server) handleLowBitrateReplaceFromLibrary(w http.ResponseWriter, r *ht
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "无法读取歌曲"})
 		return
 	}
-	sourceTrack, err = s.store.Track(ctx, sourceID)
+	sourceTrack, err = s.store.VisibleTrack(ctx, sourceID)
 	if errors.Is(err, store.ErrNotFound) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "找不到选中的替换曲目"})
 		return
@@ -514,7 +514,7 @@ func (s *Server) handleLowBitrateReplaceFromLibrary(w http.ResponseWriter, r *ht
 		}
 	}
 
-	updated, err := s.store.Track(ctx, sourceTrack.ID)
+	updated, err := s.store.VisibleTrack(ctx, sourceTrack.ID)
 	if err != nil {
 		s.log.Warn("reload merged track", "id", sourceTrack.ID, "err", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "无法读取替换后的歌曲"})

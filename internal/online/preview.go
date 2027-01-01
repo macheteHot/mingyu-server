@@ -86,7 +86,7 @@ func (s *Service) EnsurePluginTrackRef(ctx context.Context, ref string) (store.P
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return store.PluginTrack{}, err
 	}
-	if t, err := s.store.TrackByOrigin(ctx, sourceName, remote); err == nil {
+	if t, err := s.store.VisibleTrackByOrigin(ctx, sourceName, remote); err == nil {
 		return store.PluginTrack{
 			ID: t.ID, Source: sourceName, Prefix: prefix, RemoteID: remote,
 			Title: t.Title, Artist: t.ArtistName, Duration: int(t.Duration + 0.5),

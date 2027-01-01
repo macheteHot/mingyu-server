@@ -58,13 +58,15 @@ func TestSongIssueReplaceKeepsMetadataAndFavoritesClearsHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	oldInfo, _ := os.Stat(oldAbs)
-	if _, err := rig.store.UpsertTrack(ctx, store.Track{
+	if id, err := rig.store.UpsertTrack(ctx, store.Track{
 		ID: "so-low", LibraryID: int(libs[0].ID), ArtistID: "ar-a", AlbumID: "al-a",
 		Title: "Low", SortTitle: "Low", TrackNo: 1, Duration: 180, Size: int64(len(oldData)),
 		FileMTime: oldInfo.ModTime().UnixNano(), Suffix: "mp3", ContentType: "audio/mpeg",
 		BitRate: 128, Codec: "mp3", SampleRate: 44100, Channels: 2, FilePath: oldRel,
 		DownloadState: "done",
 	}); err != nil {
+		t.Fatal(err)
+	} else if err := rig.store.SetTrackLocked(ctx, id, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := rig.store.RefreshAlbumStats(ctx); err != nil {

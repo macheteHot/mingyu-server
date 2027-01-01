@@ -419,10 +419,6 @@ func (s *Service) download(prefix, id string, job *downloadJob) (string, error) 
 			s.log.Warn("converting thumbnail", "id", id, "err", err)
 		}
 	}
-	if err := writeTags(ctx, dest, artist, title, album, year, false); err != nil {
-		s.log.Warn("writing tags", "id", id, "err", err)
-	}
-
 	// The staged file is excluded from the normal scan, so index it here. It
 	// appears in the library immediately and 整理曲库 moves it later.
 	if libs, err := s.store.Libraries(ctx); err == nil && len(libs) > 0 {
@@ -432,6 +428,21 @@ func (s *Service) download(prefix, id string, job *downloadJob) (string, error) 
 			if err != nil {
 				s.log.Warn("index staged track", "id", id, "err", err)
 			} else {
+				if album == "" {
+					album = indexed.AlbumName
+				}
+				if year == 0 {
+					year = indexed.Year
+				}
+				if artist == "" {
+					artist = indexed.ArtistName
+				}
+				m := store.TrackMetadata{Title: title, Artist: artist, Album: album, Year: year}
+				if _, err := s.store.SaveTrackMetadata(ctx, indexed.ID, m, false, false); err != nil {
+					s.log.Warn("save download metadata", "id", id, "err", err)
+				} else if fresh, err := s.store.Track(ctx, indexed.ID); err == nil {
+					indexed = *fresh
+				}
 				note := fmt.Sprintf("原始标题: %s\n原始艺人: %s", meta.Title, meta.Uploader)
 				if desc := strings.TrimSpace(meta.Description); desc != "" {
 					desc = strings.Join(strings.Fields(desc), " ")
@@ -441,14 +452,12 @@ func (s *Service) download(prefix, id string, job *downloadJob) (string, error) 
 				if err := s.store.SetTrackNoteIfEmpty(ctx, indexed.ID, clampRunes(note, 2000)); err != nil {
 					s.log.Warn("save track note", "id", id, "err", err)
 				}
-				s.applyLyrics(src, id, indexed)
 				cleanPriority := cleanPriorityInteractive
 				if job.isPriority() || s.isPlayingForUser(ctx, "", indexed.ID) {
 					cleanPriority = cleanPriorityPlaying
 				}
 				_ = s.store.EnqueueCleanupTrack(ctx, indexed.ID, cleanPriority)
 				s.NotifyCleanNow()
-				s.NotifyArtistCovers()
 			}
 		}
 	}
@@ -505,88 +514,25 @@ func needsRetry(stderr string, err error) bool {
 	return strings.Contains(msg, "403") || strings.Contains(msg, "412")
 }
 
-// UpdateMetadata writes user-edited tags, reindexes the row and locks it so a
-// later AI cleanup cannot overwrite the manual correction.
+// UpdateMetadata stores manual corrections without reopening the audio file.
 func (s *Service) UpdateMetadata(ctx context.Context, trackID, title, artist, album string, year int, options ...MetadataOptions) error {
 	var opt MetadataOptions
 	if len(options) > 0 {
 		opt = options[0]
 	}
-	t, err := s.store.Track(ctx, trackID)
-	if err != nil {
-		return err
-	}
-	if t.Locked && !opt.IncludeLocked {
-		return fmt.Errorf("track is locked")
-	}
-	if strings.TrimSpace(t.FilePath) == "" {
-		return fmt.Errorf("track has no file")
-	}
-	path := filepath.Join(s.libraryDir, filepath.FromSlash(t.FilePath))
-	var extra []string
-	if opt.AlbumArtist != "" {
-		extra = append(extra, "album_artist="+opt.AlbumArtist)
-	}
-	if err := writeTags(ctx, path, artist, title, album, year, true, extra...); err != nil {
-		return err
-	}
-	if _, err := s.reindex(ctx, *t); err != nil {
-		return err
-	}
-	if err := s.store.SetTrackLocked(ctx, trackID, true); err != nil {
+	m := store.TrackMetadata{Title: title, Artist: artist, Album: album, AlbumArtist: opt.AlbumArtist, Year: year}
+	if _, err := s.store.SaveTrackMetadata(ctx, trackID, m, true, opt.IncludeLocked); err != nil {
 		return err
 	}
 	s.NotifyArtistCovers()
+	s.NotifyAlbumCovers()
 	return nil
 }
 
-// MetadataOptions lets a confirmed batch edit keep a track locked throughout
-// the operation, including interruptions between the file write and reindex.
+// MetadataOptions allows confirmed batch edits of locked tracks.
 type MetadataOptions struct {
 	AlbumArtist   string
 	IncludeLocked bool
-}
-
-// writeTags remuxes the file with artist/title/album/date. clearMissing removes
-// old album/date values when the new value is empty.
-func writeTags(ctx context.Context, path, artist, title, album string, year int, clearMissing bool, extra ...string) error {
-	ext := filepath.Ext(path)
-	tmp := strings.TrimSuffix(path, ext) + ".tag" + ext
-	args := []string{"-v", "error", "-y", "-i", path, "-c", "copy",
-		"-metadata", "artist=" + artist,
-		"-metadata", "title=" + title,
-	}
-	if album != "" || clearMissing {
-		args = append(args, "-metadata", "album="+album)
-	}
-	hasDate := false
-	for _, tag := range extra {
-		if strings.HasPrefix(tag, "date=") {
-			hasDate = true
-		}
-		args = append(args, "-metadata", tag)
-	}
-	if !hasDate && (year > 0 || clearMissing) {
-		date := ""
-		if year > 0 {
-			date = strconv.Itoa(year)
-		}
-		args = append(args, "-metadata", "date="+date)
-	}
-	switch strings.ToLower(ext) {
-	case ".m4a", ".mp4", ".mov", ".m4b":
-		// Move the moov atom to the front for reliable progressive/range playback.
-		args = append(args, "-movflags", "+faststart")
-	}
-	args = append(args, tmp)
-
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
-	if out, err := exec.CommandContext(ctx, "ffmpeg", args...).CombinedOutput(); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("%v %s", err, textutil.FirstLine(string(out)))
-	}
-	return os.Rename(tmp, path)
 }
 
 // copyCacheFile copies a cached raw audio file into the library staging area

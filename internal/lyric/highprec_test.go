@@ -113,6 +113,9 @@ func newHighPrecisionTestService(t *testing.T) (*Service, *store.Store, string, 
 	if err != nil {
 		t.Fatalf("upsert track: %v", err)
 	}
+	if err := st.SetTrackLocked(ctx, id, true); err != nil {
+		t.Fatalf("lock track: %v", err)
+	}
 	return New(st, root, slog.Default()), st, root, id, dbPath
 }
 

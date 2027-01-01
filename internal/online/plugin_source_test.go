@@ -228,8 +228,8 @@ func TestPluginResolveSkipsMetaForLocalTrack(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := svc.store.DB().Exec(
-		`insert into track (id, library_id, title, duration, file_path, origin_type, origin_id, download_state)
-		 values ('so-local', ?, '夜曲', 120, 'song.m4a', 'fake', 'abc', 'done')`, libID); err != nil {
+		`insert into track (id, library_id, title, duration, file_path, origin_type, origin_id, download_state, locked)
+		 values ('so-local', ?, '夜曲', 120, 'song.m4a', 'fake', 'abc', 'done', 1)`, libID); err != nil {
 		t.Fatal(err)
 	}
 

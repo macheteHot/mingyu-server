@@ -18,8 +18,13 @@ type ArtistRef struct {
 }
 
 func artistIDFor(name string) string {
-	sum := sha1.Sum([]byte(name))
-	return "ar-" + hex.EncodeToString(sum[:])[:16]
+	return CatalogID("ar", name)
+}
+
+// CatalogID is shared by the file scanner and database metadata edits.
+func CatalogID(prefix, key string) string {
+	sum := sha1.Sum([]byte(key))
+	return prefix + "-" + hex.EncodeToString(sum[:])[:16]
 }
 
 // migrateArtistCredits backfills track.artist_credit and track_artist from the

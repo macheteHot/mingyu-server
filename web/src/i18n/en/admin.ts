@@ -127,11 +127,11 @@ export const en: Record<string, string> = {
   '含封面': 'Has cover',
   '仅使用模型清洗结果（不使用元数据）': 'Use the model cleanup result only (no metadata)',
   '选择一个刮削结果': 'Choose a cleanup result',
-  '确认后才会写入文件标签和封面': 'File tags and cover are written only after confirmation',
+  '确认后才会保存曲库信息和封面': 'Library metadata and cover are written only after confirmation',
   '返回了多个匹配结果，请手动选择要使用的刮削结果。':
     'Multiple matches were returned; select the cleanup result to use.',
-  '点击「预览刮削结果」后会先展示清洗结果和元数据匹配项，确认后才写入文件标签。':
-    'Clicking "Preview cleanup result" shows the model output and metadata matches first; file tags are written only after confirmation.',
+  '点击「预览刮削结果」后会先展示清洗结果和元数据匹配项，确认后才保存到曲库数据库。':
+    'Clicking "Preview cleanup result" shows the model output and metadata matches first; metadata is saved to the library database only after confirmation.',
   '强制刮削': 'Force clean',
   '请填写歌曲 ID': 'Song ID is required',
   '已强制刮削: {0} · {1}': 'Force cleaned: {0} · {1}',
@@ -140,8 +140,17 @@ export const en: Record<string, string> = {
     'Provided title, artist, album and year are used for cleanup and metadata lookup and override model output; empty fields keep the model result.',
   '全部刮削': 'Clean all',
   '刮削所选': 'Clean selected',
-  '「全部刮削」处理所有待刮削曲目;勾选表格可以只刮削选中的曲目。刮削会改写文件标签并锁定曲目。':
-    '"Clean all" processes every pending track; select rows in the table to clean only those. Cleaning rewrites file tags and locks the tracks.',
+  '批量入库': 'Ingest selected',
+  '将所选曲目视为已刮削并入库？': 'Treat selected tracks as scraped and ingest them?',
+  '仅标记为已刮削并锁定，不修改当前歌曲信息。入库后会进入正常曲库流程。':
+    'Marks them as scraped and locked without changing their current metadata. They then enter the normal library flows.',
+  '入库': 'Ingest',
+  '已入库所选 {0} 首': 'Ingested {0} selected tracks',
+  '批量入库失败': 'Batch ingest failed',
+  '「全部刮削」处理所有待刮削曲目;勾选表格可以只刮削选中的曲目。刮削会更新曲库数据库并锁定曲目。未刮削的曲目视为尚未进入曲库，不会出现在搜索、播放和其他补全流程中；也可以勾选后「批量入库」直接视为已刮削。':
+    '"Clean all" processes every pending track; select rows to clean only those. Cleanup updates library metadata and locks tracks. Unscraped tracks are treated as not yet in the library and do not appear in search, playback or other backfill flows; you can also select rows and use "Ingest selected" to treat them as scraped directly.',
+  '「全部刮削」处理所有待刮削曲目;勾选表格可以只刮削选中的曲目。刮削会更新曲库数据库并锁定曲目。':
+    '"Clean all" processes every pending track; select rows in the table to clean only those. Cleaning updates the library database and locks the tracks.',
   '搜索歌名、艺人、专辑、来源、ID、流派、路径…':
     'Search title, artist, album, source, ID, genre, path…',
   '高级筛选': 'Advanced filters',
@@ -230,8 +239,10 @@ export const en: Record<string, string> = {
     'Processed {0} tracks · Skipped {1} · {2} errors',
   '{0} · {1} 首': '{0} · {1} tracks',
   '确认写入': 'Confirm write',
-  '修改音频文件标签并重新索引，成功后自动锁定。保留歌曲 ID、歌单和收藏。按首保存，已完成的修改不会自动撤销。':
-    'Rewrites audio file tags and reindexes, then locks each track on success. Song IDs, playlists, and favorites are preserved. Saved per track; completed changes are not rolled back automatically.',
+  '刮削结果仅保存到曲库数据库，不修改音频文件。可在「模型」页面配置模型。':
+    'Cleanup only updates the library database. Audio files stay unchanged. Configure models on the Models page.',
+  '仅修改曲库数据库，保留原音频文件，成功后自动锁定。保留歌曲 ID、歌单和收藏。按首保存，已完成的修改不会自动撤销。':
+    'Updates only the library database and locks each track on success. Song IDs, playlists, and favorites are preserved. Saved per track; completed changes are not rolled back automatically.',
   '将当前{0}下的全部歌曲归入：': 'Assign all tracks under this {0} to:',
   '搜索合并目标': 'Search merge target',
   '歌手（留空不改）': 'Artist (leave blank to keep)',
@@ -367,8 +378,8 @@ export const en: Record<string, string> = {
   '未配置 artist.avatar 插件': 'No artist.avatar plugin configured',
   '立即补全可用头像': 'Backfill ready avatars',
   '清除冷却并重试': 'Clear cooldown and retry',
-  '启动、曲库变化、下载和刮削完成时自动补全；失败后冷却 {0} 天，每批最多 {1} 位。下方列出缺少头像的歌手，也可单独手动查找。':
-    'Automatically backfills on startup, library changes, downloads and cleanup; failures cool down for {0} days, up to {1} artists per batch. Missing artists are listed below and can also be looked up manually.',
+  '启动、曲库变化、刮削完成和手动锁定后自动补全；仅刮削完成的歌手进入队列，失败后冷却 {0} 天，每批最多 {1} 位。下方列出缺少头像的歌手，也可单独手动查找。':
+    'Automatically backfills on startup, library changes, cleanup completion and manual locks; only artists with finished cleanup enter the queue, and failures cool down for {0} days, up to {1} artists per batch. Missing artists are listed below and can also be looked up manually.',
   '冷却至 {0}': 'Cooling down until {0}',
   '待补全': 'Pending backfill',
   '所有歌手都有头像。': 'All artists have avatars.',
@@ -380,8 +391,8 @@ export const en: Record<string, string> = {
   '未配置启用的 metadata.search 插件': 'No enabled metadata.search plugin configured',
   '立即补全缺失封面': 'Backfill missing covers',
   '重置失败并重试': 'Reset failures and retry',
-  '启动和曲库变化时自动使用元数据插件补全占位封面，每批最多 {0} 张；失败会标记为补全失败，需重试时手动重置。':
-    'Automatically fills placeholder covers from metadata plugins on startup and library changes, up to {0} per batch; failures are marked and can be manually reset for retry.',
+  '启动、曲库变化、刮削完成和手动锁定后自动使用元数据插件补全占位封面；仅刮削完成的专辑进入队列，每批最多 {0} 张；失败会标记为补全失败，需重试时手动重置。':
+    'Automatically fills placeholder covers from metadata plugins on startup, library changes, cleanup completion and manual locks; only albums with finished cleanup enter the queue, up to {0} per batch; failures are marked and can be manually reset for retry.',
   '占位封面': 'Placeholder cover',
   '所有专辑都有封面。': 'All albums have covers.',
   '无法读取封面补全状态': 'Failed to load cover backfill status',

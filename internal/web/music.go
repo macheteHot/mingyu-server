@@ -19,7 +19,7 @@ func (s *Server) validSongs(ctx context.Context, ids []string) bool {
 	if len(ids) > 20000 {
 		return false
 	}
-	tracks, err := s.store.TracksByIDs(ctx, ids)
+	tracks, err := s.store.VisibleTracksByIDs(ctx, ids)
 	if err != nil {
 		return false
 	}
@@ -130,7 +130,7 @@ func (s *Server) handleMusic(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			var err error
-			if _, e := s.store.Track(ctx, id); e != nil {
+			if _, e := s.store.VisibleTrack(ctx, id); e != nil {
 				if pt, ok := s.lookupPluginTrack(ctx, id); ok {
 					id = pt.ID
 				} else if pt, e := s.ensurePluginRef(ctx, id); e == nil {
@@ -168,7 +168,7 @@ func (s *Server) handleMusic(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, 200, map[string]any{"stars": stars})
 	case "info":
-		t, err := s.store.Track(ctx, id)
+		t, err := s.store.VisibleTrack(ctx, id)
 		if err != nil {
 			fail(404, "歌曲尚未入库")
 			return

@@ -145,12 +145,14 @@ func TestLibraryArtistDetailAndTopSongs(t *testing.T) {
 	if err != nil || len(libs) == 0 {
 		t.Fatalf("libraries = %v err=%v", libs, err)
 	}
-	if _, err := env.store.UpsertTrack(t.Context(), store.Track{
+	if trackID, err := env.store.UpsertTrack(t.Context(), store.Track{
 		ID: "so-4", LibraryID: int(libs[0].ID), ArtistID: "ar-2", AlbumID: "al-2",
 		Title: "Song Four", SortTitle: "Song Four", TrackNo: 2, DiscNo: 1,
 		Year: 2021, Genre: "Rock", Duration: 190, Suffix: "m4a",
 		ContentType: "audio/mp4", DownloadState: "done", FilePath: "Artist Two/Album Two/02 Song Four.m4a",
 	}); err != nil {
+		t.Fatal(err)
+	} else if err := env.store.SetTrackLocked(t.Context(), trackID, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := env.store.RefreshAlbumStats(t.Context()); err != nil {

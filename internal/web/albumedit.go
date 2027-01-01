@@ -9,8 +9,7 @@ import (
 	"time"
 )
 
-// handleAlbumInfo updates an album's display name, album artist and year by
-// rewriting its tracks' tags and reindexing them.
+// handleAlbumInfo edits the album and track metadata in the catalog.
 func (s *Server) handleAlbumInfo(w http.ResponseWriter, r *http.Request) {
 	if s.requireAdmin(w, r) == nil {
 		return

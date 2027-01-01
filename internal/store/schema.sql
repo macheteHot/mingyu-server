@@ -282,6 +282,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS track_local  on track (library_id, file_path) 
 -- index track_origin
 CREATE UNIQUE INDEX IF NOT EXISTS track_origin on track (origin_type, origin_id) where origin_type <> '';
 
+-- Core fields live in track. This row marks database-owned metadata even
+-- after unlocking the track for another cleanup pass.
+CREATE TABLE IF NOT EXISTS track_metadata (
+    track_id text primary key references track(id) on delete cascade,
+    label text not null default '',
+    isrc text not null default '',
+    upc text not null default '',
+    language text not null default ''
+);
+
 -- table track_artist: ordered artist credits for a track
 CREATE TABLE IF NOT EXISTS track_artist (
     track_id  text not null references track(id) on delete cascade,

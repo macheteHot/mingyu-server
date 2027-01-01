@@ -434,7 +434,7 @@ func (s *Service) directMatchPrefix(ctx context.Context, prefix, id string) ([]T
 	}
 	// Legacy rows may store the raw URL as origin_id.
 	if s.store != nil {
-		if lt, err := s.store.TrackByOrigin(ctx, def.Name, id); err == nil {
+		if lt, err := s.store.VisibleTrackByOrigin(ctx, def.Name, id); err == nil {
 			return localResult(lt)
 		}
 	}
@@ -442,7 +442,7 @@ func (s *Service) directMatchPrefix(ctx context.Context, prefix, id string) ([]T
 	// A pasted URL may already be in the library. Reuse the local row (and its
 	// cleaned metadata) without asking the source again.
 	if s.store != nil {
-		if lt, err := s.store.TrackByOrigin(ctx, def.Name, id); err == nil {
+		if lt, err := s.store.VisibleTrackByOrigin(ctx, def.Name, id); err == nil {
 			return localResult(lt)
 		}
 	}

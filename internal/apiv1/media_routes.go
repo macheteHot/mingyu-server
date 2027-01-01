@@ -340,7 +340,7 @@ func (s *Server) resolveOnlineRef(ctx context.Context, id string) (prefix, sourc
 	}
 	if s.store != nil {
 		if pt, err := s.store.PluginTrack(ctx, id); err == nil {
-			if pt.Prefix == "" || pt.RemoteID == "" {
+			if pt.Prefix == "" || pt.RemoteID == "" || s.hiddenLocalTrack(ctx, pt.ID) {
 				return "", "", false
 			}
 			return pt.Prefix, pt.RemoteID, true
@@ -350,7 +350,9 @@ func (s *Server) resolveOnlineRef(ctx context.Context, id string) (prefix, sourc
 	if !ok {
 		return "", "", false
 	}
-	if _, found := s.online.SourceName(prefix); !found {
+	if name, found := s.online.SourceName(prefix); !found {
+		return "", "", false
+	} else if s.hiddenLocalOrigin(ctx, name, sourceID) {
 		return "", "", false
 	}
 	return prefix, sourceID, true
@@ -661,7 +663,7 @@ func (s *Server) handleSongPrewarm(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, PrewarmResponse{State: "skipped", Mode: "online"})
 		return
 	}
-	if s.store != nil {
+	if s.store != nil && !s.hiddenLocalTrack(r.Context(), id) {
 		if _, err := s.store.PluginTrack(r.Context(), id); err == nil {
 			writeJSON(w, http.StatusOK, PrewarmResponse{State: "skipped", Mode: "online"})
 			return
@@ -787,7 +789,7 @@ func (s *Server) serveMediaTrack(w http.ResponseWriter, r *http.Request, t store
 // before writing anything to w.
 func (s *Server) serveOnlineMedia(w http.ResponseWriter, r *http.Request, id string, attachment bool) bool {
 	var pt *store.PluginTrack
-	if s.store != nil {
+	if s.store != nil && !s.hiddenLocalTrack(r.Context(), id) {
 		if v, err := s.store.PluginTrack(r.Context(), id); err == nil {
 			pt = &v
 		}
@@ -872,6 +874,20 @@ func (s *Server) handleCover(w http.ResponseWriter, r *http.Request) {
 	if !validCoverID(id) {
 		writeError(w, http.StatusNotFound, CodeNotFound, "Cover not found", nil)
 		return
+	}
+	if s.store != nil {
+		if strings.HasPrefix(baseID, "al-") {
+			if album, err := s.store.Album(r.Context(), baseID); err != nil || album.SongCount <= 0 {
+				writeError(w, http.StatusNotFound, CodeNotFound, "Cover not found", nil)
+				return
+			}
+		} else if strings.HasPrefix(baseID, "ar-") {
+			if stats, err := s.store.ArtistStats(r.Context(), baseID); err != nil ||
+				(stats.SongCount == 0 && stats.AlbumCount == 0) {
+				writeError(w, http.StatusNotFound, CodeNotFound, "Cover not found", nil)
+				return
+			}
+		}
 	}
 
 	path := filepath.Join(s.coversDir, baseID+".jpg")

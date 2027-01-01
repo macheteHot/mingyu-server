@@ -167,6 +167,9 @@ func TestOrganizeKeepsTrackIDAndPlaylist(t *testing.T) {
 	if id != "so-old" {
 		t.Fatalf("track id = %q, want so-old", id)
 	}
+	if err := st.SetTrackLocked(ctx, id, true); err != nil {
+		t.Fatalf("lock: %v", err)
+	}
 	if _, err := st.CreatePlaylist(ctx, user.ID, "playlist", []string{id}); err != nil {
 		t.Fatalf("playlist: %v", err)
 	}

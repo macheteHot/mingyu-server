@@ -79,7 +79,7 @@ type FMReviewLog struct {
 func (s *Store) FMArtistSongs(ctx context.Context, artist Artist) ([]FMSong, error) {
 	durationExpr := `cast(duration+0.5 as integer)`
 	rows, err := s.db.QueryContext(ctx, `select t.id,t.title,`+durationExpr+` from track t
-	 where t.missing=0 and t.file_path<>'' and `+trackByArtist+` order by t.id`, artist.ID, artist.ID)
+	 where t.missing=0 and t.locked=1 and t.file_path<>'' and `+trackByArtist+` order by t.id`, artist.ID, artist.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -240,10 +240,12 @@ func (s *Store) FMSeeds(ctx context.Context, uid string) ([]FMSeed, error) {
  from annotation a
  left join source_prefix spx on instr(a.item_id,':')>0 and spx.prefix=substr(a.item_id,1,instr(a.item_id,':')-1)
  left join track t on t.id=case
- when spx.origin_type is not null then (select id from track where origin_type<>'' and origin_type=spx.origin_type and origin_id=substr(a.item_id,instr(a.item_id,':')+1))
- else a.item_id end
+ when spx.origin_type is not null then (select id from track where origin_type<>'' and missing=0 and locked=1 and origin_type=spx.origin_type and origin_id=substr(a.item_id,instr(a.item_id,':')+1))
+ else a.item_id end and t.missing=0 and t.locked=1
  left join artist ar on ar.id=t.artist_id
- left join plugin_track p on p.id=a.item_id where a.user_id=? and a.item_type='track'
+ left join plugin_track p on p.id=a.item_id
+   and not exists (select 1 from track h where h.id=a.item_id and h.missing=0 and h.locked=0)
+ where a.user_id=? and a.item_type='track'
  and (t.id is not null or p.id is not null) and (a.starred_at<>'' or a.play_count>0)
  group by coalesce(t.id,p.id)
  ), event_activity as (
@@ -251,9 +253,10 @@ func (s *Store) FMSeeds(ctx context.Context, uid string) ([]FMSeed, error) {
  from playback_events e
  left join source_prefix spx on instr(e.song_id,':')>0 and spx.prefix=substr(e.song_id,1,instr(e.song_id,':')-1)
  left join track t on t.id=case
- when spx.origin_type is not null then (select id from track where origin_type<>'' and origin_type=spx.origin_type and origin_id=substr(e.song_id,instr(e.song_id,':')+1))
- else e.song_id end
+ when spx.origin_type is not null then (select id from track where origin_type<>'' and missing=0 and locked=1 and origin_type=spx.origin_type and origin_id=substr(e.song_id,instr(e.song_id,':')+1))
+ else e.song_id end and t.missing=0 and t.locked=1
  left join plugin_track p on p.id=e.song_id
+   and not exists (select 1 from track h where h.id=e.song_id and h.missing=0 and h.locked=0)
  where e.user_id=? and coalesce(t.id,p.id) is not null
  group by coalesce(t.id,p.id)
  ), ranked as (

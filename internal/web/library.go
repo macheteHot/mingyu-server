@@ -125,6 +125,9 @@ func (s *Server) handleLibraryTrack(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot update lock"})
 				return
 			}
+			if *body.Locked {
+				s.afterTracksIngested(ctx, []string{id})
+			}
 			s.log.Info("track lock updated", "id", id, "locked", *body.Locked)
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -176,6 +179,7 @@ func (s *Server) handleLibraryTrack(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot update lock"})
 				return
 			}
+			s.afterTracksIngested(ctx, []string{id})
 		}
 		s.log.Info("track metadata updated", "id", id)
 		w.WriteHeader(http.StatusNoContent)

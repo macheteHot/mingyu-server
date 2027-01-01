@@ -729,7 +729,7 @@ func (s *Server) listeningSongList(ctx context.Context, userID string, rows []st
 			ids = append(ids, row.ID)
 		}
 	}
-	tracks, err := s.store.TracksByIDs(ctx, ids)
+	tracks, err := s.store.VisibleTracksByIDs(ctx, ids)
 	if err != nil {
 		return nil, err
 	}

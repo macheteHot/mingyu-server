@@ -17,6 +17,7 @@ import (
 var browseCoverRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 type browseArtist struct {
+	CreatedAt  string `json:"createdAt"`
 	Bio        string `json:"bio,omitempty"`
 	Aliases    string `json:"aliases,omitempty"`
 	ID         string `json:"id"`
@@ -27,6 +28,7 @@ type browseArtist struct {
 }
 
 type browseAlbum struct {
+	CreatedAt string  `json:"createdAt"`
 	ID        string  `json:"id"`
 	Name      string  `json:"name"`
 	ArtistID  string  `json:"artistId"`
@@ -126,8 +128,23 @@ func (s *Server) handleLibraryBrowse(w http.ResponseWriter, r *http.Request) {
 	}
 	switch sortBy {
 	case "", "added", "name", "release", "popular", "recent":
-	case "title", "artist", "album", "year", "duration", "format":
-		// Column sorts only apply to the songs table.
+	case "created":
+		if kind == "songs" {
+			sortBy = "added"
+		}
+	case "albumCount":
+		if kind != "artists" {
+			sortBy = ""
+		}
+	case "songCount":
+		if kind == "songs" {
+			sortBy = ""
+		}
+	case "artist", "year", "duration":
+		if kind == "artists" {
+			sortBy = ""
+		}
+	case "title", "album", "format", "bitRate", "size":
 		if kind != "songs" {
 			sortBy = ""
 		}
@@ -167,22 +184,22 @@ func (s *Server) handleLibraryBrowse(w http.ResponseWriter, r *http.Request) {
 
 	if albumID != "" {
 		a, err := s.store.Album(ctx, albumID)
-		if err != nil {
+		if err != nil || a.SongCount <= 0 {
 			writeJSON(w, 404, map[string]string{"error": "找不到这张专辑"})
 			return
 		}
-		out.Album = &browseAlbum{ID: a.ID, Name: a.Name, ArtistID: a.ArtistID, Artist: a.ArtistName, Year: a.Year, SongCount: a.SongCount, Duration: a.Duration, Cover: s.coverRef(a.CoverArtID)}
+		out.Album = &browseAlbum{ID: a.ID, Name: a.Name, ArtistID: a.ArtistID, Artist: a.ArtistName, Year: a.Year, SongCount: a.SongCount, Duration: a.Duration, Cover: s.coverRef(a.CoverArtID), CreatedAt: a.CreatedAt}
 	} else if artistID != "" {
 		a, err := s.store.ArtistStats(ctx, artistID)
-		if err != nil {
+		if err != nil || (a.SongCount == 0 && a.AlbumCount == 0) {
 			writeJSON(w, 404, map[string]string{"error": "找不到这位歌手"})
 			return
 		}
-		out.Artist = &browseArtist{ID: a.ID, Name: a.Name, Cover: s.coverRef(a.CoverArtID), AlbumCount: a.AlbumCount, SongCount: a.SongCount, Bio: a.Bio, Aliases: a.Aliases}
+		out.Artist = &browseArtist{ID: a.ID, Name: a.Name, Cover: s.coverRef(a.CoverArtID), AlbumCount: a.AlbumCount, SongCount: a.SongCount, Bio: a.Bio, Aliases: a.Aliases, CreatedAt: a.CreatedAt}
 	}
 	switch kind {
 	case "artists":
-		list, total, err := s.store.ArtistPage(ctx, query, sortBy, perPage, offset)
+		list, total, err := s.store.ArtistPageOrdered(ctx, query, sortBy, sortOrder, perPage, offset)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot list artists"})
 			return
@@ -192,11 +209,11 @@ func (s *Server) handleLibraryBrowse(w http.ResponseWriter, r *http.Request) {
 			out.Artists = append(out.Artists, browseArtist{
 				ID: a.ID, Name: a.Name, Cover: s.coverRef(a.CoverArtID),
 				AlbumCount: a.AlbumCount, SongCount: a.SongCount,
-				Bio: a.Bio, Aliases: a.Aliases,
+				Bio: a.Bio, Aliases: a.Aliases, CreatedAt: a.CreatedAt,
 			})
 		}
 	case "albums":
-		list, total, err := s.store.AlbumPage(ctx, query, artistID, sortBy, perPage, offset)
+		list, total, err := s.store.AlbumPageOrdered(ctx, query, artistID, sortBy, sortOrder, perPage, offset)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot list albums"})
 			return
@@ -205,7 +222,7 @@ func (s *Server) handleLibraryBrowse(w http.ResponseWriter, r *http.Request) {
 		for _, a := range list {
 			out.Albums = append(out.Albums, browseAlbum{
 				ID: a.ID, Name: a.Name, ArtistID: a.ArtistID, Artist: a.ArtistName,
-				Year: a.Year, SongCount: a.SongCount, Duration: a.Duration, Cover: s.coverRef(a.CoverArtID),
+				Year: a.Year, SongCount: a.SongCount, Duration: a.Duration, Cover: s.coverRef(a.CoverArtID), CreatedAt: a.CreatedAt,
 			})
 		}
 	case "songs":

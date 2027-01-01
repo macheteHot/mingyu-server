@@ -118,12 +118,16 @@ func setTrackMetadata(t *testing.T, st *store.Store, id, title string, duration 
 	if err := st.UpsertArtist(ctx, store.Artist{ID: "ar-jay", Name: "周杰伦", SortName: "周杰伦"}); err != nil {
 		t.Fatalf("upsert artist: %v", err)
 	}
+	_ = st.SetTrackLocked(ctx, id, false)
 	if _, err := st.UpsertTrack(ctx, store.Track{
 		ID: id, LibraryID: 1, ArtistID: "ar-jay", Title: title, SortTitle: title,
 		Duration: float64(duration), Suffix: "m4a", ContentType: "audio/mp4",
 		FilePath: "Artist/Album/01 Title.m4a", DownloadState: "done",
 	}); err != nil {
 		t.Fatalf("upsert track: %v", err)
+	}
+	if err := st.SetTrackLocked(ctx, id, true); err != nil {
+		t.Fatalf("lock track: %v", err)
 	}
 	track, err := st.Track(ctx, id)
 	if err != nil {

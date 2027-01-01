@@ -32,6 +32,9 @@ func addTrack(t *testing.T, st *store.Store, root, id, title string, duration in
 	}); err != nil {
 		t.Fatalf("upsert track: %v", err)
 	}
+	if err := st.SetTrackLocked(context.Background(), id, true); err != nil {
+		t.Fatalf("lock track: %v", err)
+	}
 	return id
 }
 

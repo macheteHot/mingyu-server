@@ -13,6 +13,7 @@ import { ReloadOutlined, SearchOutlined } from '@ant-design/icons'
 import { ApiError, api } from './api'
 import { createPrefetchCache } from './adminPrefetch'
 import { AdminCover } from './AdminCover'
+import { AddedTime, useAdminLibrarySort } from './AdminLibrarySort'
 import { CardSizeSetting } from './CardSizeSetting'
 import { ArtistAvatarLookup } from './ArtistAvatarLookup'
 import { ArtistProfile, BulkEdit } from './Maintenance'
@@ -21,6 +22,7 @@ import { useAdminPageSize, useCardSize } from './useCardSize'
 import { useKeyboardPaging } from './useKeyboardPaging'
 
 type AdminArtist = {
+  createdAt: string
   id: string
   name: string
   cover: string
@@ -44,6 +46,7 @@ export default function AdminArtists() {
   const [artists, setArtists] = useState<AdminArtist[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
+  const { sort, order, control } = useAdminLibrarySort('artists', setPage)
   const [query, setQuery] = useState('')
   const [debounced, setDebounced] = useState('')
   const [loading, setLoading] = useState(false)
@@ -66,21 +69,21 @@ export default function AdminArtists() {
     setPage(1)
   }, [pageSize])
 
-  const pageKey = (targetPage: number) =>
-    `artists|${targetPage}|${pageSize}|${debounced}`
+  const pageKey = useCallback((targetPage: number) =>
+    `artists|${targetPage}|${pageSize}|${sort}|${order}|${debounced}`, [pageSize, sort, order, debounced])
 
   const prefetchPage = useCallback(
     (targetPage: number, totalCount: number) => {
       const maxPage = Math.max(1, Math.ceil(totalCount / pageSize))
       if (targetPage < 1 || targetPage > maxPage) return
-      const key = `artists|${targetPage}|${pageSize}|${debounced}`
+      const key = pageKey(targetPage)
       if (prefetchCache.has(key) || prefetchInflight.current.has(key)) return
       const gen = prefetchGen.current
       const params = new URLSearchParams({
         kind: 'artists',
         page: String(targetPage),
         perPage: String(pageSize),
-        sort: 'name',
+        sort, order,
       })
       if (debounced) params.set('q', debounced)
       const request = api<ArtistList>(`/api/admin/library/browse?${params.toString()}`).then(
@@ -98,7 +101,7 @@ export default function AdminArtists() {
           }
         })
     },
-    [debounced, pageSize, prefetchCache],
+    [debounced, pageSize, prefetchCache, pageKey, sort, order],
   )
 
   const load = useCallback(async () => {
@@ -133,7 +136,7 @@ export default function AdminArtists() {
           kind: 'artists',
           page: String(page),
           perPage: String(pageSize),
-          sort: 'name',
+          sort, order,
         })
         if (debounced) params.set('q', debounced)
         next = await api<ArtistList>(`/api/admin/library/browse?${params.toString()}`)
@@ -147,7 +150,7 @@ export default function AdminArtists() {
     } finally {
       if (id === seq.current) setLoading(false)
     }
-  }, [page, debounced, pageSize, prefetchCache, prefetchPage])
+  }, [page, debounced, pageSize, prefetchCache, prefetchPage, pageKey, sort, order])
 
   useEffect(() => {
     void load()
@@ -166,14 +169,17 @@ export default function AdminArtists() {
   return (
     <Card>
       <Flex justify="space-between" align="center" gap={12} wrap style={{ marginBottom: 16 }}>
-        <Input
-          allowClear
-          prefix={<SearchOutlined />}
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={t('搜索歌手名')}
-          style={{ maxWidth: 320 }}
-        />
+        <Flex align="center" gap={8} wrap style={{ flex: 1 }}>
+          <Input
+            allowClear
+            prefix={<SearchOutlined />}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={t('搜索歌手名')}
+            style={{ maxWidth: 320 }}
+          />
+          {control}
+        </Flex>
         <Flex align="center" gap={8}>
           <CardSizeSetting
             value={cardSize}
@@ -232,6 +238,9 @@ export default function AdminArtists() {
                   </Flex>
                   <Typography.Text type="secondary" ellipsis style={{ fontSize: 12 }}>
                     {t('{0} 张专辑 · {1} 首', artist.albumCount, artist.songCount)}
+                  </Typography.Text>
+                  <Typography.Text type="secondary" ellipsis style={{ fontSize: 12 }}>
+                    <AddedTime value={artist.createdAt} compact />
                   </Typography.Text>
                   {artist.aliases ? (
                     <Typography.Text type="secondary" ellipsis style={{ fontSize: 12 }}>

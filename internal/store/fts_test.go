@@ -25,10 +25,10 @@ func TestFTSSearch(t *testing.T) {
 		insert into artist(id,name,alias) values('ar','周杰倫','周杰伦');
 		insert into artist_profile(artist_id,aliases) values('ar','Jay Chou');
 		insert into album(id,name,alias,artist_id,song_count) values('al','葉惠美','叶惠美','ar',1);
-		insert into track(id,library_id,title,alias,artist_id,album_id) values
-		('a',1,'夜曲 Moonlight','夜曲月光曲','ar','al'), ('b',1,'Moon','','','');`)
-	exec(`insert into track(id,library_id,title) values('c',1,'Moon "OR" 星星星');
-		insert into track(id,library_id,title,missing,file_path) values('d',1,'Moon',1,'gone');`)
+		insert into track(id,library_id,title,alias,artist_id,album_id,locked) values
+		('a',1,'夜曲 Moonlight','夜曲月光曲','ar','al',1), ('b',1,'Moon','','','',1);`)
+	exec(`insert into track(id,library_id,title,locked) values('c',1,'Moon "OR" 星星星',1);
+		insert into track(id,library_id,title,missing,file_path,locked) values('d',1,'Moon',1,'gone',1);`)
 	check := func(q string, limit, offset int, want ...string) {
 		t.Helper()
 		_, _, songs, err := s.SearchPage(t.Context(), q, 0, 0, limit, offset)
@@ -55,7 +55,7 @@ func TestFTSSearch(t *testing.T) {
 	check("Sunrise", 10, 0, "a")
 	check("日出时", 10, 0, "a")
 	exec(`update track set alias='黎明时分' where id='a';
-		insert into track(id,library_id,title) values('b',1,'Other');`)
+		insert into track(id,library_id,title,locked) values('b',1,'Other',1);`)
 	check("日出时", 10, 0)
 	check("黎明时", 10, 0, "a")
 	check("moon", 10, 0, "c")

@@ -309,17 +309,29 @@ func (s *Server) writePlaylistDetail(w http.ResponseWriter, r *http.Request, p s
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "无法读取播放列表"})
 		return
 	}
-	tracks, err := s.store.TracksByIDs(ctx, ids)
+	rawTracks, err := s.store.TracksByIDs(ctx, ids)
 	if err != nil {
 		s.log.Error("playlist tracks", "id", p.ID, "err", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "无法读取播放列表"})
 		return
+	}
+	hiddenLocal := make(map[string]bool)
+	tracks := make(map[string]store.Track, len(rawTracks))
+	for id, t := range rawTracks {
+		if t.Locked {
+			tracks[id] = t
+		} else {
+			hiddenLocal[id] = true
+		}
 	}
 	pluginTracks, err := s.store.ListPluginTracks(ctx, ids)
 	if err != nil {
 		s.log.Error("playlist plugin tracks", "id", p.ID, "err", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "无法读取播放列表"})
 		return
+	}
+	for id := range hiddenLocal {
+		delete(pluginTracks, id)
 	}
 
 	entries := make([]playlistEntryView, 0, len(ids))
@@ -334,6 +346,10 @@ func (s *Server) writePlaylistDetail(w http.ResponseWriter, r *http.Request, p s
 		})
 	}
 	for _, raw := range ids {
+		if hiddenLocal[raw] {
+			entries = append(entries, playlistEntryView{ID: raw, Title: raw, Missing: true})
+			continue
+		}
 		t, ok := tracks[raw]
 		if !ok {
 			// Playlists keep the virtual prefix:id reference from before a download;
@@ -394,7 +410,7 @@ func (s *Server) trackByRef(ctx context.Context, raw string) (store.Track, bool)
 	if !found {
 		return store.Track{}, false
 	}
-	t, err := s.store.TrackByOrigin(ctx, sourceName, sourceID)
+	t, err := s.store.VisibleTrackByOrigin(ctx, sourceName, sourceID)
 	if err != nil {
 		return store.Track{}, false
 	}

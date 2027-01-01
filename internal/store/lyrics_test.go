@@ -21,7 +21,7 @@ func TestPendingLyricsWaitsForCleanup(t *testing.T) {
 			// must be unique per source too.
 			track.OriginID = id
 		}
-		seedTrack(t, st, track)
+		seedUnlockedTrack(t, st, track)
 		if locked {
 			if err := st.SetTrackLocked(ctx, id, true); err != nil {
 				t.Fatalf("lock %s: %v", id, err)
@@ -36,11 +36,11 @@ func TestPendingLyricsWaitsForCleanup(t *testing.T) {
 
 	add("so-ex-raw", "example", false, LyricNone)    // not cleaned: must wait
 	add("so-ex-clean", "example", true, LyricNone)   // cleaned: eligible
-	add("so-local", "", false, LyricNone)            // local file: eligible
+	add("so-local", "", false, LyricNone)            // unscraped local file: must wait
 	add("so-ot", "other", false, LyricNone)          // not cleaned: must wait
 	add("so-done", "example", true, LyricDone)       // already has lyrics
 	add("so-missing", "example", true, LyricMissing) // looked up, not found
-	add("so-pending", "", false, LyricPending)       // queued by a download
+	add("so-pending", "", false, LyricPending)       // queued by a download, not cleaned yet
 
 	tracks, err := st.PendingLyrics(ctx, 20)
 	if err != nil {
@@ -50,12 +50,12 @@ func TestPendingLyricsWaitsForCleanup(t *testing.T) {
 	for _, tr := range tracks {
 		got[tr.ID] = true
 	}
-	for _, id := range []string{"so-ex-clean", "so-local", "so-pending"} {
+	for _, id := range []string{"so-ex-clean"} {
 		if !got[id] {
 			t.Errorf("%s should be eligible", id)
 		}
 	}
-	for _, id := range []string{"so-ex-raw", "so-ot", "so-done", "so-missing"} {
+	for _, id := range []string{"so-ex-raw", "so-local", "so-ot", "so-done", "so-missing", "so-pending"} {
 		if got[id] {
 			t.Errorf("%s must not be eligible", id)
 		}

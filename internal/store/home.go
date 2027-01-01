@@ -38,14 +38,14 @@ func (s *Store) HomeGenresV1(ctx context.Context) ([]HomeGenreStat, error) {
 			       count(*) as song_count,
 			       count(distinct case when album_id <> '' then album_id end) as album_count
 			  from track
-			 where missing = 0 and genre <> ''
+			 where missing = 0 and locked = 1 and genre <> ''
 			 group by genre
 		),
 		genre_covers as (
 			select t.genre, min(al.cover_art_id) as cover_art_id
 			  from track t
 			  join album al on al.id = t.album_id
-			 where t.missing = 0 and t.genre <> '' and al.cover_art_id <> ''
+			 where t.missing = 0 and t.locked = 1 and t.genre <> '' and al.cover_art_id <> ''
 			 group by t.genre
 		)
 		select gs.genre, gs.song_count, gs.album_count, coalesce(gc.cover_art_id, '')

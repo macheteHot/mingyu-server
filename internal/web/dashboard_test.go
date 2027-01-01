@@ -29,10 +29,12 @@ func TestHeartbeatUpdatesNowPlaying(t *testing.T) {
 	if err := st.UpsertAlbum(ctx, store.Album{ID: "al-hb", ArtistID: "ar-hb", CoverArtID: "al-hb", Name: "Album"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.UpsertTrack(ctx, store.Track{
+	if id, err := st.UpsertTrack(ctx, store.Track{
 		ID: "so-hb", LibraryID: int(lid), ArtistID: "ar-hb", AlbumID: "al-hb",
 		Title: "Track", FilePath: "private.flac", Duration: 210, DownloadState: "done",
 	}); err != nil {
+		t.Fatal(err)
+	} else if err := st.SetTrackLocked(ctx, id, true); err != nil {
 		t.Fatal(err)
 	}
 

@@ -99,7 +99,7 @@ func (s *Server) handleFM(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 500, map[string]string{"error": "无法读取收藏"})
 		return
 	}
-	tracks, err := s.store.TracksByIDs(ctx, ids)
+	tracks, err := s.store.VisibleTracksByIDs(ctx, ids)
 	if err != nil {
 		writeJSON(w, 500, map[string]string{"error": "无法读取曲库"})
 		return
@@ -119,6 +119,8 @@ func (s *Server) handleFM(w http.ResponseWriter, r *http.Request) {
 					t.Cover = s.coverRef(local.AlbumID)
 				}
 			} else if t.Source == "local" {
+				continue
+			} else if s.hiddenLocalTrack(ctx, t.ID) {
 				continue
 			} else if pt, e := s.store.PluginTrack(ctx, t.ID); e == nil {
 				t.DownloadState = s.online.PluginDownloadState(pt)

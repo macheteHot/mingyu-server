@@ -25,10 +25,12 @@ func TestTranslationTaskApprovalQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.UpsertTrack(ctx, Track{
+	if id, err := st.UpsertTrack(ctx, Track{
 		ID: "tr-1", LibraryID: int(libs[0].ID), Title: "Song", SortTitle: "Song",
 		Duration: 100, Suffix: "mp3", ContentType: "audio/mpeg", FilePath: "a.mp3", DownloadState: "done",
 	}); err != nil {
+		t.Fatal(err)
+	} else if err := st.SetTrackLocked(ctx, id, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.SaveLyric(ctx, Lyric{

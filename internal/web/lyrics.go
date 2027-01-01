@@ -546,12 +546,12 @@ func (s *Server) trackForLyrics(ctx context.Context, id string) (*store.Track, e
 	if strings.TrimSpace(id) == "" {
 		return nil, errors.New("missing id")
 	}
-	if t, err := s.store.Track(ctx, id); err == nil {
+	if t, err := s.store.VisibleTrack(ctx, id); err == nil {
 		return t, nil
 	}
 	if prefix, sourceID, ok := s.online.ParseRef(id); ok && s.online.Enabled() {
 		if name, found := s.online.SourceName(prefix); found {
-			if t, err := s.store.TrackByOrigin(ctx, name, sourceID); err == nil {
+			if t, err := s.store.VisibleTrackByOrigin(ctx, name, sourceID); err == nil {
 				return t, nil
 			}
 		}

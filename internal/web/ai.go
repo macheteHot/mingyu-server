@@ -277,6 +277,66 @@ func (s *Server) handleCleanTracks(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, list)
 }
 
+// handleCleanIngest marks selected pending tracks as scraped and lets them
+// enter the library. Metadata is kept as-is (no model call or rewriting).
+func (s *Server) handleCleanIngest(w http.ResponseWriter, r *http.Request) {
+	if s.requireAdmin(w, r) == nil {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+		return
+	}
+	if s.organizer.status().Running {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "整理进行中,稍后再入库"})
+		return
+	}
+	var body struct {
+		IDs []string `json:"ids"`
+	}
+	if err := jsonDecode(w, r, 256<<10, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+		return
+	}
+	if len(body.IDs) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "请选择要入库的曲目"})
+		return
+	}
+	locked, err := s.store.LockTracks(r.Context(), body.IDs)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "无法入库所选曲目"})
+		return
+	}
+	if locked > 0 {
+		s.afterTracksIngested(r.Context(), body.IDs)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"locked": locked})
+}
+
+// afterTracksIngested wakes the post-ingest background flows for tracks that
+// just became visible in the library.
+func (s *Server) afterTracksIngested(ctx context.Context, ids []string) {
+	if s.online != nil {
+		s.online.NotifyArtistCovers()
+		s.online.NotifyAlbumCovers()
+	}
+	if s.lyrics != nil {
+		for _, id := range ids {
+			if err := s.lyrics.Enqueue(ctx, id); err != nil && s.log != nil {
+				s.log.Warn("lyrics enqueue after ingest", "id", id, "err", err)
+			}
+		}
+	}
+	if s.store != nil {
+		if _, err := s.store.EnsureAudioQualityBacklog(ctx); err != nil && s.log != nil {
+			s.log.Warn("audio quality backlog after ingest", "err", err)
+		}
+	}
+	if s.quality != nil {
+		s.quality.Notify()
+	}
+}
+
 // handleCleanTrackPreview runs model cleanup and metadata search without
 // writing anything; the admin confirms the preview through handleCleanTrack.
 func (s *Server) handleCleanTrackPreview(w http.ResponseWriter, r *http.Request) {
@@ -348,7 +408,7 @@ func (s *Server) handleCleanCover(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleCleanTrack confirms a preview produced by handleCleanTrackPreview and
-// writes the chosen result into the track tags.
+// saves the chosen result in the catalog.
 func (s *Server) handleCleanTrack(w http.ResponseWriter, r *http.Request) {
 	if s.requireAdmin(w, r) == nil {
 		return

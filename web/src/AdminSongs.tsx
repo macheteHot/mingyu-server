@@ -37,6 +37,7 @@ import { localSong, type PlayerSong } from './player'
 import { coverUrl, type ArtistRef } from './v1'
 import { ResponsiveImg } from './ResponsiveImg'
 import { ArtistLinks } from './ArtistLinks'
+import { AddedTime, useAdminLibrarySort } from './AdminLibrarySort'
 import { useT } from './i18n'
 
 type AdminSong = {
@@ -121,6 +122,7 @@ export default function AdminSongs() {
   const [songs, setSongs] = useState<AdminSong[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
+  const { sort, order, control } = useAdminLibrarySort('songs', setPage)
   const [query, setQuery] = useState('')
   const [debounced, setDebounced] = useState('')
   const [qualityFilter, setQualityFilter] = useState('')
@@ -154,8 +156,7 @@ export default function AdminSongs() {
       kind: 'songs',
       page: String(page),
       perPage: String(PAGE_SIZE),
-      sort: 'title',
-      order: 'asc',
+      sort, order,
     })
     if (debounced) params.set('q', debounced)
     if (qualityFilter) params.set('audioQuality', qualityFilter)
@@ -175,7 +176,7 @@ export default function AdminSongs() {
     } finally {
       if (id === seq.current) setLoading(false)
     }
-  }, [page, debounced, qualityFilter])
+  }, [page, debounced, qualityFilter, sort, order])
 
   useEffect(() => {
     void load()
@@ -309,6 +310,7 @@ export default function AdminSongs() {
             placeholder={t('搜索歌曲名、歌手、专辑或 ID')}
             style={{ maxWidth: 360 }}
           />
+          {control}
           <Select
             value={qualityFilter}
             onChange={(value) => {
@@ -428,7 +430,7 @@ export default function AdminSongs() {
         loading={loading}
         dataSource={songs}
         size="small"
-        scroll={{ x: 1180 }}
+        scroll={{ x: 1370 }}
         rowSelection={{
           preserveSelectedRowKeys: true,
           selectedRowKeys: picked.map((song) => song.id),
@@ -502,6 +504,12 @@ export default function AdminSongs() {
             width: 80,
             align: 'right',
             render: (value: number) => formatDuration(value),
+          },
+          {
+            title: t('入库时间'),
+            dataIndex: 'createdAt',
+            width: 190,
+            render: (value: string) => <AddedTime value={value} />,
           },
           {
             title: t('备注'),

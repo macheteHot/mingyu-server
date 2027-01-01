@@ -305,13 +305,25 @@ func (s *Server) buildPlaylistDetail(ctx context.Context, userID string, p store
 			uniqueIDs = append(uniqueIDs, e.TrackID)
 		}
 	}
-	localTracks, err := s.store.TracksByIDs(ctx, uniqueIDs)
+	rawTracks, err := s.store.TracksByIDs(ctx, uniqueIDs)
 	if err != nil {
 		return PlaylistDetail{}, err
+	}
+	hiddenLocal := make(map[string]bool)
+	localTracks := make(map[string]store.Track, len(rawTracks))
+	for id, t := range rawTracks {
+		if t.Locked {
+			localTracks[id] = t
+		} else {
+			hiddenLocal[id] = true
+		}
 	}
 	pluginTracks, err := s.store.ListPluginTracks(ctx, uniqueIDs)
 	if err != nil {
 		return PlaylistDetail{}, err
+	}
+	for id := range hiddenLocal {
+		delete(pluginTracks, id)
 	}
 
 	resolvedIDs := make([]string, len(page))
@@ -333,6 +345,9 @@ func (s *Server) buildPlaylistDetail(ctx context.Context, userID string, p store
 		}
 	}
 	for i, e := range page {
+		if hiddenLocal[e.TrackID] {
+			continue
+		}
 		if t, ok := localTracks[e.TrackID]; ok {
 			resolvedIDs[i] = t.ID
 			addTrack(t)

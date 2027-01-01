@@ -10,13 +10,13 @@ func TestCleanupTracksFilters(t *testing.T) {
 	lib := seedLibrary(t, s)
 	seedAlbum(t, s, "al-a", "周杰伦", "叶惠美")
 	seedAlbum(t, s, "al-b", "周杰伦", "十一月的萧邦")
-	seedTrack(t, s, Track{
+	seedUnlockedTrack(t, s, Track{
 		ID: "so-a", LibraryID: int(lib), ArtistID: "ar-周杰伦", AlbumID: "al-a",
 		Title: "晴天", ArtistName: "周杰伦", AlbumName: "叶惠美", Year: 2003,
 		Genre: "Pop", Duration: 269, Size: 100, Suffix: "m4a",
 		FilePath: "a.m4a", OriginType: "example", OriginID: "ex-1", DownloadState: "done",
 	})
-	seedTrack(t, s, Track{
+	seedUnlockedTrack(t, s, Track{
 		ID: "so-b", LibraryID: int(lib), ArtistID: "ar-周杰伦", AlbumID: "al-b",
 		Title: "夜曲", ArtistName: "周杰伦", AlbumName: "十一月的萧邦", Year: 2005,
 		Genre: "Rock", Duration: 226, Size: 100, Suffix: "m4a",

@@ -88,16 +88,16 @@ func (s *Store) ArtistPageV1(ctx context.Context, sortBy string, limit, offset i
 		order = `a.name collate nocase, coalesce(nullif(trim(a.sort_name),''), a.name) collate nocase, a.id`
 	case "recent":
 		order = `coalesce(
-		  (select max(t.created_at) from track_artist ta join track t on t.id = ta.track_id where ta.artist_id = a.id and t.missing = 0),
-		  (select max(t.created_at) from track t where t.artist_id = a.id and t.missing = 0 and not exists (select 1 from track_artist ta2 where ta2.track_id = t.id))
+		  (select max(t.created_at) from track_artist ta join track t on t.id = ta.track_id where ta.artist_id = a.id and t.missing = 0 and t.locked = 1),
+		  (select max(t.created_at) from track t where t.artist_id = a.id and t.missing = 0 and t.locked = 1 and not exists (select 1 from track_artist ta2 where ta2.track_id = t.id))
 		) desc,
 			coalesce(nullif(trim(a.sort_name),''), a.name) collate nocase, a.name collate nocase, a.id`
 	case "frequent":
 		order = `coalesce((select sum(an.play_count) from annotation an
 			where an.item_type = 'track' and an.item_id in (
-			  select ta.track_id from track_artist ta join track t on t.id = ta.track_id where ta.artist_id = a.id and t.missing = 0
+			  select ta.track_id from track_artist ta join track t on t.id = ta.track_id where ta.artist_id = a.id and t.missing = 0 and t.locked = 1
 			  union
-			  select t.id from track t where t.artist_id = a.id and t.missing = 0 and not exists (select 1 from track_artist ta2 where ta2.track_id = t.id)
+			  select t.id from track t where t.artist_id = a.id and t.missing = 0 and t.locked = 1 and not exists (select 1 from track_artist ta2 where ta2.track_id = t.id)
 			)), 0) desc,
 			coalesce(nullif(trim(a.sort_name),''), a.name) collate nocase, a.name collate nocase, a.id`
 	case "", "sortName":
@@ -208,7 +208,7 @@ func (s *Store) AlbumsV1(ctx context.Context, f AlbumFilterV1, limit int) ([]Alb
 
 func (s *Store) albumPageV1(ctx context.Context, f AlbumFilterV1, limit, offset int, withTotal bool) ([]Album, int, error) {
 	limit, offset = v1Page(limit, offset)
-	where := `al.song_count > 0 and exists (select 1 from track tv where tv.album_id = al.id and tv.missing = 0)`
+	where := `al.song_count > 0 and exists (select 1 from track tv where tv.album_id = al.id and tv.missing = 0 and tv.locked = 1)`
 	whereArgs := []any{}
 
 	if f.ArtistID != "" {
@@ -216,7 +216,7 @@ func (s *Store) albumPageV1(ctx context.Context, f AlbumFilterV1, limit, offset 
 		whereArgs = append(whereArgs, f.ArtistID, f.ArtistID, f.ArtistID)
 	}
 	if f.Genre != "" {
-		where += ` and exists (select 1 from track g where g.album_id = al.id and g.missing = 0 and g.genre = ?)`
+		where += ` and exists (select 1 from track g where g.album_id = al.id and g.missing = 0 and g.locked = 1 and g.genre = ?)`
 		whereArgs = append(whereArgs, f.Genre)
 	}
 	if f.FromYear > 0 || f.ToYear > 0 {
@@ -243,7 +243,7 @@ func (s *Store) albumPageV1(ctx context.Context, f AlbumFilterV1, limit, offset 
 		                     sum(an.play_count) as plays
 		               from annotation an
 		               join track t on t.id = an.item_id
-		              where an.item_type = 'track' and t.missing = 0`
+		              where an.item_type = 'track' and t.missing = 0 and t.locked = 1`
 		if f.UserID != "" {
 			join += ` and an.user_id = ?`
 			joinArgs = append(joinArgs, f.UserID)
@@ -309,7 +309,7 @@ type SongFilterV1 struct {
 // SongPageV1 returns a page of visible songs matching f and the total count.
 func (s *Store) SongPageV1(ctx context.Context, f SongFilterV1, limit, offset int) ([]Track, int, error) {
 	limit, offset = v1Page(limit, offset)
-	where := `t.missing = 0`
+	where := `t.missing = 0 and t.locked = 1`
 	args := []any{}
 
 	if f.Genre != "" {
@@ -375,7 +375,7 @@ func (s *Store) RandomTracksV1(ctx context.Context, size int, genre string, from
 	if size <= 0 {
 		size = 20
 	}
-	where := `t.missing = 0`
+	where := `t.missing = 0 and t.locked = 1`
 	args := []any{}
 	if genre != "" {
 		where += ` and t.genre = ?`
@@ -405,7 +405,7 @@ func (s *Store) RandomTracksV1(ctx context.Context, size int, genre string, from
 // track number, then title (sort title) with an id tiebreak.
 func (s *Store) AlbumTracksV1(ctx context.Context, albumID string) ([]Track, error) {
 	list, err := s.tracks(ctx, `select `+trackColumns+trackJoins+
-		` where t.album_id = ? and t.missing = 0
+		` where t.album_id = ? and t.missing = 0 and t.locked = 1
 		  order by t.disc_no, t.track_no, t.sort_title collate nocase, t.id`, albumID)
 	if err != nil {
 		return nil, err
@@ -426,7 +426,7 @@ func (s *Store) GenresV1(ctx context.Context) ([]GenreStat, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`select genre, count(*), count(distinct case when album_id <> '' then album_id end)
 		   from track
-		  where missing = 0 and genre <> ''
+		  where missing = 0 and locked = 1 and genre <> ''
 		  group by genre order by genre collate nocase`)
 	if err != nil {
 		return nil, err
@@ -446,7 +446,7 @@ func (s *Store) GenresV1(ctx context.Context) ([]GenreStat, error) {
 // RadioTrackIDsV1 returns visible playable track ids optionally filtered by
 // exact genre and artist id, ordered by id for deterministic station shuffles.
 func (s *Store) RadioTrackIDsV1(ctx context.Context, genre, artistID string) ([]string, error) {
-	query := `select t.id from track t where t.missing = 0 and t.file_path <> ''`
+	query := `select t.id from track t where t.missing = 0 and t.locked = 1 and t.file_path <> ''`
 	args := make([]any, 0, 2)
 	if genre != "" {
 		query += ` and t.genre = ?`

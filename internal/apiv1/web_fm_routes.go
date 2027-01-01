@@ -242,7 +242,7 @@ func (s *Server) buildFMMixResponse(ctx context.Context, user *store.User, m sto
 	if err != nil {
 		return FMMixResponse{}, err
 	}
-	tracks, err := s.store.TracksByIDs(ctx, ids)
+	tracks, err := s.store.VisibleTracksByIDs(ctx, ids)
 	if err != nil {
 		return FMMixResponse{}, err
 	}
@@ -263,8 +263,12 @@ func (s *Server) buildFMMixResponse(ctx context.Context, user *store.User, m sto
 				}
 			} else if t.Source == "local" {
 				continue
-			} else if pt, e := s.store.PluginTrack(ctx, t.ID); e == nil {
-				t.DownloadState = s.online.PluginDownloadState(pt)
+			} else if !s.hiddenLocalTrack(ctx, t.ID) {
+				if pt, e := s.store.PluginTrack(ctx, t.ID); e == nil {
+					t.DownloadState = s.online.PluginDownloadState(pt)
+				}
+			} else {
+				continue
 			}
 			songs = append(songs, s.fmSongToDTO(t))
 		}

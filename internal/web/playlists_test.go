@@ -175,13 +175,15 @@ func TestPlaylistDetailResolvesVirtualIDs(t *testing.T) {
 	if err != nil || len(libs) != 1 {
 		t.Fatalf("libraries = %v, %v", libs, err)
 	}
-	if _, err := rig.store.UpsertTrack(ctx, store.Track{
+	if id, err := rig.store.UpsertTrack(ctx, store.Track{
 		ID: "so-downloaded", LibraryID: int(libs[0].ID), Title: "Downloaded",
 		SortTitle: "Downloaded", Duration: 120, Suffix: "m4a", ContentType: "audio/mp4",
 		FilePath: "Artist/Album/Downloaded.m4a", OriginType: "example", OriginID: "dQw4w9WgXcQ",
 		DownloadState: "done",
 	}); err != nil {
 		t.Fatalf("track: %v", err)
+	} else if err := rig.store.SetTrackLocked(ctx, id, true); err != nil {
+		t.Fatalf("lock: %v", err)
 	}
 	p, err := rig.store.CreatePlaylist(ctx, rig.user.ID, "mixed",
 		[]string{"so-downloaded", "ex:dQw4w9WgXcQ", "ex:gone"})

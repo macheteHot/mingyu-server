@@ -187,23 +187,43 @@ func (s *Server) validVirtualSongID(ctx context.Context, id string) bool {
 }
 
 // resolveTrack resolves a local track id, or a virtual online id (prefix:id)
-// to its downloaded library row when the origin is already indexed.
+// to its scraped library row when the origin is already indexed. Unscraped
+// tracks are treated as not yet in the library.
 func (s *Server) resolveTrack(ctx context.Context, id string) (*store.Track, bool) {
 	id = strings.TrimSpace(id)
 	if id == "" || s.store == nil {
 		return nil, false
 	}
-	if t, err := s.store.Track(ctx, id); err == nil {
+	if t, err := s.store.VisibleTrack(ctx, id); err == nil {
 		return t, true
 	}
 	if s.online != nil && s.online.Enabled() {
 		if prefix, sourceID, ok := s.online.ParseRef(id); ok {
 			if name, found := s.online.SourceName(prefix); found {
-				if t, err := s.store.TrackByOrigin(ctx, name, sourceID); err == nil {
+				if t, err := s.store.VisibleTrackByOrigin(ctx, name, sourceID); err == nil {
 					return t, true
 				}
 			}
 		}
 	}
 	return nil, false
+}
+
+// hiddenLocalTrack reports whether id belongs to a local track row that has
+// not finished metadata cleanup yet. Such rows are invisible everywhere, so
+// plugin fallbacks must not resurrect them as temporary online songs.
+func (s *Server) hiddenLocalTrack(ctx context.Context, id string) bool {
+	if s.store == nil || strings.TrimSpace(id) == "" {
+		return false
+	}
+	t, err := s.store.Track(ctx, id)
+	return err == nil && !t.Locked
+}
+
+func (s *Server) hiddenLocalOrigin(ctx context.Context, sourceName, remoteID string) bool {
+	if s.store == nil || strings.TrimSpace(sourceName) == "" || strings.TrimSpace(remoteID) == "" {
+		return false
+	}
+	t, err := s.store.TrackByOrigin(ctx, sourceName, remoteID)
+	return err == nil && !t.Locked
 }

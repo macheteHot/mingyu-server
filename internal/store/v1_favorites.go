@@ -14,7 +14,7 @@ import "context"
 // starred_at desc (tie broken by track id) and the total matching count.
 func (s *Store) StarredTracksPage(ctx context.Context, userID string, limit, offset int) ([]Track, int, error) {
 	limit, offset = v1Page(limit, offset)
-	where := `an.user_id = ? and an.item_type = 'track' and an.starred_at <> '' and t.missing = 0`
+	where := `an.user_id = ? and an.item_type = 'track' and an.starred_at <> '' and t.missing = 0 and t.locked = 1`
 
 	var total int
 	if err := s.db.QueryRowContext(ctx,
@@ -44,7 +44,7 @@ func (s *Store) StarredAlbumsPage(ctx context.Context, userID string, limit, off
 	limit, offset = v1Page(limit, offset)
 	where := `an.user_id = ? and an.item_type = 'album' and an.starred_at <> ''
 		and al.song_count > 0
-		and exists (select 1 from track tv where tv.album_id = al.id and tv.missing = 0)`
+		and exists (select 1 from track tv where tv.album_id = al.id and tv.missing = 0 and tv.locked = 1)`
 
 	var total int
 	if err := s.db.QueryRowContext(ctx,
@@ -121,8 +121,9 @@ type StarredSong struct {
 func (s *Store) StarredSongsPage(ctx context.Context, userID string, limit, offset int) ([]StarredSong, int, error) {
 	limit, offset = v1Page(limit, offset)
 	const from = ` from annotation an
-		left join track t on t.id = an.item_id and t.missing = 0
+		left join track t on t.id = an.item_id and t.missing = 0 and t.locked = 1
 		left join plugin_track p on p.id = an.item_id
+		  and not exists (select 1 from track h where h.id = an.item_id and h.missing = 0 and h.locked = 0)
 		where an.user_id = ? and an.item_type = 'track' and an.starred_at <> ''
 		  and (t.id is not null or p.id is not null)`
 	var total int
@@ -151,7 +152,7 @@ func (s *Store) StarredSongsPage(ctx context.Context, userID string, limit, offs
 		return nil, 0, err
 	}
 	rows.Close()
-	tracks, err := s.TracksByIDs(ctx, trackIDs)
+	tracks, err := s.VisibleTracksByIDs(ctx, trackIDs)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -181,16 +182,16 @@ func (s *Store) StarTargetExists(ctx context.Context, itemType, id string) (bool
 	var query string
 	switch itemType {
 	case "track":
-		query = `select (select count(*) from track t where t.id = ? and t.missing = 0)
+		query = `select (select count(*) from track t where t.id = ? and t.missing = 0 and t.locked = 1)
 			+ (select count(*) from plugin_track p where p.id = ?
 			   and not exists (select 1 from track t where t.id = p.id and t.missing = 0))`
 	case "album":
 		query = `select count(*) from album al
 			where al.id = ? and al.song_count > 0
-			  and exists (select 1 from track t where t.album_id = al.id and t.missing = 0)`
+			  and exists (select 1 from track t where t.album_id = al.id and t.missing = 0 and t.locked = 1)`
 	case "artist":
 		query = `select count(*) from artist a
-			where a.id = ? and exists (select 1 from track t where t.missing = 0 and ` + artistTrackCondition + `)`
+			where a.id = ? and exists (select 1 from track t where t.missing = 0 and t.locked = 1 and ` + artistTrackCondition + `)`
 	default:
 		return false, nil
 	}

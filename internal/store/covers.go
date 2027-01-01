@@ -8,7 +8,9 @@ func (s *Store) SetArtistCover(ctx context.Context, id string) error {
 }
 
 // ArtistsNeedingCovers returns artists with playable tracks and no portrait,
-// excluding recent misses so a sweep can make progress. More-used artists come first.
+// excluding artists that still have unscraped tracks and recent misses so a
+// sweep always uses finished metadata and makes progress. More-used artists
+// come first.
 func (s *Store) ArtistsNeedingCovers(ctx context.Context, retryBefore string) ([]Artist, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		with stats as (
@@ -20,6 +22,9 @@ func (s *Store) ArtistsNeedingCovers(ctx context.Context, retryBefore string) ([
 		select a.id, a.name, a.sort_name, a.cover_art_id, a.created_at
 		  from artist a join stats s on s.artist_id = a.id
 		 where a.cover_art_id = ''
+		   and not exists (
+		     select 1 from track_artist ta join track t on t.id = ta.track_id
+		      where ta.artist_id = a.id and t.missing = 0 and t.locked = 0)
 		   and not exists (
 		     select 1 from artist_cover_attempt c
 		      where c.artist_id = a.id and c.checked_at > ?)
@@ -95,7 +100,8 @@ type CoverTarget struct {
 }
 
 // AlbumsNeedingCovers lists albums whose cover is still the generated
-// placeholder, so an online lookup can fill them in.
+// placeholder and whose visible tracks are all scraped, so an online lookup
+// uses finished metadata.
 func (s *Store) AlbumsNeedingCovers(ctx context.Context, limit int) ([]CoverTarget, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 50
@@ -104,6 +110,10 @@ func (s *Store) AlbumsNeedingCovers(ctx context.Context, limit int) ([]CoverTarg
 		`select al.id, coalesce(ar.name, ''), al.name
 		   from album al left join artist ar on ar.id = al.artist_id
 		  where al.cover_kind = ? and al.song_count > 0
+		    and exists (select 1 from track t
+		                 where t.album_id = al.id and t.missing = 0 and t.locked = 1)
+		    and not exists (select 1 from track t
+		                     where t.album_id = al.id and t.missing = 0 and t.locked = 0)
 		  order by ar.sort_name collate nocase, al.name collate nocase
 		  limit ?`, CoverPlaceholder, limit)
 	if err != nil {
@@ -144,11 +154,18 @@ func (s *Store) AlbumsWithUnknownCoverKind(ctx context.Context, limit int) ([]st
 	return out, rows.Err()
 }
 
-// CountAlbumsNeedingCovers counts albums still showing the placeholder.
+// CountAlbumsNeedingCovers counts albums showing the placeholder whose visible
+// tracks are all scraped and can enter the cover queue.
 func (s *Store) CountAlbumsNeedingCovers(ctx context.Context) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx,
-		`select count(*) from album where cover_kind = ? and song_count > 0`, CoverPlaceholder).Scan(&n)
+		`select count(*) from album al
+		  where al.cover_kind = ? and al.song_count > 0
+		    and exists (select 1 from track t
+		                 where t.album_id = al.id and t.missing = 0 and t.locked = 1)
+		    and not exists (select 1 from track t
+		                     where t.album_id = al.id and t.missing = 0 and t.locked = 0)`,
+		CoverPlaceholder).Scan(&n)
 	return n, err
 }
 

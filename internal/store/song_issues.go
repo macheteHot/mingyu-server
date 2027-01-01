@@ -61,7 +61,7 @@ func (s *Store) ReportSongIssue(ctx context.Context, trackID, userID, note strin
 
 	var exists int
 	if err := tx.QueryRowContext(ctx,
-		`select 1 from track where id = ? and missing = 0 and file_path <> ''`, trackID).Scan(&exists); err != nil {
+		`select 1 from track where id = ? and missing = 0 and locked = 1 and file_path <> ''`, trackID).Scan(&exists); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", ErrNotFound
 		}

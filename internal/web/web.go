@@ -76,6 +76,7 @@ func (s *Server) SetLyricGenerator(g *lyricgen.Service) {
 // admin toggle.
 type audioQualityController interface {
 	NotifyEnabledChanged()
+	Notify()
 }
 
 // SetAudioQuality wires the background audio quality service so admin settings
@@ -204,6 +205,8 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleCleanSources(w, r)
 	case r.URL.Path == "/api/admin/ai/clean/tracks":
 		s.handleCleanTracks(w, r)
+	case r.URL.Path == "/api/admin/ai/clean/ingest":
+		s.handleCleanIngest(w, r)
 	case r.URL.Path == "/api/admin/ai/clean/track":
 		s.handleCleanTrack(w, r)
 	case r.URL.Path == "/api/admin/ai/clean/track/preview":

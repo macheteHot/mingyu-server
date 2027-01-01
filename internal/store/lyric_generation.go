@@ -657,7 +657,7 @@ func (s *Store) RequestHighPrecisionLyric(ctx context.Context, userID, trackID, 
 		return LyricRequestOutcome{}, err
 	}
 	var title string
-	err = tx.QueryRowContext(ctx, `select title from track where id = ? and missing = 0`, trackID).Scan(&title)
+	err = tx.QueryRowContext(ctx, `select title from track where id = ? and missing = 0 and locked = 1`, trackID).Scan(&title)
 	if errors.Is(err, sql.ErrNoRows) {
 		return LyricRequestOutcome{}, ErrNotFound
 	}
@@ -867,7 +867,7 @@ func (s *Store) AdminQueueHighPrecision(ctx context.Context, adminID, trackID st
 	defer func() { _ = tx.Rollback() }()
 
 	var title string
-	err = tx.QueryRowContext(ctx, `select title from track where id = ? and missing = 0`, trackID).Scan(&title)
+	err = tx.QueryRowContext(ctx, `select title from track where id = ? and missing = 0 and locked = 1`, trackID).Scan(&title)
 	if errors.Is(err, sql.ErrNoRows) {
 		return LyricRequestOutcome{}, ErrNotFound
 	}
@@ -1386,9 +1386,10 @@ func (s *Store) ClaimNextLyricTask(ctx context.Context, lease time.Duration) (*L
 
 	var taskID string
 	err = tx.QueryRowContext(ctx,
-		`select id from lyric_generation_task
-		  where status = ? and (next_attempt_at = '' or next_attempt_at <= ?)
-		  order by created_at asc, rowid asc limit 1`,
+		`select g.id from lyric_generation_task g
+		  join track tr on tr.id = g.track_id and tr.missing = 0 and tr.locked = 1
+		  where g.status = ? and (g.next_attempt_at = '' or g.next_attempt_at <= ?)
+		  order by g.created_at asc, g.rowid asc limit 1`,
 		LyricTaskQueued, now).Scan(&taskID)
 	if errors.Is(err, sql.ErrNoRows) {
 		if err := tx.Commit(); err != nil {

@@ -23,7 +23,7 @@ func (s *Store) SearchMetadataFor(ctx context.Context, refs []SearchRef) ([]Sear
 		return out, err
 	}
 	query := `select r.key,coalesce(t.id,''),coalesce(t.title,''),coalesce(nullif(t.artist_credit,''),a.name,''),coalesce(t.duration,0),coalesce(c.result,'')
- from json_each(?) r left join track t on t.origin_type<>'' and t.origin_type=json_extract(r.value,'$.Source') and t.origin_id=json_extract(r.value,'$.ID') and t.missing=0
+ from json_each(?) r left join track t on t.origin_type<>'' and t.origin_type=json_extract(r.value,'$.Source') and t.origin_id=json_extract(r.value,'$.ID') and t.missing=0 and t.locked=1
  left join artist a on a.id=t.artist_id left join ai_cache c on t.id is null and c.video_id=json_extract(r.value,'$.CacheKey')`
 	rows, err := s.db.QueryContext(ctx, query, string(data))
 	if err != nil {

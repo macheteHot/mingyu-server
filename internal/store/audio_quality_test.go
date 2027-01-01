@@ -27,6 +27,9 @@ func TestAudioQualityQueueTriggeredByMD5(t *testing.T) {
 	if err != nil || id != "so-q1" {
 		t.Fatalf("upsert = %q, %v", id, err)
 	}
+	if err := st.SetTrackLocked(ctx, id, true); err != nil {
+		t.Fatal(err)
+	}
 	q, err := st.AudioQuality(ctx, id)
 	if err != nil || q.Status != AudioQualityQueued || q.AudioMD5 != "md5-a" || q.Priority != 10 {
 		t.Fatalf("queued row = %+v, %v", q, err)
@@ -78,11 +81,13 @@ func TestAudioQualityQueueTriggeredByMD5(t *testing.T) {
 	}
 
 	// Existing tracks without a quality row enter the backlog.
-	if _, err := st.UpsertTrack(ctx, Track{
+	if id, err := st.UpsertTrack(ctx, Track{
 		ID: "so-legacy", LibraryID: int(libID), Title: "Legacy", SortTitle: "Legacy",
 		Duration: 100, Suffix: "mp3", Codec: "mp3", BitRate: 128, FilePath: "legacy.mp3",
 		DownloadState: "done",
 	}); err != nil {
+		t.Fatal(err)
+	} else if err := st.SetTrackLocked(ctx, id, true); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := st.EnsureAudioQualityBacklog(ctx); err != nil || n != 1 {

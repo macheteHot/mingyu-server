@@ -227,7 +227,7 @@ func TestWebLibraryBrowseSongsDetailAndFields(t *testing.T) {
 		first.Duration != 180 || first.Suffix != "m4a" || first.BitRate != 256 ||
 		first.Size != 10 || first.Source != "example" ||
 		first.OriginType != "example" || first.OriginID != "vid1" ||
-		first.Staged || first.Locked || first.Note != "" ||
+		first.Staged || !first.Locked || first.MetadataPending || first.Note != "" ||
 		first.Cover != env.coverRef("al-1") || first.CreatedAt == "" {
 		t.Fatalf("songs[0] = %+v", first)
 	}
@@ -318,8 +318,10 @@ func TestWebLibraryBrowseSongFiltersQualityAndSorting(t *testing.T) {
 			FilePath: "Artist One/Album One/04 Hi Res.flac", DownloadState: "done",
 		},
 	} {
-		if _, err := env.store.UpsertTrack(ctx, tr); err != nil {
+		if id, err := env.store.UpsertTrack(ctx, tr); err != nil {
 			t.Fatalf("seed %s: %v", tr.ID, err)
+		} else if err := env.store.SetTrackLocked(ctx, id, true); err != nil {
+			t.Fatalf("lock %s: %v", tr.ID, err)
 		}
 	}
 	if err := env.store.RefreshAlbumStats(ctx); err != nil {
@@ -445,11 +447,13 @@ func TestWebPlayerQueueDefaultFiltersAndPagination(t *testing.T) {
 	if err != nil || len(libs) == 0 {
 		t.Fatalf("libraries = %v err=%v", libs, err)
 	}
-	if _, err := env.store.UpsertTrack(ctx, store.Track{
+	if id, err := env.store.UpsertTrack(ctx, store.Track{
 		ID: "so-virtual", LibraryID: int(libs[0].ID), ArtistID: "ar-1", AlbumID: "al-1",
 		Title: "Virtual", SortTitle: "Virtual", Duration: 120, Suffix: "m4a",
 		ContentType: "audio/mp4", DownloadState: "none",
 	}); err != nil {
+		t.Fatal(err)
+	} else if err := env.store.SetTrackLocked(ctx, id, true); err != nil {
 		t.Fatal(err)
 	}
 	virtual := decodeQueue("q=so-virtual")

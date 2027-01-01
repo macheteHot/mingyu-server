@@ -181,6 +181,11 @@ func (s *Store) ReplaceMovedTrack(ctx context.Context, oldID string, t Track) er
 	if _, err := tx.ExecContext(ctx, `delete from track where id = ?`, t.ID); err != nil {
 		return err
 	}
+	if ok, err := refreshProtectedTrack(ctx, tx, oldID, t); err != nil {
+		return err
+	} else if ok {
+		return tx.Commit()
+	}
 	if _, err := tx.ExecContext(ctx, `update track set
 		 library_id = ?, artist_id = ?, artist_credit = ?, album_id = ?, title = ?, sort_title = ?,
 		 track_no = ?, disc_no = ?, year = ?, genre = ?, duration = ?, size = ?,

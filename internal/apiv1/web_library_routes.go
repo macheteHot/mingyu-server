@@ -238,12 +238,12 @@ func (s *Server) handleWebLibraryBrowse(w http.ResponseWriter, r *http.Request) 
 
 	if albumID != "" {
 		a, err := s.store.Album(ctx, albumID)
-		if err != nil {
-			if errors.Is(err, store.ErrNotFound) || errors.Is(err, sql.ErrNoRows) {
-				writeError(w, http.StatusNotFound, CodeNotFound, "Album not found", nil)
+		if err != nil || a.SongCount <= 0 {
+			if err != nil && !errors.Is(err, store.ErrNotFound) && !errors.Is(err, sql.ErrNoRows) {
+				libInternalError(s, w, "Failed to load album", err)
 				return
 			}
-			libInternalError(s, w, "Failed to load album", err)
+			writeError(w, http.StatusNotFound, CodeNotFound, "Album not found", nil)
 			return
 		}
 		out.Album = &BrowseAlbum{
@@ -253,12 +253,12 @@ func (s *Server) handleWebLibraryBrowse(w http.ResponseWriter, r *http.Request) 
 		}
 	} else if artistID != "" {
 		a, err := s.store.ArtistStats(ctx, artistID)
-		if err != nil {
-			if errors.Is(err, store.ErrNotFound) || errors.Is(err, sql.ErrNoRows) {
-				writeError(w, http.StatusNotFound, CodeNotFound, "Artist not found", nil)
+		if err != nil || (a.SongCount == 0 && a.AlbumCount == 0) {
+			if err != nil && !errors.Is(err, store.ErrNotFound) && !errors.Is(err, sql.ErrNoRows) {
+				libInternalError(s, w, "Failed to load artist", err)
 				return
 			}
-			libInternalError(s, w, "Failed to load artist", err)
+			writeError(w, http.StatusNotFound, CodeNotFound, "Artist not found", nil)
 			return
 		}
 		out.Artist = &BrowseArtist{

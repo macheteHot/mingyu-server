@@ -45,6 +45,9 @@ func TestDuplicateAlbumRepairQueries(t *testing.T) {
 	}
 
 	// Move one track to the canonical album, then prune what is left empty.
+	if err := st.SetTrackLocked(ctx, "so-2", false); err != nil {
+		t.Fatalf("unlock: %v", err)
+	}
 	if _, err := st.UpsertTrack(ctx, Track{
 		ID: "so-2", LibraryID: int(lib), ArtistID: "ar-a", AlbumID: "al-1", Title: "two",
 		SortTitle: "two", Suffix: "m4a", ContentType: "audio/mp4", FilePath: "a/2.m4a", DownloadState: "done",

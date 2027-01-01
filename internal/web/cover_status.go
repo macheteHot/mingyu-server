@@ -32,6 +32,7 @@ type adminArtistCoverStatus struct {
 	Total     int                    `json:"total"`
 	WithCover int                    `json:"withCover"`
 	Missing   int                    `json:"missing"`
+	Pending   int                    `json:"pending"`
 	Ready     int                    `json:"ready"`
 	Cooldown  int                    `json:"cooldown"`
 	Available bool                   `json:"available"`
@@ -45,6 +46,7 @@ type adminAlbumCoverStatus struct {
 	Total     int                   `json:"total"`
 	WithCover int                   `json:"withCover"`
 	Missing   int                   `json:"missing"`
+	Pending   int                   `json:"pending"`
 	Failed    int                   `json:"failed"`
 	Available bool                  `json:"available"`
 	Sources   []string              `json:"sources"`
@@ -84,16 +86,21 @@ func (s *Server) coverStatus(ctx context.Context) (adminCoverStatusResponse, err
 			SongCount: row.SongCount, AlbumCount: row.AlbumCount,
 			LastAttempt: row.LastAttempt,
 		}
-		if row.LastAttempt != "" {
+		if row.PendingCount > 0 {
+			status = "pending"
+		} else if row.LastAttempt != "" {
 			if t, err := time.Parse(time.RFC3339, row.LastAttempt); err == nil && t.After(retryBefore) {
 				status = "cooldown"
 				item.CooldownUntil = t.Add(retryDays * 24 * time.Hour).UTC().Format(time.RFC3339)
 			}
 		}
 		item.Status = status
-		if status == "cooldown" {
+		switch status {
+		case "pending":
+			out.Artist.Pending++
+		case "cooldown":
 			out.Artist.Cooldown++
-		} else {
+		default:
 			out.Artist.Ready++
 		}
 		out.Artist.Items = append(out.Artist.Items, item)
@@ -123,6 +130,10 @@ func (s *Server) coverStatus(ctx context.Context) (adminCoverStatusResponse, err
 			out.Album.Failed++
 		} else {
 			out.Album.Missing++
+			if row.PendingCount > 0 {
+				status = "pending"
+				out.Album.Pending++
+			}
 		}
 		out.Album.Items = append(out.Album.Items, adminAlbumCoverItem{
 			ID: row.ID, Name: row.Name, Artist: row.Artist,

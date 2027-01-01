@@ -317,7 +317,7 @@ export function BulkEdit({ picked, kind, id, refresh, stay, size }: Props) {
         <Flex vertical gap={12}>
           <Alert
             type="warning"
-            message={t('修改音频文件标签并重新索引，成功后自动锁定。保留歌曲 ID、歌单和收藏。按首保存，已完成的修改不会自动撤销。')}
+            message={t('仅修改曲库数据库，保留原音频文件，成功后自动锁定。保留歌曲 ID、歌单和收藏。按首保存，已完成的修改不会自动撤销。')}
           />
           <div style={{ maxHeight: 135, overflow: 'auto' }}>
             {songs.map((s) => (

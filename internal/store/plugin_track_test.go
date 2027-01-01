@@ -44,6 +44,9 @@ func TestPluginTrackStableIDUpgrade(t *testing.T) {
 	if trackID != pt.ID {
 		t.Fatalf("downloaded track id = %q, want temporary id %q", trackID, pt.ID)
 	}
+	if err := s.SetTrackLocked(ctx, trackID, true); err != nil {
+		t.Fatal(err)
+	}
 	after, err := s.EnsurePluginTrack(ctx, "example", "ex", "remote1", "", "", 0)
 	if err != nil || after.ID != pt.ID || after.DownloadState != "done" {
 		t.Fatalf("resolved downloaded plugin track = %+v err=%v", after, err)

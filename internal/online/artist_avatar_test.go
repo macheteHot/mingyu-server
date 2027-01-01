@@ -193,6 +193,15 @@ func TestBackfillArtistCoversAndAttemptCooldown(t *testing.T) {
 	ctx := context.Background()
 	seedArtistWithTrack(t, st, "ar-1", "Artist One", "")
 	seedArtistWithTrack(t, st, "ar-2", "Artist Two", "")
+	// Unscraped tracks must not enter the avatar queue.
+	if filled := svc.BackfillArtistCovers(ctx, 10); filled != 0 || okPlugin.hits.Load() != 0 {
+		t.Fatalf("unscraped filled = %d hits = %d, want 0/0", filled, okPlugin.hits.Load())
+	}
+	for _, id := range []string{"so-ar-1", "so-ar-2"} {
+		if err := st.SetTrackLocked(ctx, id, true); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	if filled := svc.BackfillArtistCovers(ctx, 10); filled != 2 {
 		t.Fatalf("filled = %d, want 2", filled)
@@ -207,6 +216,9 @@ func TestBackfillArtistCoversAndAttemptCooldown(t *testing.T) {
 	failPlugin := &avatarFakePlugin{id: "av2", label: "Missing", prefix: "av2", status: http.StatusNotFound}
 	svc2, st2, _ := newAvatarTestService(t, failPlugin)
 	seedArtistWithTrack(t, st2, "ar-3", "Nobody", "")
+	if err := st2.SetTrackLocked(ctx, "so-ar-3", true); err != nil {
+		t.Fatal(err)
+	}
 	if filled := svc2.BackfillArtistCovers(ctx, 10); filled != 0 {
 		t.Fatalf("filled = %d, want 0", filled)
 	}

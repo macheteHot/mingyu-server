@@ -244,7 +244,7 @@ func (s *Server) radioTracksInOrder(ctx context.Context, ids []string) ([]store.
 	if len(ids) == 0 {
 		return []store.Track{}, nil
 	}
-	byID, err := s.store.TracksByIDs(ctx, ids)
+	byID, err := s.store.VisibleTracksByIDs(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -381,7 +381,7 @@ func (s *Server) handleRadioStationTracks(w http.ResponseWriter, r *http.Request
 		sort.Strings(similarIDs)
 		pool = append(pool, similarIDs...)
 
-		all, err := s.store.TracksByIDs(ctx, pool)
+		all, err := s.store.VisibleTracksByIDs(ctx, pool)
 		if err != nil {
 			libInternalError(s, w, "Failed to load radio station tracks", err)
 			return
@@ -459,7 +459,7 @@ func (s *Server) handleRadioFMTracks(w http.ResponseWriter, r *http.Request, uid
 			ids = append(ids, t.ID)
 		}
 	}
-	tracks, err := s.store.TracksByIDs(ctx, ids)
+	tracks, err := s.store.VisibleTracksByIDs(ctx, ids)
 	if err != nil {
 		libInternalError(s, w, "Could not read radio station tracks", err)
 		return

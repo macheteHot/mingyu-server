@@ -43,7 +43,7 @@ func (s *Store) searchPage(ctx context.Context, q string, artistLimit, albumLimi
 			return nil, nil, nil, nil
 		}
 		tracks, err := s.tracks(ctx, `select `+trackColumns+trackJoins+
-			` where t.missing = 0
+			` where t.missing = 0 and t.locked = 1
 			   order by lower(coalesce(nullif(t.sort_title, ''), t.title)), lower(t.title), t.id
 			   limit ? offset ?`, songLimit, songOffset)
 		return nil, nil, tracks, err
@@ -52,7 +52,7 @@ func (s *Store) searchPage(ctx context.Context, q string, artistLimit, albumLimi
 	// resolves directly, so a client's search box can jump to the song. Plain
 	// search clients opt out and search it literally instead.
 	if !literal && strings.HasPrefix(q, "so-") {
-		if t, err := s.Track(ctx, q); err == nil {
+		if t, err := s.VisibleTrack(ctx, q); err == nil {
 			return nil, nil, []Track{*t}, nil
 		}
 	}
@@ -85,7 +85,7 @@ func (s *Store) searchPage(ctx context.Context, q string, artistLimit, albumLimi
 	args = append(args, q, like, songLimit, songOffset)
 
 	tracks, err := s.tracks(ctx, `select `+trackColumns+trackJoins+
-		` where t.missing = 0 and (`+strings.Join(conds, " and ")+`)
+		` where t.missing = 0 and t.locked = 1 and (`+strings.Join(conds, " and ")+`)
 		   order by case when lower(t.title) = lower(?) then 0 when t.title like ? then 1 else 2 end,
 		            t.sort_title, t.id
 		   limit ? offset ?`, args...)

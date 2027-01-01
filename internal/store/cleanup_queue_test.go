@@ -18,7 +18,7 @@ func TestCleanupQueuePriorityAndTriggers(t *testing.T) {
 	for _, id := range []string{"so-a", "so-b", "so-c"} {
 		tr := base
 		tr.ID, tr.FilePath = id, id+".flac"
-		seedTrack(t, s, tr)
+		seedUnlockedTrack(t, s, tr)
 	}
 	if n, err := s.CleanupQueueCount(ctx); err != nil || n != 3 {
 		t.Fatalf("trigger queue count = %d, %v; want 3", n, err)
