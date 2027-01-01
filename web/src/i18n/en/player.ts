@@ -146,6 +146,7 @@ export const en: Record<string, string> = {
   '重新加载歌词': 'Reload lyrics',
   '重试': 'Retry',
   '间奏 · {0}s': 'Interlude · {0}s',
+  '尾奏 · {0}s': 'Outro · {0}s',
   '队列为空': 'Queue is empty',
   '随机播放': 'Shuffle',
   '隔空播放': 'AirPlay',

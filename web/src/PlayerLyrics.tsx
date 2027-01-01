@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, InputNumber, Space, Typography, App, Popover } from 'antd'
 import {
   ArrowDownOutlined,
@@ -250,7 +250,9 @@ export function SungLine({
         const p = Math.min(1, Math.max(0, (ms - w.start) / (w.end - w.start)))
         if (p === last[i]) return
         last[i] = p
-        nodes[i].style.setProperty('--fill', `${p * 100}%`)
+        const pct = p * 100
+        nodes[i].style.setProperty('--fill', `${pct}%`)
+        nodes[i].style.setProperty('--fill-end', `${p > 0 ? Math.min(100, pct + 18) : 0}%`)
         nodes[i].classList.toggle('singing', p > 0 && p < 1)
       })
       if (!audio.paused && !audio.ended) frame = requestAnimationFrame(tick)
@@ -677,14 +679,46 @@ export default function PlayerLyricsPanel({
   const sungEnd = currentLine?.words?.at(-1)?.end
   const gapStart = active < 0 ? 0 : sungEnd !== undefined ? sungEnd / 1000 : undefined
   const clock = time - offsetMs / 1000
-  const countdown =
+  const interlude =
     nextStart !== undefined &&
     gapStart !== undefined &&
     nextStart - gapStart >= 5 &&
     clock >= gapStart &&
     clock < nextStart
-      ? Math.ceil(nextStart - clock)
+  const introSeconds =
+    lyrics?.synced && lyrics.lines.length > 0 && lyrics.lines[0].time >= 5
+      ? Math.ceil(lyrics.lines[0].time)
       : 0
+  const gapSecondsAfter = (index: number): number => {
+    if (!lyrics?.synced) return 0
+    const line = lyrics.lines[index]
+    const next = lyrics.lines[index + 1]
+    const end = line?.words?.at(-1)?.end
+    if (!line || !next || end === undefined) return 0
+    const span = next.time - end / 1000
+    return span >= 5 ? Math.ceil(span) : 0
+  }
+  const lastLine = lyrics?.lines[lyrics.lines.length - 1]
+  const lastEnd = lastLine?.words?.at(-1)?.end
+  const trackDuration = current.duration > 0 ? current.duration : (audio?.duration ?? 0)
+  const outroEndClock = trackDuration - offsetMs / 1000
+  const outroSpan =
+    lyrics?.synced && lastEnd !== undefined && trackDuration > 0
+      ? outroEndClock - lastEnd / 1000
+      : 0
+  const outroSeconds = outroSpan >= 5 ? Math.ceil(outroSpan) : 0
+  const outroActive =
+    outroSeconds > 0 &&
+    active === (lyrics?.lines.length ?? 0) - 1 &&
+    clock >= (lastEnd ?? 0) / 1000 &&
+    clock < outroEndClock
+  const introRemaining =
+    active < 0 && introSeconds > 0
+      ? Math.max(1, Math.ceil((lyrics?.lines[0]?.time ?? 0) - clock))
+      : 0
+  const interludeRemaining =
+    interlude && nextStart !== undefined ? Math.max(1, Math.ceil(nextStart - clock)) : 0
+  const outroRemaining = outroActive ? Math.max(1, Math.ceil(outroEndClock - clock)) : 0
 
   const center = () => {
     const el = activeRef.current
@@ -707,7 +741,7 @@ export default function PlayerLyricsPanel({
     observer.observe(el)
     observer.observe(box)
     return () => observer.disconnect()
-  }, [active])
+  }, [active, interlude, outroActive])
 
   // saveOffset sends the user's absolute target offset as their vote. The
   // server returns the effective offset on the next lyrics load, so the local
@@ -777,42 +811,80 @@ export default function PlayerLyricsPanel({
       {!lyricsLoading && !lyricsError && (!lyrics || lyrics.lines.length === 0) ? (
         <Typography.Text type="secondary">{t('暂无歌词')}</Typography.Text>
       ) : null}
-      {countdown > 0 && active < 0 && (
-        <span className="lyric-gap">{t('前奏 · {0}s', countdown)}</span>
-      )}
+      {!lyricsLoading && !lyricsError && introSeconds > 0 ? (
+        <div
+          ref={active < 0 ? activeRef : undefined}
+          className={['lyric-line', 'gap-line', 'seekable', active < 0 ? 'active' : ''].join(' ')}
+          onClick={() => seek(0)}
+        >
+          <span className="lyric-gap">
+            {t('前奏 · {0}s', active < 0 && introRemaining > 0 ? introRemaining : introSeconds)}
+          </span>
+        </div>
+      ) : null}
       {!lyricsLoading && !lyricsError && lyrics
-        ? lyrics.lines.map((line, index) => (
-            <div
-              key={`${line.time}-${index}`}
-              ref={index === active ? activeRef : undefined}
-              className={[
-                'lyric-line',
-                line.time >= 0 ? 'seekable' : '',
-                index === active ? 'active' : '',
-              ].join(' ')}
-              style={options?.duet !== false && line.align ? { textAlign: line.align } : undefined}
-              onClick={() => line.time >= 0 && seek(Math.max(0, line.time + offsetMs / 1000))}
-            >
-              {line.texts.map((text, part) => (
-                <div key={part} className={part === 0 ? 'lyric-main' : 'lyric-translation'}>
-                  {options?.karaoke !== false &&
-                  part === 0 &&
-                  activeWords &&
-                  index === active &&
-                  audio ? (
-                    <SungLine words={activeWords} audio={audio} offset={offsetMs} />
-                  ) : (
-                    text
-                  )}
+        ? lyrics.lines.map((line, index) => {
+            const lineActive = index === active && !interlude && !outroActive
+            const gapAfter = gapSecondsAfter(index)
+            const gapActive = index === active && interlude
+            const gapEnd = line.words?.at(-1)?.end
+            return (
+            <Fragment key={`${line.time}-${index}`}>
+              <div
+                ref={lineActive ? activeRef : undefined}
+                className={[
+                  'lyric-line',
+                  line.time >= 0 ? 'seekable' : '',
+                  lineActive ? 'active' : '',
+                ].join(' ')}
+                style={options?.duet !== false && line.align ? { textAlign: line.align } : undefined}
+                onClick={() => line.time >= 0 && seek(Math.max(0, line.time + offsetMs / 1000))}
+              >
+                {line.texts.map((text, part) => (
+                  <div key={part} className={part === 0 ? 'lyric-main' : 'lyric-translation'}>
+                    {options?.karaoke !== false &&
+                    part === 0 &&
+                    activeWords &&
+                    lineActive &&
+                    audio ? (
+                      <SungLine words={activeWords} audio={audio} offset={offsetMs} />
+                    ) : (
+                      text
+                    )}
+                  </div>
+                ))}
+                {options?.duet !== false && line.singerName ? <div className="lyric-singer-name">{line.singerName}</div> : null}
+              </div>
+              {gapAfter > 0 ? (
+                <div
+                  ref={gapActive ? activeRef : undefined}
+                  className={['lyric-line', 'gap-line', 'seekable', gapActive ? 'active' : ''].join(' ')}
+                  onClick={() =>
+                    gapEnd !== undefined && seek(Math.max(0, gapEnd / 1000 + offsetMs / 1000))
+                  }
+                >
+                  <span className="lyric-gap">
+                    {t('间奏 · {0}s', gapActive && interludeRemaining > 0 ? interludeRemaining : gapAfter)}
+                  </span>
                 </div>
-              ))}
-              {options?.duet !== false && line.singerName ? <div className="lyric-singer-name">{line.singerName}</div> : null}
-              {countdown > 0 && index === active && (
-                <span className="lyric-gap">{t('间奏 · {0}s', countdown)}</span>
-              )}
-            </div>
-          ))
+              ) : null}
+            </Fragment>
+            )
+          })
         : null}
+      {!lyricsLoading && !lyricsError && outroSeconds > 0 ? (
+        <div
+          ref={outroActive ? activeRef : undefined}
+          className={['lyric-line', 'gap-line', 'seekable', outroActive ? 'active' : ''].join(' ')}
+          onClick={() =>
+            lastEnd !== undefined && seek(Math.max(0, lastEnd / 1000 + offsetMs / 1000))
+          }
+        >
+          <span className="lyric-gap">
+            {t('尾奏 · {0}s', outroActive && outroRemaining > 0 ? outroRemaining : outroSeconds)}
+          </span>
+        </div>
+      ) : null}
     </>
   )
   return (

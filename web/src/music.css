@@ -414,6 +414,7 @@
 }
 .big-lyrics .lyrics-scroll {
   text-align: left;
+  -webkit-mask-image: linear-gradient(transparent, black 22%, black 76%, transparent);
   mask-image: linear-gradient(transparent, black 22%, black 76%, transparent);
   padding: 0 12px;
   gap: clamp(20px, 3.6vh, 46px);
@@ -456,11 +457,16 @@
 }
 .lyric-gap {
   display: block;
-  font-size: 15px;
-  font-weight: 500;
-  color: #ffffffb0;
-  margin-top: 10px;
+  font-size: 0.8em;
+  font-weight: inherit;
+  color: inherit;
   font-variant-numeric: tabular-nums;
+}
+.big-lyrics .lyric-gap {
+  font-size: 0.55em;
+}
+.big-lyrics .lyric-line.active .lyric-gap {
+  color: #fff;
 }
 .big-lyrics .lyrics-scroll > .ant-typography {
   margin: auto;
@@ -469,22 +475,21 @@
 }
 .big-lyrics .lyrics-scroll .lyric-line {
   flex: none;
+  font-size: 0.86em;
   transform-origin: left center;
   transition:
-    transform 0.5s,
+    font-size 0.4s,
     color 0.4s;
-  transform: scale(0.94);
 }
 .big-lyrics .lyrics-scroll .lyric-line:hover,
 .big-lyrics .lyrics-scroll .lyric-line.active,
 .big-lyrics .lyrics-scroll.plain .lyric-line {
   background: none;
-  transform: none;
+  font-size: 1em;
 }
 .big-lyrics .lyric-line,
 .big-lyrics .lyrics-scroll .lyric-line.active,
 .big-lyrics .lyrics-scroll .lyric-line .lyric-main {
-  font-size: inherit;
   line-height: 1.32;
   letter-spacing: -0.025em;
   color: #ffffff88;
@@ -500,20 +505,24 @@
   display: inline-block;
   max-width: 100%;
   overflow-wrap: anywhere;
-  transition: transform 0.24s;
+  transition:
+    transform 0.24s ease,
+    filter 0.2s ease;
   vertical-align: baseline;
   background: linear-gradient(
     to right,
-    #fff max(0%, calc(var(--fill, 0%) - 5%)),
-    #ffffff66 min(100%, calc(var(--fill, 0%) + 5%))
+    #fff 0%,
+    #fff var(--fill, 0%),
+    #ffffff66 var(--fill-end, 0%),
+    #ffffff66 100%
   );
   background-clip: text;
   -webkit-background-clip: text;
   color: transparent;
 }
 .sung > span.singing {
-  transform: translateY(-0.05em) scale(1.035);
-  filter: drop-shadow(0 1px 9px #fff5);
+  transform: translateY(-0.03em);
+  filter: drop-shadow(0 1px 8px #fff4);
 }
 @media (prefers-reduced-motion: reduce) {
   .immersive-bg {
