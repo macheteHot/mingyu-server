@@ -664,10 +664,14 @@ components:
       type: object
     FMMixResponse:
       properties:
+        aiRecommendationEnabled:
+          type: boolean
         batches:
           items:
             $ref: '#/components/schemas/FMBatchDTO'
           type: array
+        cacheSongs:
+          type: boolean
         created:
           type: string
         discover:
@@ -681,6 +685,8 @@ components:
       required:
         - created
         - discover
+        - aiRecommendationEnabled
+        - cacheSongs
         - batches
         - running
         - starred
@@ -2482,15 +2488,28 @@ components:
       required:
         - name
       type: object
+    UpdatePreferencesRequest:
+      properties:
+        cacheSongs:
+          type:
+            - boolean
+            - "null"
+      required:
+        - cacheSongs
+      type: object
     UserProfile:
       properties:
         admin:
+          type: boolean
+        aiRecommendationEnabled:
           type: boolean
         avatarVersion:
           format: int64
           type:
             - integer
             - "null"
+        cacheSongs:
+          type: boolean
         displayName:
           type: string
         email:
@@ -2512,6 +2531,8 @@ components:
         - hasAvatar
         - avatarVersion
         - needsRebind
+        - aiRecommendationEnabled
+        - cacheSongs
       type: object
   securitySchemes:
     apiKeyAuth:
@@ -4131,7 +4152,7 @@ paths:
       tags:
         - FM
     post:
-      description: 'Performs one FM action on the caller''s current mix: {id, star} stars/unstars a song id present in the current batches (plugin temporary songs queue a library download on star); {discover} persists the AI discovery preference and triggers a refresh; {refresh:true} triggers a refresh. A refresh already running returns 409. Success returns 204.'
+      description: 'Performs one FM action on the caller''s current mix: {id, star} stars/unstars a song id present in the current batches (plugin temporary songs queue a library download on star); {discover} persists the AI discovery preference when the administrator enabled AI recommendations for the caller (403 otherwise) and triggers a refresh; {refresh:true} triggers a refresh. A refresh already running returns 409. Success returns 204.'
       operationId: postPostFM
       requestBody:
         content:
@@ -4159,7 +4180,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Cross-site cookie-authenticated request rejected
+          description: Cross-site cookie-authenticated request rejected, or AI recommendations are disabled for the caller
         "409":
           content:
             application/json:
@@ -4926,6 +4947,54 @@ paths:
         - apiKeyAuth: []
         - cookieAuth: []
       summary: Delete a Passkey
+      tags:
+        - Me
+  /api/v1/me/preferences:
+    patch:
+      description: 'Updates caller-controlled playback preferences. Currently supports {cacheSongs: bool}: when true, the newest FM recommendation batch''s temporary plugin songs are automatically prefetched into the temporary playback cache. Returns the updated user profile.'
+      operationId: patchMePreferences
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePreferencesRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+          description: Updated user profile with preferences
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Malformed JSON body or missing cacheSongs
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Missing or invalid token
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Cross-site cookie-authenticated request rejected
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Could not update preferences
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
+        - cookieAuth: []
+      summary: Update current user playback preferences
       tags:
         - Me
   /api/v1/me/recovery/regenerate:

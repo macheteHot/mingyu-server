@@ -151,6 +151,24 @@ func (s *Store) SetFMDiscovery(ctx context.Context, uid string, enabled bool) er
 	return err
 }
 
+// ResetFM clears the cached recommendation batches and recommendation logs for
+// one user. It is used when an administrator disables AI recommendations so
+// the next read builds a local-only mix immediately.
+func (s *Store) ResetFM(ctx context.Context, uid string, discover bool) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `update fm_mix set discover=?, changed='', batches='[]' where user_id=?`, boolInt(discover), uid); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `delete from fm_log where user_id=?`, uid); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // Publish a whole batch atomically. A simultaneous first read cannot replace
 // another reader's initial mix or overwrite a newer discovery preference.
 func (s *Store) PublishFM(ctx context.Context, uid string, m FMMix, b FMBatch) error {

@@ -67,14 +67,21 @@ type AuthInfo struct {
 }
 
 type UserProfile struct {
-	ID            string `json:"id"`
-	Username      string `json:"username"`
-	DisplayName   string `json:"displayName"`
-	Email         string `json:"email"`
-	Admin         bool   `json:"admin"`
-	HasAvatar     bool   `json:"hasAvatar"`
-	AvatarVersion *int64 `json:"avatarVersion"`
-	NeedsRebind   bool   `json:"needsRebind"`
+	ID                      string `json:"id"`
+	Username                string `json:"username"`
+	DisplayName             string `json:"displayName"`
+	Email                   string `json:"email"`
+	Admin                   bool   `json:"admin"`
+	HasAvatar               bool   `json:"hasAvatar"`
+	AvatarVersion           *int64 `json:"avatarVersion"`
+	NeedsRebind             bool   `json:"needsRebind"`
+	AIRecommendationEnabled bool   `json:"aiRecommendationEnabled"`
+	CacheSongs              bool   `json:"cacheSongs"`
+}
+
+// UpdatePreferencesRequest updates per-user playback preferences.
+type UpdatePreferencesRequest struct {
+	CacheSongs *bool `json:"cacheSongs"`
 }
 
 type AuthExchangeRequest struct {

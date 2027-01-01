@@ -91,6 +91,7 @@ func (s *Server) handlePlayerPlayed(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "cannot save play", 500)
 			return
 		}
+
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

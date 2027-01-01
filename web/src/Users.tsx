@@ -30,6 +30,7 @@ type User = {
   issuer: string
   isAdmin: boolean
   lyricApprovalRequired: boolean
+  aiRecommendationEnabled: boolean
   createdAt: string
   lastLoginAt: string
 }
@@ -101,7 +102,11 @@ export default function Users() {
 
   const patch = async (
     user: User,
-    body: { isAdmin?: boolean; lyricApprovalRequired?: boolean },
+    body: {
+      isAdmin?: boolean
+      lyricApprovalRequired?: boolean
+      aiRecommendationEnabled?: boolean
+    },
     success: string,
   ) => {
     setBusy(user.id)
@@ -281,6 +286,31 @@ export default function Users() {
                   </Typography.Text>
                 </Space>
               ),
+          },
+          {
+            title: t('AI 推荐'),
+            key: 'aiRecommendation',
+            width: 150,
+            render: (_, user) => (
+              <Space size={6}>
+                <Switch
+                  size="small"
+                  checked={Boolean(user.aiRecommendationEnabled)}
+                  loading={busy === user.id}
+                  disabled={busy === user.id}
+                  onChange={(checked) =>
+                    void patch(
+                      user,
+                      { aiRecommendationEnabled: checked },
+                      checked ? t('已允许该用户使用 AI 推荐') : t('已关闭该用户的 AI 推荐'),
+                    )
+                  }
+                />
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {user.aiRecommendationEnabled ? t('已允许') : t('未允许')}
+                </Typography.Text>
+              </Space>
+            ),
           },
           {
             title: t('创建时间'),

@@ -11,16 +11,18 @@ import (
 )
 
 type User struct {
-	ID                    string
-	Issuer                string
-	Subject               string
-	Username              string
-	DisplayName           string
-	Email                 string
-	IsAdmin               bool
-	LyricApprovalRequired bool
-	CreatedAt             string
-	LastLoginAt           string
+	ID                      string
+	Issuer                  string
+	Subject                 string
+	Username                string
+	DisplayName             string
+	Email                   string
+	IsAdmin                 bool
+	LyricApprovalRequired   bool
+	AIRecommendationEnabled bool
+	CacheSongs              bool
+	CreatedAt               string
+	LastLoginAt             string
 }
 
 // ErrNotFound is returned instead of sql.ErrNoRows so callers do not import database/sql.
@@ -58,20 +60,20 @@ func NewID() string {
 
 func (s *Store) UserByUsername(ctx context.Context, username string) (*User, error) {
 	return s.scanUser(s.db.QueryRowContext(ctx,
-		`select id, issuer, subject, username, display_name, email, is_admin, lyric_approval_required, created_at, last_login_at
+		`select id, issuer, subject, username, display_name, email, is_admin, lyric_approval_required, ai_recommendation_enabled, cache_songs, created_at, last_login_at
 		   from user where username = ? collate nocase`, username))
 }
 
 func (s *Store) UserByID(ctx context.Context, id string) (*User, error) {
 	return s.scanUser(s.db.QueryRowContext(ctx,
-		`select id, issuer, subject, username, display_name, email, is_admin, lyric_approval_required, created_at, last_login_at
+		`select id, issuer, subject, username, display_name, email, is_admin, lyric_approval_required, ai_recommendation_enabled, cache_songs, created_at, last_login_at
 		   from user where id = ?`, id))
 }
 
 func (s *Store) scanUser(row *sql.Row) (*User, error) {
 	var u User
-	var isAdmin, approval int
-	err := row.Scan(&u.ID, &u.Issuer, &u.Subject, &u.Username, &u.DisplayName, &u.Email, &isAdmin, &approval, &u.CreatedAt, &u.LastLoginAt)
+	var isAdmin, approval, aiEnabled, cacheSongs int
+	err := row.Scan(&u.ID, &u.Issuer, &u.Subject, &u.Username, &u.DisplayName, &u.Email, &isAdmin, &approval, &aiEnabled, &cacheSongs, &u.CreatedAt, &u.LastLoginAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -80,6 +82,8 @@ func (s *Store) scanUser(row *sql.Row) (*User, error) {
 	}
 	u.IsAdmin = isAdmin != 0
 	u.LyricApprovalRequired = approval != 0
+	u.AIRecommendationEnabled = aiEnabled != 0
+	u.CacheSongs = cacheSongs != 0
 	return &u, nil
 }
 
@@ -232,7 +236,7 @@ func boolInt(b bool) int {
 // Users lists every local account, administrators first.
 func (s *Store) Users(ctx context.Context) ([]User, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`select id, issuer, subject, username, display_name, email, is_admin, lyric_approval_required, created_at, last_login_at
+		`select id, issuer, subject, username, display_name, email, is_admin, lyric_approval_required, ai_recommendation_enabled, cache_songs, created_at, last_login_at
 		   from user order by is_admin desc, username collate nocase`)
 	if err != nil {
 		return nil, err
@@ -241,13 +245,15 @@ func (s *Store) Users(ctx context.Context) ([]User, error) {
 	var out []User
 	for rows.Next() {
 		var u User
-		var admin, approval int
+		var admin, approval, aiEnabled, cacheSongs int
 		if err := rows.Scan(&u.ID, &u.Issuer, &u.Subject, &u.Username, &u.DisplayName,
-			&u.Email, &admin, &approval, &u.CreatedAt, &u.LastLoginAt); err != nil {
+			&u.Email, &admin, &approval, &aiEnabled, &cacheSongs, &u.CreatedAt, &u.LastLoginAt); err != nil {
 			return nil, err
 		}
 		u.IsAdmin = admin != 0
 		u.LyricApprovalRequired = approval != 0
+		u.AIRecommendationEnabled = aiEnabled != 0
+		u.CacheSongs = cacheSongs != 0
 		out = append(out, u)
 	}
 	return out, rows.Err()
@@ -280,6 +286,40 @@ func (s *Store) SetUserAdmin(ctx context.Context, id string, admin bool) error {
 // lyric requests need administrator approval.
 func (s *Store) SetUserLyricApproval(ctx context.Context, id string, required bool) error {
 	res, err := s.db.ExecContext(ctx, `update user set lyric_approval_required = ? where id = ?`, boolInt(required), id)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetUserAIRecommendation configures whether one account may use AI
+// recommendation features. When false, FM only builds local library mixes.
+func (s *Store) SetUserAIRecommendation(ctx context.Context, id string, enabled bool) error {
+	res, err := s.db.ExecContext(ctx, `update user set ai_recommendation_enabled = ? where id = ?`, boolInt(enabled), id)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetUserCacheSongs configures whether the user's played temporary songs are
+// automatically cached into the shared library.
+func (s *Store) SetUserCacheSongs(ctx context.Context, id string, enabled bool) error {
+	res, err := s.db.ExecContext(ctx, `update user set cache_songs = ? where id = ?`, boolInt(enabled), id)
 	if err != nil {
 		return err
 	}

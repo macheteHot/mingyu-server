@@ -16,14 +16,36 @@ const fmSize = 30
 
 // First access never waits on a model or a remote search.
 func (s *Service) FM(ctx context.Context, uid string) (store.FMMix, error) {
+	user, err := s.store.UserByID(ctx, uid)
+	if err != nil {
+		return store.FMMix{}, err
+	}
 	m, err := s.store.FMMix(ctx, uid)
-	if err != nil || len(m.Batches) > 0 {
+	if err != nil {
 		return m, err
+	}
+	// Disabling AI recommendations must drop any existing AI batch immediately.
+	if !user.AIRecommendationEnabled && (m.Discover || (len(m.Batches) > 0 && m.Batches[0].HasLog)) {
+		if err = s.store.ResetFM(ctx, uid, false); err != nil {
+			return m, err
+		}
+		m, err = s.store.FMMix(ctx, uid)
+		if err != nil {
+			return m, err
+		}
+	}
+	if len(m.Batches) > 0 {
+		s.cacheFMBatch(ctx, user, m)
+		return m, nil
 	}
 	if err = s.buildFM(ctx, uid, m); err != nil {
 		return m, err
 	}
-	return s.store.FMMix(ctx, uid)
+	m, err = s.store.FMMix(ctx, uid)
+	if err == nil {
+		s.cacheFMBatch(ctx, user, m)
+	}
+	return m, err
 }
 
 func (s *Service) FMRunning(uid string) bool { _, ok := s.fmRunning.Load(uid); return ok }
@@ -108,6 +130,12 @@ func fmLocal(t store.Track) store.FMSong {
 
 func (s *Service) buildFM(ctx context.Context, uid string, m store.FMMix) error {
 	started := time.Now()
+	user, err := s.store.UserByID(ctx, uid)
+	if err != nil {
+		return err
+	}
+	aiAllowed := user.AIRecommendationEnabled
+	discover := m.Discover && aiAllowed
 	seeds, err := s.store.FMSeeds(ctx, uid)
 	if err != nil {
 		return err
@@ -135,6 +163,9 @@ func (s *Service) buildFM(ctx context.Context, uid string, m store.FMMix) error 
 		}
 	}
 	batch := store.FMBatch{Songs: []store.FMSong{}, Note: "本地推荐"}
+	if m.Discover && !aiAllowed {
+		batch.Note = "管理员未开启 AI 推荐，使用本地推荐"
+	}
 	used := map[string]bool{}
 	add := func(t store.FMSong) {
 		k := fmKey(t.Artist, t.Title)
@@ -144,7 +175,7 @@ func (s *Service) buildFM(ctx context.Context, uid string, m store.FMMix) error 
 		used[t.ID], used[k] = true, true
 		batch.Songs = append(batch.Songs, t)
 	}
-	if m.Discover {
+	if discover {
 		switch {
 		case len(seeds) == 0:
 			batch.Note = "暂无播放或收藏记录，使用本地推荐"
@@ -256,7 +287,7 @@ func (s *Service) buildFM(ctx context.Context, uid string, m store.FMMix) error 
 		batch.Log.Filler = len(batch.Songs) - selected
 		batch.Log.ElapsedMS = time.Since(started).Milliseconds()
 	}
-	if m.Discover && len(batch.Songs) == 0 && len(m.Batches) > 0 && len(m.Batches[0].Songs) > 0 {
+	if discover && len(batch.Songs) == 0 && len(m.Batches) > 0 && len(m.Batches[0].Songs) > 0 {
 		batch.Songs = m.Batches[0].Songs
 		batch.Note = "暂无新推荐，保留上一批歌曲"
 	}

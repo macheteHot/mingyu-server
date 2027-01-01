@@ -17,13 +17,15 @@ func (s *Server) profileForUser(user *store.User) UserProfile {
 		avatarVersion = formatUnixMillisOrEmpty(version)
 	}
 	return UserProfile{
-		ID:            user.ID,
-		Username:      user.Username,
-		DisplayName:   user.DisplayName,
-		Email:         user.Email,
-		Admin:         user.IsAdmin,
-		HasAvatar:     hasAvatar,
-		AvatarVersion: avatarVersion,
+		ID:                      user.ID,
+		Username:                user.Username,
+		DisplayName:             user.DisplayName,
+		Email:                   user.Email,
+		Admin:                   user.IsAdmin,
+		HasAvatar:               hasAvatar,
+		AvatarVersion:           avatarVersion,
+		AIRecommendationEnabled: user.AIRecommendationEnabled,
+		CacheSongs:              user.CacheSongs,
 	}
 }
 
@@ -34,6 +36,49 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	}
 	profile := s.profileForUser(out.user)
 	profile.NeedsRebind = out.needsRebind
+	w.Header().Set("Cache-Control", "private, no-cache")
+	writeJSON(w, http.StatusOK, profile)
+}
+
+// handleMePreferences updates user-controlled playback preferences. Only
+// fields present in the request are changed.
+func (s *Server) handleMePreferences(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodPatch {
+		writeError(w, http.StatusMethodNotAllowed, CodeBadRequest, "PATCH required", nil)
+		return
+	}
+	var req UpdatePreferencesRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, "Invalid JSON body", nil)
+		return
+	}
+	if req.CacheSongs == nil {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, "cacheSongs is required", nil)
+		return
+	}
+	if err := s.store.SetUserCacheSongs(r.Context(), user.ID, *req.CacheSongs); err != nil {
+		if s.log != nil {
+			s.log.Warn("apiv1 update preferences", "user", user.ID, "err", err)
+		}
+		writeError(w, http.StatusInternalServerError, CodeInternalError, "Could not update preferences", nil)
+		return
+	}
+	updated, err := s.store.UserByID(r.Context(), user.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, CodeInternalError, "Could not read profile", nil)
+		return
+	}
+	if *req.CacheSongs && s.online != nil {
+		// Reading FM queues its newest temporary songs for caching immediately
+		// instead of waiting for the next batch refresh.
+		_, _ = s.online.FM(r.Context(), user.ID)
+	}
+	profile := s.profileForUser(updated)
+	profile.NeedsRebind = false
 	w.Header().Set("Cache-Control", "private, no-cache")
 	writeJSON(w, http.StatusOK, profile)
 }

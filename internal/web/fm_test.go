@@ -24,6 +24,9 @@ func TestFMWebPersonalMix(t *testing.T) {
 		t.Fatalf("anonymous: %d", rec.Code)
 	}
 	ctx := t.Context()
+	if err := rig.store.SetUserAIRecommendation(ctx, rig.user.ID, true); err != nil {
+		t.Fatal(err)
+	}
 	song := store.FMSong{Title: "Preview", Source: "example", Prefix: "ex", RemoteID: "abcdefghijk"}
 	pt, err := rig.store.EnsurePluginTrack(ctx, "example", "ex", "abcdefghijk", song.Title, song.Artist, song.Duration)
 	if err != nil {

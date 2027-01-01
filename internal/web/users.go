@@ -12,15 +12,16 @@ import (
 )
 
 type userJSON struct {
-	ID                    string `json:"id"`
-	Username              string `json:"username"`
-	DisplayName           string `json:"displayName"`
-	Email                 string `json:"email"`
-	Issuer                string `json:"issuer"`
-	IsAdmin               bool   `json:"isAdmin"`
-	LyricApprovalRequired bool   `json:"lyricApprovalRequired"`
-	CreatedAt             string `json:"createdAt"`
-	LastLoginAt           string `json:"lastLoginAt"`
+	ID                      string `json:"id"`
+	Username                string `json:"username"`
+	DisplayName             string `json:"displayName"`
+	Email                   string `json:"email"`
+	Issuer                  string `json:"issuer"`
+	IsAdmin                 bool   `json:"isAdmin"`
+	LyricApprovalRequired   bool   `json:"lyricApprovalRequired"`
+	AIRecommendationEnabled bool   `json:"aiRecommendationEnabled"`
+	CreatedAt               string `json:"createdAt"`
+	LastLoginAt             string `json:"lastLoginAt"`
 }
 
 type usersJSON struct {
@@ -107,11 +108,12 @@ func (s *Server) handleUser(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodPatch:
 		var body struct {
-			IsAdmin               *bool `json:"isAdmin"`
-			LyricApprovalRequired *bool `json:"lyricApprovalRequired"`
+			IsAdmin                 *bool `json:"isAdmin"`
+			LyricApprovalRequired   *bool `json:"lyricApprovalRequired"`
+			AIRecommendationEnabled *bool `json:"aiRecommendationEnabled"`
 		}
-		if err := jsonDecode(w, r, 16<<10, &body); err != nil || (body.IsAdmin == nil && body.LyricApprovalRequired == nil) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "isAdmin or lyricApprovalRequired is required"})
+		if err := jsonDecode(w, r, 16<<10, &body); err != nil || (body.IsAdmin == nil && body.LyricApprovalRequired == nil && body.AIRecommendationEnabled == nil) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "isAdmin, lyricApprovalRequired or aiRecommendationEnabled is required"})
 			return
 		}
 		if body.IsAdmin != nil {
@@ -134,6 +136,18 @@ func (s *Server) handleUser(w http.ResponseWriter, r *http.Request) {
 			if err := s.store.SetUserLyricApproval(r.Context(), target.ID, *body.LyricApprovalRequired); err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot update user"})
 				return
+			}
+		}
+		if body.AIRecommendationEnabled != nil {
+			if err := s.store.SetUserAIRecommendation(r.Context(), target.ID, *body.AIRecommendationEnabled); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot update user"})
+				return
+			}
+			if !*body.AIRecommendationEnabled {
+				if err := s.store.ResetFM(r.Context(), target.ID, false); err != nil {
+					writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "cannot reset recommendations"})
+					return
+				}
 			}
 		}
 
@@ -183,7 +197,8 @@ func (s *Server) writeUsers(w http.ResponseWriter, r *http.Request, self *store.
 		out.Users = append(out.Users, userJSON{
 			ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Email: u.Email,
 			Issuer: u.Issuer, IsAdmin: u.IsAdmin, LyricApprovalRequired: u.LyricApprovalRequired,
-			CreatedAt: u.CreatedAt, LastLoginAt: u.LastLoginAt,
+			AIRecommendationEnabled: u.AIRecommendationEnabled,
+			CreatedAt:               u.CreatedAt, LastLoginAt: u.LastLoginAt,
 		})
 	}
 	writeJSON(w, http.StatusOK, out)

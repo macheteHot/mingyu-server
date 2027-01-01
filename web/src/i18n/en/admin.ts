@@ -375,4 +375,8 @@ export const en: Record<string, string> = {
   '无法读取封面补全状态': 'Failed to load cover backfill status',
   '已重置冷却并开始重新补全': 'Cooldowns reset and backfill started',
   '已触发自动补全': 'Automatic backfill triggered',
+  '已允许该用户使用 AI 推荐': 'AI recommendations enabled for this user',
+  '已关闭该用户的 AI 推荐': 'AI recommendations disabled for this user',
+  '已允许': 'Allowed',
+  '未允许': 'Not allowed',
 }

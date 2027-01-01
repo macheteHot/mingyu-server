@@ -27,6 +27,8 @@ import { SmartList } from './Listening'
 type Song = Omit<PlayerSong, 'album' | 'local'> & { album?: string }
 type Mix = {
   discover: boolean
+  aiRecommendationEnabled: boolean
+  cacheSongs: boolean
   running: boolean
   starred: Record<string, boolean>
   batches: { changed: string; note: string; songs: Song[]; hasLog?: boolean }[]
@@ -129,6 +131,22 @@ export default function FM() {
     }
   }
 
+  async function updateCacheSongs(cacheSongs: boolean) {
+    setBusy(true)
+    setError('')
+    try {
+      const profile = await api<{ cacheSongs: boolean }>('/api/v1/me/preferences', {
+        method: 'PATCH',
+        body: JSON.stringify({ cacheSongs }),
+      })
+      setMix((prev) => (prev ? { ...prev, cacheSongs: profile.cacheSongs } : prev))
+    } catch (err) {
+      setError(String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   if (!mix) return error ? <Alert type="error" message={error} /> : <Spin />
   const batch = mix.batches.find((b) => b.changed === selected) ?? mix.batches[0]
   const songs = (batch?.songs || []).map((song) => ({
@@ -151,20 +169,35 @@ export default function FM() {
             alt={t('AI推荐')}
             className="fm-cover"
           />
-          <Flex vertical gap={6} style={{ flex: '1 1 320px' }}>
-            <Space>
+          <Flex vertical gap={8} style={{ flex: '1 1 320px' }}>
+            <Space wrap>
               <Typography.Text strong>{t('AI 发现')}</Typography.Text>
               <Switch
                 aria-label={t('AI 发现')}
                 checked={mix.discover}
-                disabled={busy || mix.running}
+                disabled={busy || mix.running || !mix.aiRecommendationEnabled}
                 onChange={(discover) => void update({ discover }, true)}
+              />
+              {!mix.aiRecommendationEnabled && <Tag>{t('管理员未开启')}</Tag>}
+            </Space>
+            <Typography.Text type="secondary">
+              {mix.aiRecommendationEnabled
+                ? t(
+                    '开启后，模型会根据常听和最近听过的歌曲、歌手、累计播放次数、最近播放日期与收藏状态分析偏好。最近 7 批的推荐日志仅本人可查看。试听不入库，点喜爱或加入普通歌单后下载到共享曲库。',
+                  )
+                : t('管理员尚未为你开启 AI 推荐，当前仅使用本地曲库推荐。')}
+            </Typography.Text>
+            <Space wrap>
+              <Typography.Text strong>{t('缓存歌曲')}</Typography.Text>
+              <Switch
+                aria-label={t('缓存歌曲')}
+                checked={mix.cacheSongs}
+                disabled={busy}
+                onChange={(cacheSongs) => void updateCacheSongs(cacheSongs)}
               />
             </Space>
             <Typography.Text type="secondary">
-              {t(
-                '开启后，模型会根据常听和最近听过的歌曲、歌手、累计播放次数、最近播放日期与收藏状态分析偏好。最近 7 批的推荐日志仅本人可查看。试听不入库，点喜爱或加入普通歌单后下载到共享曲库。',
-              )}
+              {t('开启后，AI 推荐的临时歌曲会自动预先缓存，方便更快播放。')}
             </Typography.Text>
           </Flex>
           <Button

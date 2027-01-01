@@ -537,7 +537,7 @@ func taskMessage(state string) string {
 
 func (s *Store) getUserTx(ctx context.Context, tx *sql.Tx, userID string) (*User, error) {
 	return s.scanUser(tx.QueryRowContext(ctx,
-		`select id, issuer, subject, username, display_name, email, is_admin, lyric_approval_required, created_at, last_login_at
+		`select id, issuer, subject, username, display_name, email, is_admin, lyric_approval_required, ai_recommendation_enabled, cache_songs, created_at, last_login_at
 		   from user where id = ?`, userID))
 }
 

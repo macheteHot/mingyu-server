@@ -156,18 +156,19 @@ type downloadRequest struct {
 }
 
 type Service struct {
-	fmRunning  sync.Map
-	fmSlot     chan struct{}
-	cfg        config.External
-	dataDir    string
-	libraryDir string
-	minFree    int64
-	log        *slog.Logger
-	scanner    *scanner.Scanner
-	ai         *ai.Service
-	store      *store.Store
-	lyrics     *lyric.Service
-	transcoder *transcode.Service
+	fmRunning     sync.Map
+	fmCacheQueued sync.Map
+	fmSlot        chan struct{}
+	cfg           config.External
+	dataDir       string
+	libraryDir    string
+	minFree       int64
+	log           *slog.Logger
+	scanner       *scanner.Scanner
+	ai            *ai.Service
+	store         *store.Store
+	lyrics        *lyric.Service
+	transcoder    *transcode.Service
 
 	sources  map[string]*Chain
 	byPrefix map[string]*Chain

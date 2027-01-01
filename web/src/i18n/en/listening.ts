@@ -96,6 +96,12 @@ export const en: Record<string, string> = {
   'AI推荐': 'AI Picks',
   '无法播放，请检查音源': 'Unable to play. Check the source.',
   'AI 发现': 'AI Discovery',
+  '管理员未开启': 'Disabled by admin',
+  '管理员尚未为你开启 AI 推荐，当前仅使用本地曲库推荐。':
+    'An administrator has not enabled AI recommendations for you; only local library recommendations are used.',
+  '缓存歌曲': 'Cache songs',
+  '开启后，AI 推荐的临时歌曲会自动预先缓存，方便更快播放。':
+    'When enabled, temporary songs recommended by AI are automatically pre-cached for faster playback.',
   '开启后，模型会根据常听和最近听过的歌曲、歌手、累计播放次数、最近播放日期与收藏状态分析偏好。最近 7 批的推荐日志仅本人可查看。试听不入库，点喜爱或加入普通歌单后下载到共享曲库。':
     'When enabled, the model analyzes your preferences from frequently and recently played songs, artists, play counts, last played dates and likes. Only you can view the logs for the last 7 batches. Previews are not added to the library; like a track or add it to a regular playlist to download it to the shared library.',
   '正在更新推荐': 'Updating recommendations',

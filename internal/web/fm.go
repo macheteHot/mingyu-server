@@ -69,6 +69,10 @@ func (s *Server) handleFM(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, 409, map[string]string{"error": "正在更新推荐，请稍后再试"})
 				return
 			}
+			if req.Discover != nil && *req.Discover && !user.AIRecommendationEnabled {
+				writeJSON(w, 403, map[string]string{"error": "管理员未开启该用户的 AI 推荐"})
+				return
+			}
 			if req.Discover != nil {
 				m.Discover = *req.Discover
 				err = s.store.SetFMDiscovery(ctx, uid, m.Discover)
@@ -123,9 +127,12 @@ func (s *Server) handleFM(w http.ResponseWriter, r *http.Request) {
 		}
 		m.Batches[i].Songs = available
 	}
+	m.Discover = m.Discover && user.AIRecommendationEnabled
 	writeJSON(w, 200, struct {
 		store.FMMix
-		Running bool            `json:"running"`
-		Starred map[string]bool `json:"starred"`
-	}{m, running, starred})
+		Running                 bool            `json:"running"`
+		Starred                 map[string]bool `json:"starred"`
+		AIRecommendationEnabled bool            `json:"aiRecommendationEnabled"`
+		CacheSongs              bool            `json:"cacheSongs"`
+	}{m, running, starred, user.AIRecommendationEnabled, user.CacheSongs})
 }

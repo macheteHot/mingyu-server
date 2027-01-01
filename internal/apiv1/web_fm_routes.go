@@ -87,11 +87,13 @@ type FMLogDTO struct {
 
 // FMMixResponse is the Web FM polling payload.
 type FMMixResponse struct {
-	Created  string          `json:"created"`
-	Discover bool            `json:"discover"`
-	Batches  []FMBatchDTO    `json:"batches"`
-	Running  bool            `json:"running"`
-	Starred  map[string]bool `json:"starred"`
+	Created                 string          `json:"created"`
+	Discover                bool            `json:"discover"`
+	AIRecommendationEnabled bool            `json:"aiRecommendationEnabled"`
+	CacheSongs              bool            `json:"cacheSongs"`
+	Batches                 []FMBatchDTO    `json:"batches"`
+	Running                 bool            `json:"running"`
+	Starred                 map[string]bool `json:"starred"`
 }
 
 // FMActionRequest drives FM refresh/discovery and starring one batch entry.
@@ -134,7 +136,7 @@ func webFMRoutes() []RouteSpec {
 			Method:      http.MethodPost,
 			Pattern:     "/api/v1/fm",
 			Summary:     "Update private FM recommendations",
-			Description: "Performs one FM action on the caller's current mix: {id, star} stars/unstars a song id present in the current batches (plugin temporary songs queue a library download on star); {discover} persists the AI discovery preference and triggers a refresh; {refresh:true} triggers a refresh. A refresh already running returns 409. Success returns 204.",
+			Description: "Performs one FM action on the caller's current mix: {id, star} stars/unstars a song id present in the current batches (plugin temporary songs queue a library download on star); {discover} persists the AI discovery preference when the administrator enabled AI recommendations for the caller (403 otherwise) and triggers a refresh; {refresh:true} triggers a refresh. A refresh already running returns 409. Success returns 204.",
 			Tag:         tagFM,
 			Auth:        AuthUser,
 			Handler:     (*Server).handlePostFM,
@@ -143,7 +145,7 @@ func webFMRoutes() []RouteSpec {
 				{Status: http.StatusNoContent, Type: nil, Description: "FM action applied"},
 				{Status: http.StatusBadRequest, Type: ErrorResponse{}, Description: "Malformed JSON body or invalid/unknown FM operation"},
 				{Status: http.StatusUnauthorized, Type: ErrorResponse{}, Description: "Missing or invalid token"},
-				{Status: http.StatusForbidden, Type: ErrorResponse{}, Description: "Cross-site cookie-authenticated request rejected"},
+				{Status: http.StatusForbidden, Type: ErrorResponse{}, Description: "Cross-site cookie-authenticated request rejected, or AI recommendations are disabled for the caller"},
 				{Status: http.StatusConflict, Type: ErrorResponse{}, Description: "FM refresh already running"},
 				{Status: http.StatusInternalServerError, Type: ErrorResponse{}, Description: "FM action failed (source or disk error)"},
 				{Status: http.StatusServiceUnavailable, Type: ErrorResponse{}, Description: "Online FM service unavailable"},
@@ -223,7 +225,9 @@ func fmLogToDTO(l store.FMLog) FMLogDTO {
 
 // buildFMMixResponse enriches a stored FM mix with caller annotations and
 // local library metadata, omitting local-source entries whose track is gone.
-func (s *Server) buildFMMixResponse(ctx context.Context, userID string, m store.FMMix, running bool) (FMMixResponse, error) {
+func (s *Server) buildFMMixResponse(ctx context.Context, user *store.User, m store.FMMix, running bool) (FMMixResponse, error) {
+	userID := user.ID
+	aiAllowed := user.AIRecommendationEnabled
 	ids := make([]string, 0)
 	known := make(map[string]bool)
 	for _, b := range m.Batches {
@@ -272,11 +276,13 @@ func (s *Server) buildFMMixResponse(ctx context.Context, userID string, m store.
 		})
 	}
 	return FMMixResponse{
-		Created:  m.Created,
-		Discover: m.Discover,
-		Batches:  batches,
-		Running:  running,
-		Starred:  starred,
+		Created:                 m.Created,
+		Discover:                m.Discover && aiAllowed,
+		AIRecommendationEnabled: aiAllowed,
+		CacheSongs:              user.CacheSongs,
+		Batches:                 batches,
+		Running:                 running,
+		Starred:                 starred,
 	}, nil
 }
 
@@ -335,7 +341,7 @@ func (s *Server) handleGetFM(w http.ResponseWriter, r *http.Request) {
 			"Could not read FM recommendations", nil)
 		return
 	}
-	resp, err := s.buildFMMixResponse(ctx, uid, m, running)
+	resp, err := s.buildFMMixResponse(ctx, user, m, running)
 	if err != nil {
 		if s.log != nil {
 			s.log.Warn("apiv1 FM annotations/tracks", "user", uid, "err", err)
@@ -388,6 +394,11 @@ func (s *Server) handlePostFM(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if req.Discover != nil {
+			if *req.Discover && !user.AIRecommendationEnabled {
+				writeError(w, http.StatusForbidden, CodeForbidden,
+					"AI recommendations are disabled for this user", nil)
+				return
+			}
 			actionErr = s.store.SetFMDiscovery(ctx, uid, *req.Discover)
 		}
 		if actionErr == nil {

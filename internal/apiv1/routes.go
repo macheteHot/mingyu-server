@@ -116,6 +116,23 @@ func coreRoutes() []RouteSpec {
 			},
 		},
 		{
+			Method:      http.MethodPatch,
+			Pattern:     "/api/v1/me/preferences",
+			Summary:     "Update current user playback preferences",
+			Description: "Updates caller-controlled playback preferences. Currently supports {cacheSongs: bool}: when true, the newest FM recommendation batch's temporary plugin songs are automatically prefetched into the temporary playback cache. Returns the updated user profile.",
+			Tag:         TagMe,
+			Auth:        AuthUser,
+			Handler:     (*Server).handleMePreferences,
+			RequestType: UpdatePreferencesRequest{},
+			ResponseTypes: []ResponseSpec{
+				{Status: http.StatusOK, Type: UserProfile{}, Description: "Updated user profile with preferences"},
+				{Status: http.StatusBadRequest, Type: ErrorResponse{}, Description: "Malformed JSON body or missing cacheSongs"},
+				{Status: http.StatusUnauthorized, Type: ErrorResponse{}, Description: "Missing or invalid token"},
+				{Status: http.StatusForbidden, Type: ErrorResponse{}, Description: "Cross-site cookie-authenticated request rejected"},
+				{Status: http.StatusInternalServerError, Type: ErrorResponse{}, Description: "Could not update preferences"},
+			},
+		},
+		{
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/me/avatar",
 			Summary:     "Current user's avatar JPEG",

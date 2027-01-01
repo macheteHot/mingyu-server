@@ -258,6 +258,7 @@ bitrate fits the requested cap.
 | `POST` | `/api/v1/me/passkeys/finish` | Me | authenticated | Finish adding a Passkey |
 | `POST` | `/api/v1/me/passkeys/start` | Me | authenticated | Start adding a Passkey |
 | `DELETE` | `/api/v1/me/passkeys/{id}` | Me | authenticated | Delete a Passkey |
+| `PATCH` | `/api/v1/me/preferences` | Me | authenticated | Update current user playback preferences |
 | `POST` | `/api/v1/me/recovery/regenerate` | Me | authenticated | Regenerate recovery codes |
 | `GET` | `/api/v1/me/security` | Me | authenticated | Current user's security settings |
 | `GET` | `/api/v1/me/sessions` | Me | authenticated | List login sessions |
@@ -1181,6 +1182,36 @@ Removes a Passkey from the current account. The last usable credential cannot be
 | 401 | Missing or invalid session | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 404 | Passkey not found | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 409 | Would remove the last credential | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+
+#### `PATCH /api/v1/me/preferences`
+
+- **Operation ID:** `patchMePreferences`
+- **Tag:** Me
+- **Auth:** authenticated: bearer token, `X-API-Key`, or same-origin session cookie
+
+**Summary:** Update current user playback preferences
+
+Updates caller-controlled playback preferences. Currently supports {cacheSongs: bool}: when true, the newest FM recommendation batch's temporary plugin songs are automatically prefetched into the temporary playback cache. Returns the updated user profile.
+
+**Parameters:** none.
+
+**Request body** (`application/json`, required)
+
+Schema: [`UpdatePreferencesRequest`](#updatepreferencesrequest)
+
+| Field | Type | Required | Nullable |
+|---|---|---|---|
+| `cacheSongs` | `boolean` | yes | yes |
+
+**Responses**
+
+| Status | Description | Body | Headers |
+|---|---|---|---|
+| 200 | Updated user profile with preferences | [`UserProfile`](#userprofile) (`application/json`) | — |
+| 400 | Malformed JSON body or missing cacheSongs | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 401 | Missing or invalid token | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 500 | Could not update preferences | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 
 #### `POST /api/v1/me/recovery/regenerate`
 
@@ -3190,7 +3221,7 @@ Returns the caller's FM mix with batches, running/starred maps and local-library
 
 **Summary:** Update private FM recommendations
 
-Performs one FM action on the caller's current mix: {id, star} stars/unstars a song id present in the current batches (plugin temporary songs queue a library download on star); {discover} persists the AI discovery preference and triggers a refresh; {refresh:true} triggers a refresh. A refresh already running returns 409. Success returns 204.
+Performs one FM action on the caller's current mix: {id, star} stars/unstars a song id present in the current batches (plugin temporary songs queue a library download on star); {discover} persists the AI discovery preference when the administrator enabled AI recommendations for the caller (403 otherwise) and triggers a refresh; {refresh:true} triggers a refresh. A refresh already running returns 409. Success returns 204.
 
 **Parameters:** none.
 
@@ -3212,7 +3243,7 @@ Schema: [`FMActionRequest`](#fmactionrequest)
 | 204 | FM action applied | — | — |
 | 400 | Malformed JSON body or invalid/unknown FM operation | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 401 | Missing or invalid token | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
-| 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 403 | Cross-site cookie-authenticated request rejected, or AI recommendations are disabled for the caller | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 409 | FM refresh already running | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 500 | FM action failed (source or disk error) | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 503 | Online FM service unavailable | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
@@ -3572,7 +3603,9 @@ Empty collections encode as `[]`.
 
 | Field | Type | Required | Nullable |
 |---|---|---|---|
+| `aiRecommendationEnabled` | `boolean` | yes | no |
 | `batches` | `[]FMBatchDTO` | yes | no |
+| `cacheSongs` | `boolean` | yes | no |
 | `created` | `string` | yes | no |
 | `discover` | `boolean` | yes | no |
 | `running` | `boolean` | yes | no |
@@ -4488,12 +4521,20 @@ Empty collections encode as `[]`.
 |---|---|---|---|
 | `name` | `string` | yes | yes |
 
+### UpdatePreferencesRequest
+
+| Field | Type | Required | Nullable |
+|---|---|---|---|
+| `cacheSongs` | `boolean` | yes | yes |
+
 ### UserProfile
 
 | Field | Type | Required | Nullable |
 |---|---|---|---|
 | `admin` | `boolean` | yes | no |
+| `aiRecommendationEnabled` | `boolean` | yes | no |
 | `avatarVersion` | `integer (int64)` | yes | yes |
+| `cacheSongs` | `boolean` | yes | no |
 | `displayName` | `string` | yes | no |
 | `email` | `string` | yes | no |
 | `hasAvatar` | `boolean` | yes | no |

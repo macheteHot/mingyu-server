@@ -164,6 +164,9 @@ func TestFMMixEnrichmentAndPrivateLog(t *testing.T) {
 	if err := env.store.PublishFM(ctx, env.user.ID, store.FMMix{}, batch); err != nil {
 		t.Fatalf("publish FM: %v", err)
 	}
+	if err := env.store.SetUserAIRecommendation(ctx, env.user.ID, true); err != nil {
+		t.Fatalf("enable AI recommendation: %v", err)
+	}
 	if err := env.store.SetFMDiscovery(ctx, env.user.ID, true); err != nil {
 		t.Fatalf("set discovery: %v", err)
 	}
@@ -298,6 +301,15 @@ func TestFMPostActionsAndValidation(t *testing.T) {
 	rec = env.request(t, http.MethodPost, path, map[string]any{"id": previewID, "star": true}, nil)
 	if rec.Code != http.StatusInternalServerError || env.decodeError(t, rec).Code != CodeInternalError {
 		t.Fatalf("preview star disabled = %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Discovery requires the administrator to enable AI recommendations first.
+	rec = env.request(t, http.MethodPost, path, map[string]any{"discover": true}, nil)
+	if rec.Code != http.StatusForbidden || env.decodeError(t, rec).Code != CodeForbidden {
+		t.Fatalf("discover without permission = %d %s", rec.Code, rec.Body.String())
+	}
+	if err := env.store.SetUserAIRecommendation(ctx, env.user.ID, true); err != nil {
+		t.Fatalf("enable AI recommendation: %v", err)
 	}
 
 	// Discovery preference persists and triggers an async refresh.

@@ -166,6 +166,8 @@ export type V1UserProfile = {
   hasAvatar: boolean
   avatarVersion: number | null
   needsRebind?: boolean
+  aiRecommendationEnabled?: boolean
+  cacheSongs?: boolean
 }
 
 export type V1ServerInfo = {

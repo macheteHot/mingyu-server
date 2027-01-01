@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/macheteHot/mingyu-server/internal/auth"
+	"github.com/macheteHot/mingyu-server/internal/store"
 )
 
 func TestProvisionAndManageTokens(t *testing.T) {
@@ -151,5 +152,43 @@ func TestUserManagement(t *testing.T) {
 	}
 	if _, err := rig.store.UserByID(context.Background(), bob.ID); err == nil {
 		t.Fatal("bob still exists")
+	}
+}
+
+func TestAdminUserAIRecommendationToggle(t *testing.T) {
+	rig := newPlaylistTestRig(t)
+	ctx := t.Context()
+	bob, err := rig.store.EnsureDevUser(ctx, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.store.PublishFM(ctx, bob.ID, store.FMMix{}, store.FMBatch{Songs: []store.FMSong{{ID: "so-1", Title: "AI", Source: "local"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.store.SetFMDiscovery(ctx, bob.ID, true); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := rig.do(t, http.MethodPatch, "/api/admin/users/"+bob.ID, bytes.NewBufferString(`{"aiRecommendationEnabled":true}`), "application/json")
+	if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte(`"aiRecommendationEnabled":true`)) {
+		t.Fatalf("enable AI = %d %s", rec.Code, rec.Body.String())
+	}
+	updated, err := rig.store.UserByID(ctx, bob.ID)
+	if err != nil || !updated.AIRecommendationEnabled {
+		t.Fatalf("user after enable = %+v err=%v", updated, err)
+	}
+
+	// Disabling clears the cached batches and turns discovery off immediately.
+	rec = rig.do(t, http.MethodPatch, "/api/admin/users/"+bob.ID, bytes.NewBufferString(`{"aiRecommendationEnabled":false}`), "application/json")
+	if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte(`"aiRecommendationEnabled":false`)) {
+		t.Fatalf("disable AI = %d %s", rec.Code, rec.Body.String())
+	}
+	updated, err = rig.store.UserByID(ctx, bob.ID)
+	if err != nil || updated.AIRecommendationEnabled {
+		t.Fatalf("user after disable = %+v err=%v", updated, err)
+	}
+	mix, err := rig.store.FMMix(ctx, bob.ID)
+	if err != nil || mix.Discover || len(mix.Batches) != 0 {
+		t.Fatalf("FM after disable = %+v err=%v", mix, err)
 	}
 }

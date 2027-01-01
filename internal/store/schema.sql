@@ -12,7 +12,9 @@ CREATE TABLE IF NOT EXISTS user (
     is_admin      integer not null default 0,
     created_at    text not null default '',
     last_login_at text not null default ''
-, lyric_approval_required integer not null default 1);
+, lyric_approval_required integer not null default 1
+, ai_recommendation_enabled integer not null default 0
+, cache_songs integer not null default 0);
 
 -- table user_token
 CREATE TABLE IF NOT EXISTS user_token (
