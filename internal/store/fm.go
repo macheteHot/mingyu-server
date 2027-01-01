@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"time"
 )
 
 const FMName = "AI推荐"
@@ -211,7 +212,10 @@ func (s *Store) FMHasActivitySince(ctx context.Context, uid, since string) (bool
 
 // Merge scrobbles submitted under an online reference and its local ID.
 // Reserve half the sample for repeat listens; fill the rest by recent activity.
+// Tracks with play or star activity in the last 3 days are selected first, and
+// listening metrics prefer that same window because it reflects current taste.
 func (s *Store) FMSeeds(ctx context.Context, uid string) ([]FMSeed, error) {
+	recent := time.Now().UTC().Add(-72 * time.Hour).Format(time.RFC3339)
 	rows, err := s.db.QueryContext(ctx, `with history as (
  select coalesce(t.id,p.id) id,coalesce(t.title,p.title) title,coalesce(nullif(t.artist_credit,''),ar.name,p.artist,'') artist,
  sum(a.play_count) plays,max(a.starred_at) starred,max(a.last_played_at) played
@@ -224,27 +228,49 @@ func (s *Store) FMSeeds(ctx context.Context, uid string) ([]FMSeed, error) {
  left join plugin_track p on p.id=a.item_id where a.user_id=? and a.item_type='track'
  and (t.id is not null or p.id is not null) and (a.starred_at<>'' or a.play_count>0)
  group by coalesce(t.id,p.id)
+ ), event_activity as (
+ select coalesce(t.id,p.id) id,max(e.played_at) last_event
+ from playback_events e
+ left join source_prefix spx on instr(e.song_id,':')>0 and spx.prefix=substr(e.song_id,1,instr(e.song_id,':')-1)
+ left join track t on t.id=case
+ when spx.origin_type is not null then (select id from track where origin_type<>'' and origin_type=spx.origin_type and origin_id=substr(e.song_id,instr(e.song_id,':')+1))
+ else e.song_id end
+ left join plugin_track p on p.id=e.song_id
+ where e.user_id=? and coalesce(t.id,p.id) is not null
+ group by coalesce(t.id,p.id)
  ), ranked as (
- select *,max(played,starred) activity,row_number() over (order by plays desc,max(played,starred) desc,id) freq from history
+ select h.*,coalesce(ea.last_event,'') last_event,
+   max(h.played,h.starred,coalesce(ea.last_event,'')) activity,
+   row_number() over (order by h.plays desc,max(h.played,h.starred,coalesce(ea.last_event,'')) desc,h.id) freq
+ from history h left join event_activity ea on ea.id=h.id
  ), selected as (
- select * from ranked order by (freq<=20 and plays>1) desc,activity desc,id limit 40
- ), listening as (
- select e.song_id,
-   avg(case
+ select * from ranked order by (julianday(activity) >= julianday(?)) desc,(freq<=20 and plays>1) desc,activity desc,id limit 40
+ ), playback as (
+ select e.song_id,e.completed,e.listened_ms,
+   julianday(e.played_at) >= julianday(?) recent,
+   case
      when coalesce(tr.duration, pv.duration, 0) > 0 then
        min(cast(e.listened_ms as real) / (coalesce(tr.duration, pv.duration, 0) * 1000.0), 1.0)
-     when e.completed <> 0 then 1.0 else 0.0 end) ratio,
-   sum(case when e.completed <> 0 then 1 else 0 end) completed,
-   cast(coalesce(avg(e.listened_ms), 0) / 1000.0 as integer) avg_sec
+     when e.completed <> 0 then 1.0 else 0.0 end ratio
  from playback_events e
  left join track tr on tr.id = e.song_id
  left join plugin_track pv on pv.id = e.song_id
  where e.user_id = ?
- group by e.song_id
- ) select s.title,s.artist,s.plays,s.starred<>'',substr(s.played,1,10),
+ ), listening as (
+ select song_id,
+   case when sum(case when recent then 1 else 0 end) > 0
+     then avg(case when recent then ratio end) else avg(ratio) end ratio,
+   case when sum(case when recent then 1 else 0 end) > 0
+     then sum(case when recent and completed <> 0 then 1 else 0 end)
+     else sum(case when completed <> 0 then 1 else 0 end) end completed,
+   cast(case when sum(case when recent then 1 else 0 end) > 0
+     then coalesce(avg(case when recent then listened_ms end), 0)
+     else coalesce(avg(listened_ms), 0) end / 1000.0 as integer) avg_sec
+ from playback group by song_id
+ ) select s.title,s.artist,s.plays,s.starred<>'',substr(max(s.played,s.last_event),1,10),
    coalesce(l.ratio,0),coalesce(l.completed,0),coalesce(l.avg_sec,0)
  from selected s left join listening l on l.song_id=s.id
- order by s.activity desc,s.id`, uid, uid)
+ order by s.activity desc,s.id`, uid, uid, recent, recent, uid)
 	if err != nil {
 		return nil, err
 	}

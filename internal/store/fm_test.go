@@ -43,6 +43,58 @@ func TestFMFrequentAndRecentSeeds(t *testing.T) {
 	}
 }
 
+func TestFMSeedRecentWindow(t *testing.T) {
+	ctx := t.Context()
+	s := newTestStore(t)
+	lib := seedLibrary(t, s)
+	seedUser(t, s, "a", "alice")
+	if _, err := s.UpsertTrack(ctx, Track{ID: "so-recent", Title: "Recent", LibraryID: int(lib), Duration: 100, DownloadState: "done"}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if _, err := s.RecordScrobbleV1(ctx, "a", "old", "so-recent", true, now.Add(-10*24*time.Hour), 100000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RecordScrobbleV1(ctx, "a", "new", "so-recent", false, now.Add(-time.Hour), 20000); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 45 {
+		id := fmt.Sprintf("old-%d", i)
+		if _, err := s.UpsertTrack(ctx, Track{ID: id, Title: id, LibraryID: int(lib), DownloadState: "done"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.RecordPlay(ctx, "a", id, now.Add(-10*24*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.UpsertTrack(ctx, Track{ID: "so-new", Title: "New", LibraryID: int(lib), DownloadState: "done"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordPlay(ctx, "a", "so-new", now); err != nil {
+		t.Fatal(err)
+	}
+	seeds, err := s.FMSeeds(ctx, "a")
+	if err != nil || len(seeds) != 40 {
+		t.Fatalf("seeds %d %v", len(seeds), err)
+	}
+	foundRecent, foundNew := false, false
+	for _, seed := range seeds {
+		switch seed.Title {
+		case "Recent":
+			foundRecent = true
+			if seed.PlayCount != 1 || seed.CompletedPlays != 0 || seed.AvgListenedSec != 20 ||
+				seed.ListenRatio < 0.19 || seed.ListenRatio > 0.21 {
+				t.Fatalf("recent metrics = %+v", seed)
+			}
+		case "New":
+			foundNew = true
+		}
+	}
+	if !foundRecent || !foundNew {
+		t.Fatalf("recent seeds missing: recent=%v new=%v", foundRecent, foundNew)
+	}
+}
+
 func TestFMHasActivitySince(t *testing.T) {
 	ctx := t.Context()
 	s := newTestStore(t)

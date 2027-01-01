@@ -81,7 +81,11 @@ func (s *Service) RunFM(ctx context.Context) {
 			// recommendations, so wait until the user has listened or starred
 			// something since the current batch was built.
 			active, err := s.store.FMHasActivitySince(ctx, u.ID, m.Batches[0].Changed)
-			if err != nil || !active {
+			if err != nil {
+				s.log.Warn("FM activity check failed", "user", u.ID, "err", err)
+				continue
+			}
+			if !active {
 				continue
 			}
 			s.RefreshFM(ctx, u.ID)
