@@ -1,9 +1,41 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Alert, App, Button, Card, Flex, Input, Space, Switch, Tag, Typography } from 'antd'
+import {
+  Alert,
+  App,
+  Button,
+  Card,
+  Flex,
+  Input,
+  InputNumber,
+  Modal,
+  Select,
+  Space,
+  Switch,
+  Tag,
+  Typography,
+} from 'antd'
 import { ReloadOutlined } from '@ant-design/icons'
 import { ApiError, api } from './api'
 import { useT } from './i18n'
 import { capabilityLabel } from './pluginCapabilities'
+
+type ConfigOption = {
+  value: string
+  label?: string
+}
+
+type ConfigField = {
+  key: string
+  label: string
+  type: 'text' | 'password' | 'number' | 'select' | 'boolean'
+  required?: boolean
+  default?: unknown
+  options?: ConfigOption[]
+  min?: number
+  max?: number
+  placeholder?: string
+  help?: string
+}
 
 type PluginInfo = {
   id: string
@@ -16,6 +48,10 @@ type PluginInfo = {
   capabilities: string[]
   urlPatterns?: string[]
   settingsUrl?: string
+  configSchema?: ConfigField[]
+  config?: Record<string, unknown>
+  configSecrets?: string[]
+  missingConfig?: string[]
   healthy: boolean
   status?: string
   error?: string
@@ -33,6 +69,51 @@ export default function Plugins() {
   const [checking, setChecking] = useState('')
   const [toggling, setToggling] = useState('')
   const [refreshing, setRefreshing] = useState(false)
+  const [configTarget, setConfigTarget] = useState<PluginInfo | null>(null)
+  const [configValues, setConfigValues] = useState<Record<string, unknown>>({})
+  const [configSecrets, setConfigSecrets] = useState<Record<string, string>>({})
+  const [configError, setConfigError] = useState('')
+  const [configBusy, setConfigBusy] = useState(false)
+
+  const openConfig = (p: PluginInfo) => {
+    const values: Record<string, unknown> = {}
+    for (const field of p.configSchema || []) {
+      if (field.type === 'password') continue
+      const saved = p.config?.[field.key]
+      if (saved !== undefined) values[field.key] = saved
+      else if (field.default !== undefined) values[field.key] = field.default
+      else if (field.type === 'boolean') values[field.key] = false
+    }
+    setConfigTarget(p)
+    setConfigValues(values)
+    setConfigSecrets({})
+    setConfigError('')
+  }
+
+  const saveConfig = async () => {
+    if (!configTarget) return
+    const payload: Record<string, unknown> = { ...configValues }
+    for (const field of configTarget.configSchema || []) {
+      if (field.type !== 'password') continue
+      const secret = configSecrets[field.key]
+      if (secret) payload[field.key] = secret
+    }
+    setConfigBusy(true)
+    setConfigError('')
+    try {
+      const res = await api<{ plugin: PluginInfo; plugins: PluginInfo[] }>(
+        `/api/admin/plugins/${encodeURIComponent(configTarget.id)}/config`,
+        { method: 'POST', body: JSON.stringify({ config: payload }) },
+      )
+      setPlugins(res.plugins || [])
+      message.success(t('插件配置已保存'))
+      setConfigTarget(null)
+    } catch (err) {
+      setConfigError(err instanceof ApiError ? err.message : t('保存插件配置失败'))
+    } finally {
+      setConfigBusy(false)
+    }
+  }
 
   const load = useCallback(async () => {
     try {
@@ -177,8 +258,8 @@ export default function Plugins() {
                 <Space wrap>
                   <Typography.Text strong>{p.label || p.id}</Typography.Text>
                   <Typography.Text code>{p.prefix}:</Typography.Text>
-                  <Tag color={p.healthy ? 'green' : 'red'}>
-                    {p.healthy ? t('正常') : t('不可用')}
+                  <Tag color={p.status === 'needs_config' ? 'orange' : p.healthy ? 'green' : 'red'}>
+                    {p.status === 'needs_config' ? t('待配置') : p.healthy ? t('正常') : t('不可用')}
                   </Tag>
                   {p.enabled ? null : <Tag>{t('已停用')}</Tag>}
                   {p.capabilities.map((c) => (
@@ -194,6 +275,14 @@ export default function Plugins() {
                 </Space>
               </Flex>
               <Space wrap>
+                {p.configSchema?.length ? (
+                  <Button
+                    type={p.status === 'needs_config' ? 'primary' : 'default'}
+                    onClick={() => openConfig(p)}
+                  >
+                    {t('配置')}
+                  </Button>
+                ) : null}
                 {p.settingsUrl ? (
                   <Button href={`/plugins/${encodeURIComponent(p.id)}/`} target="_blank" rel="noreferrer">
                     {t('打开设置')}
@@ -219,6 +308,27 @@ export default function Plugins() {
             <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 8 }}>
               {p.baseUrl} · health: {p.baseUrl}/v1/health
             </Typography.Text>
+            {p.status === 'needs_config' ? (
+              <Alert
+                type="warning"
+                showIcon
+                style={{ marginTop: 8 }}
+                message={
+                  p.configSchema?.length
+                    ? p.missingConfig?.length
+                      ? t('插件缺少必填配置：{0}', p.missingConfig.join('、'))
+                      : t('插件配置不完整，请填写后保存。')
+                    : t('插件声明缺少配置，请检查部署配置文件或环境变量')
+                }
+                action={
+                  p.configSchema?.length ? (
+                    <Button size="small" type="primary" onClick={() => openConfig(p)}>
+                      {t('去配置')}
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ) : null}
             {p.error ? <Alert type="warning" showIcon message={p.error} style={{ marginTop: 8 }} /> : null}
           </Card>
         ))}
@@ -259,6 +369,90 @@ export default function Plugins() {
 
         {error ? <Alert type="error" showIcon message={error} /> : null}
       </Flex>
+
+      <Modal
+        open={Boolean(configTarget)}
+        title={configTarget ? t('插件配置 · {0}', configTarget.label || configTarget.id) : ''}
+        onCancel={() => {
+          if (!configBusy) setConfigTarget(null)
+        }}
+        onOk={() => void saveConfig()}
+        okText={t('保存')}
+        cancelText={t('取消')}
+        confirmLoading={configBusy}
+        cancelButtonProps={{ disabled: configBusy }}
+        destroyOnHidden
+      >
+        <Flex vertical gap={14} style={{ marginTop: 8 }}>
+          {configError ? <Alert type="error" showIcon message={configError} /> : null}
+          {(configTarget?.configSchema || []).map((field) => {
+            const secretSet = Boolean(configTarget?.configSecrets?.includes(field.key))
+            const value = configValues[field.key]
+            return (
+              <Flex vertical gap={4} key={field.key}>
+                <Typography.Text>
+                  {field.label}
+                  {field.required ? <span style={{ color: '#ff4d4f' }}> *</span> : null}
+                </Typography.Text>
+                {field.type === 'password' ? (
+                  <Input.Password
+                    value={configSecrets[field.key] ?? ''}
+                    placeholder={secretSet ? t('已设置，留空保持不变') : field.placeholder}
+                    onChange={(e) =>
+                      setConfigSecrets((prev) => ({ ...prev, [field.key]: e.target.value }))
+                    }
+                  />
+                ) : field.type === 'number' ? (
+                  <InputNumber
+                    style={{ width: '100%' }}
+                    value={value === undefined || value === null ? null : Number(value)}
+                    min={field.min}
+                    max={field.max}
+                    placeholder={field.placeholder}
+                    onChange={(next) =>
+                      setConfigValues((prev) => ({ ...prev, [field.key]: next }))
+                    }
+                  />
+                ) : field.type === 'select' ? (
+                  <Select
+                    value={value === undefined ? undefined : String(value)}
+                    placeholder={field.placeholder}
+                    allowClear={!field.required}
+                    options={(field.options || []).map((opt) => ({
+                      value: opt.value,
+                      label: opt.label || opt.value,
+                    }))}
+                    onChange={(next) =>
+                      setConfigValues((prev) => ({ ...prev, [field.key]: next }))
+                    }
+                  />
+                ) : field.type === 'boolean' ? (
+                  <Switch
+                    checked={Boolean(value)}
+                    onChange={(checked) =>
+                      setConfigValues((prev) => ({ ...prev, [field.key]: checked }))
+                    }
+                  />
+                ) : (
+                  <Input
+                    value={value === undefined || value === null ? '' : String(value)}
+                    placeholder={field.placeholder}
+                    spellCheck={false}
+                    onChange={(e) =>
+                      setConfigValues((prev) => ({ ...prev, [field.key]: e.target.value }))
+                    }
+                  />
+                )}
+                {field.help ? (
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    {field.help}
+                  </Typography.Text>
+                ) : null}
+              </Flex>
+            )
+          })}
+        </Flex>
+      </Modal>
     </Card>
   )
 }

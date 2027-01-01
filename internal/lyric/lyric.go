@@ -150,6 +150,7 @@ type Service struct {
 	// pluginMu guards pluginProviders contributed by HTTP plugins.
 	pluginMu        sync.RWMutex
 	pluginProviders []Provider
+	pluginKey       []byte
 
 	// writeMu serializes every lyric/content sidecar write so admin uploads,
 	// matcher results, sidecar imports and background generation can never

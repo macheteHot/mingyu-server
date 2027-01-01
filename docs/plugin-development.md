@@ -8,7 +8,10 @@ contract is in [plugin-protocol.md](plugin-protocol.md).
 A plugin is an independent HTTP service. It can be written in any language and
 deployed separately from the core. The core:
 
-- fetches `GET /v1/manifest` to discover identity, capabilities and URL patterns
+- fetches `GET /v1/manifest` to discover identity, capabilities, URL patterns
+  and `config_schema`
+- renders the admin config form when `config_schema` is declared and injects
+  the saved values with `POST /v1/init`
 - requires `GET /v1/health` to be healthy before enabling the plugin
 - calls only the endpoints declared in `capabilities`
 - owns caching (link metadata, temporary playback, transcodes and covers), rate
@@ -30,7 +33,12 @@ callbacks. Plugins never share a database or filesystem with the core.
 5. Implement the endpoints for the capabilities you declare.
 6. Declare `url_patterns` if the plugin accepts pasted URLs.
 7. Return protocol errors as JSON with correct HTTP status codes.
-8. Optionally serve a settings page and declare `settings_url`.
+8. If you declare `config_schema`, implement `POST /v1/init`, return HTTP 428
+   `not_initialized` on capability calls before init, and report
+   `{"ok": false, "reason": "uninitialized"}` from `/v1/health` until
+   initialized. Store the config in memory only.
+9. Optionally serve a settings page and declare `settings_url` (not needed when
+   using `config_schema`).
 
 ## 3. Manifest
 
@@ -43,11 +51,21 @@ callbacks. Plugins never share a database or filesystem with the core.
   "aliases": ["mysrc"],
   "capabilities": ["source.search", "source.meta", "source.stream", "source.thumbnail"],
   "url_patterns": ["example.com", "*.example.net"],
-  "settings_url": "/ui"
+  "settings_url": "/ui",
+  "config_schema": [
+    {"key": "cookie", "label": "Cookie", "type": "password", "required": true},
+    {"key": "region", "label": "Region", "type": "select", "default": "cn",
+     "options": [{"value": "cn", "label": "China"}, {"value": "overseas", "label": "Overseas"}]}
+  ]
 }
 ```
 
 Rules:
+
+- `config_schema` is a flat array supporting `key`, `label`, `type` (`text`,
+  `password`, `number`, `select`, `boolean`), `required`, `default`, `options`,
+  `min`/`max`, `placeholder` and `help`. Plugins without it configure themselves
+  from deployment files/environment or `settings_url`.
 
 - `id`, `prefix` and every alias must be globally unique among installed plugins.
 - `prefix` must be lowercase alphanumeric.
@@ -190,6 +208,7 @@ Non-2xx responses use:
 | `invalid_request` | 400 | surface error |
 | `auth_required` | 401/403 | hint: login required |
 | `not_found` | 404 | hint / fallback |
+| `not_initialized` | 428 | core runs `/v1/init` and retries once when config is complete |
 | `rate_limited` | 429 | cooldown, optional `retry_after` seconds |
 | `unavailable` | 503 | transient hint, retry later |
 | `unsupported` | 501 | capability declined |
@@ -206,15 +225,28 @@ meta / lyrics ~15s, metadata ~10s, artist.avatar ~10s, lyrics generation up to
 10 minutes; stream can run until the download timeout). Respect cancellation of
 the incoming request and stop upstream work when the client disconnects.
 
+### Configuration injection (`/v1/init`)
+
+`POST /v1/init` receives `{"config": {...}}` once the core has a complete
+config for a plugin declaring `config_schema`. Respond `200 {"ok": true}`, or
+`400` + `invalid_request` (optionally with `fields`) when the config is invalid.
+The call is idempotent and replaces the in-memory config; the plugin must not
+persist it. Before init, capability endpoints return HTTP 428 with
+`{"error": {"code": "not_initialized", "message": "..."}}`.
+
 ### Health check
 
 `GET /v1/health` must return `200` with `{"ok": true}` (and optionally a
-`version` string). Any failure, non-200, or `{"ok": false}` marks the plugin
-unavailable and excludes its capabilities; no custom health URL is supported.
+`version` string). Before `/v1/init` has delivered a config, return
+`{"ok": false, "reason": "uninitialized"}`. Any failure, non-200, or other
+`{"ok": false}` marks the plugin unavailable and excludes its capabilities; no
+custom health URL is supported.
 
 ## 7. Settings page (optional)
 
 Declare `settings_url` (e.g. `"/ui"`) if the plugin needs its own admin page.
+This is intended for complex plugins without `config_schema` (for example ones
+configured from deployment files).
 
 - The core exposes it at `/plugins/<id>/...` after admin authentication and
   reverse-proxies it to `<base_url><settings_url>/...` while injecting the

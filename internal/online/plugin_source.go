@@ -21,26 +21,32 @@ import (
 )
 
 type pluginRuntime struct {
-	cfg      plugin.Config
-	manifest plugin.Manifest
-	err      error
-	source   *pluginSource
+	cfg           plugin.Config
+	manifest      plugin.Manifest
+	err           error
+	needsConfig   bool
+	missingConfig []string
+	source        *pluginSource
 }
 
 type PluginInfo struct {
-	ID           string   `json:"id"`
-	Label        string   `json:"label"`
-	Prefix       string   `json:"prefix"`
-	Aliases      []string `json:"aliases,omitempty"`
-	BaseURL      string   `json:"baseUrl"`
-	TokenSet     bool     `json:"tokenSet"`
-	Enabled      bool     `json:"enabled"`
-	Capabilities []string `json:"capabilities"`
-	URLPatterns  []string `json:"urlPatterns,omitempty"`
-	SettingsURL  string   `json:"settingsUrl,omitempty"`
-	Healthy      bool     `json:"healthy"`
-	Status       string   `json:"status,omitempty"`
-	Error        string   `json:"error,omitempty"`
+	ID            string               `json:"id"`
+	Label         string               `json:"label"`
+	Prefix        string               `json:"prefix"`
+	Aliases       []string             `json:"aliases,omitempty"`
+	BaseURL       string               `json:"baseUrl"`
+	TokenSet      bool                 `json:"tokenSet"`
+	Enabled       bool                 `json:"enabled"`
+	Capabilities  []string             `json:"capabilities"`
+	URLPatterns   []string             `json:"urlPatterns,omitempty"`
+	SettingsURL   string               `json:"settingsUrl,omitempty"`
+	ConfigSchema  []plugin.ConfigField `json:"configSchema,omitempty"`
+	Config        map[string]any       `json:"config,omitempty"`
+	ConfigSecrets []string             `json:"configSecrets,omitempty"`
+	MissingConfig []string             `json:"missingConfig,omitempty"`
+	Healthy       bool                 `json:"healthy"`
+	Status        string               `json:"status,omitempty"`
+	Error         string               `json:"error,omitempty"`
 }
 
 type pluginSource struct {
@@ -456,7 +462,9 @@ func (s *Service) ReloadPlugins(ctx context.Context) {
 			rt := &pluginRuntime{cfg: cfg}
 			discoverCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
-			m, mErr := pluginClientFor(discoverCtx, s, cfg).Manifest(discoverCtx)
+			manifestCfg := cfg
+			manifestCfg.Config = nil
+			m, mErr := pluginClientFor(discoverCtx, s, manifestCfg).Manifest(discoverCtx)
 			if mErr != nil {
 				rt.err = mErr
 			} else {
@@ -464,11 +472,14 @@ func (s *Service) ReloadPlugins(ctx context.Context) {
 				if cfg.ID != "" && m.ID != cfg.ID {
 					rt.err = fmt.Errorf("manifest id %q does not match configured id %q", m.ID, cfg.ID)
 				} else {
-					healthCtx, healthCancel := context.WithTimeout(ctx, 5*time.Second)
-					if hErr := pluginClientFor(healthCtx, s, cfg).Health(healthCtx); hErr != nil {
-						rt.err = fmt.Errorf("health check failed: %w", hErr)
+					runCfg, needs, missing, pErr := s.preparePluginConfig(ctx, cfg, m)
+					rt.cfg = runCfg
+					if pErr != nil {
+						rt.err = pErr
+					} else if needs {
+						rt.needsConfig = true
+						rt.missingConfig = missing
 					}
-					healthCancel()
 				}
 			}
 			mu.Lock()
@@ -489,7 +500,7 @@ func (s *Service) ReloadPlugins(ctx context.Context) {
 			continue
 		}
 		m := rt.manifest
-		if rt.err != nil {
+		if rt.err != nil || rt.needsConfig {
 			continue
 		}
 		if usedNames[strings.ToLower(m.ID)] {
@@ -608,6 +619,10 @@ func (s *Service) ReloadPlugins(ctx context.Context) {
 			if s.log != nil {
 				s.log.Warn("plugin unavailable", "plugin", id, "err", rt.err)
 			}
+		} else if rt.needsConfig {
+			if s.log != nil {
+				s.log.Info("plugin needs config", "plugin", id, "missing", rt.missingConfig)
+			}
 		} else {
 			s.logPlugin("plugin loaded", "plugin", rt.manifest.ID, "label", rt.manifest.Label,
 				"prefix", rt.manifest.Prefix, "capabilities", rt.manifest.Capabilities)
@@ -621,31 +636,7 @@ func (s *Service) PluginInfos() []PluginInfo {
 	defer s.pluginMu.RUnlock()
 	out := make([]PluginInfo, 0, len(s.pluginRuntimes))
 	for _, rt := range s.pluginRuntimes {
-		info := PluginInfo{
-			ID:           rt.cfg.ID,
-			BaseURL:      rt.cfg.BaseURL,
-			TokenSet:     rt.cfg.Token != "",
-			Enabled:      rt.cfg.Enabled,
-			Label:        rt.cfg.ID,
-			Capabilities: []string{},
-		}
-		if rt.manifest.ID != "" {
-			info.ID = rt.manifest.ID
-			info.Label = rt.manifest.Label
-			info.Prefix = rt.manifest.Prefix
-			info.Aliases = rt.manifest.Aliases
-			info.Capabilities = rt.manifest.Capabilities
-			info.URLPatterns = rt.manifest.URLPatterns
-			info.SettingsURL = rt.manifest.SettingsURL
-		}
-		if rt.err != nil {
-			info.Error = rt.err.Error()
-			info.Status = "error"
-		} else {
-			info.Healthy = true
-			info.Status = "ok"
-		}
-		out = append(out, info)
+		out = append(out, s.pluginInfoFor(rt))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
@@ -740,6 +731,14 @@ func (s *Service) UpsertPlugin(ctx context.Context, editID, baseURL, token strin
 		return PluginInfo{}, fmt.Errorf("manifest id %q does not match edited plugin %q", m.ID, editID)
 	}
 	candidate.ID = m.ID
+	// Preserve previously saved config_schema values when editing connection
+	// details; unknown keys are ignored when the schema changes.
+	for i := range configs {
+		if configs[i].ID == candidate.ID {
+			candidate.Config = configs[i].Config
+			break
+		}
+	}
 	// Reject conflicts with other installed plugins.
 	usedNames := map[string]bool{"local": true, "hint": true}
 	usedPrefixes := map[string]bool{}
@@ -748,7 +747,7 @@ func (s *Service) UpsertPlugin(ctx context.Context, editID, baseURL, token strin
 			continue
 		}
 		rt := s.pluginRuntime(cfg.ID)
-		if rt == nil || rt.err != nil {
+		if rt == nil || rt.err != nil || rt.needsConfig {
 			usedNames[strings.ToLower(cfg.ID)] = true
 			continue
 		}
@@ -803,30 +802,75 @@ func (s *Service) pluginRuntime(id string) *pluginRuntime {
 	return s.pluginRuntimes[id]
 }
 
-// CheckPlugin runs the plugin's configured health check URL and records the
-// result so the admin list can reflect it immediately.
+// CheckPlugin runs init (when needed) and health check, records the result so
+// the admin list can reflect it immediately.
 func (s *Service) CheckPlugin(ctx context.Context, id string) error {
 	s.pluginMu.RLock()
 	rt, ok := s.pluginRuntimes[id]
+	var manifest plugin.Manifest
+	cfg := plugin.Config{}
+	if ok {
+		manifest = rt.manifest
+		cfg = rt.cfg
+	}
+	s.pluginMu.RUnlock()
 	if !ok {
-		s.pluginMu.RUnlock()
 		return errors.New("plugin not found")
 	}
-	cfg := rt.cfg
-	s.pluginMu.RUnlock()
-	checkCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	err := pluginClientFor(checkCtx, s, cfg).Health(checkCtx)
-	s.pluginMu.Lock()
-	if cur, ok := s.pluginRuntimes[id]; ok {
-		if err != nil {
-			cur.err = fmt.Errorf("health check failed: %w", err)
-		} else if cur.err != nil && strings.HasPrefix(cur.err.Error(), "health check failed:") {
-			cur.err = nil
+	if s.store != nil {
+		if configs, lerr := plugin.LoadConfigs(ctx, s.store); lerr == nil {
+			for _, stored := range configs {
+				if stored.ID == id {
+					cfg = stored
+					break
+				}
+			}
 		}
 	}
+	checkCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	var (
+		needs   bool
+		missing []string
+		runCfg  = cfg
+		err     error
+	)
+	if manifest.ID != "" {
+		runCfg, needs, missing, err = s.preparePluginConfig(checkCtx, cfg, manifest)
+	} else {
+		res, herr := s.pluginHealthResult(checkCtx, cfg)
+		if herr != nil {
+			err = fmt.Errorf("health check failed: %w", herr)
+		} else if !res.OK {
+			if res.Reason == plugin.HealthReasonUninitialized {
+				needs = true
+			} else {
+				msg := strings.TrimSpace(res.Message)
+				if msg == "" {
+					msg = "plugin health check returned ok=false"
+				}
+				err = fmt.Errorf("health check failed: %s", msg)
+			}
+		}
+	}
+	s.pluginMu.Lock()
+	if cur, ok := s.pluginRuntimes[id]; ok {
+		cur.cfg = runCfg
+		cur.needsConfig = needs
+		cur.missingConfig = missing
+		cur.err = err
+	}
 	s.pluginMu.Unlock()
-	return err
+	if err != nil {
+		return err
+	}
+	if needs {
+		if len(missing) > 0 {
+			return fmt.Errorf("插件缺少配置：%s", strings.Join(missing, "、"))
+		}
+		return errors.New("插件缺少配置，请检查部署配置文件或环境变量")
+	}
+	return nil
 }
 
 // DeletePlugin removes a plugin config and reloads.

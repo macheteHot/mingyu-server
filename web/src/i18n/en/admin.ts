@@ -379,4 +379,15 @@ export const en: Record<string, string> = {
   '已关闭该用户的 AI 推荐': 'AI recommendations disabled for this user',
   '已允许': 'Allowed',
   '未允许': 'Not allowed',
+  '配置': 'Configure',
+  '待配置': 'Needs config',
+  '去配置': 'Configure',
+  '插件缺少必填配置：{0}': 'Plugin is missing required config: {0}',
+  '插件配置不完整，请填写后保存。': 'Plugin configuration is incomplete; fill it in and save.',
+  '插件声明缺少配置，请检查部署配置文件或环境变量':
+    'Plugin reports missing configuration; check its deployment config file or environment variables',
+  '插件配置 · {0}': 'Plugin config · {0}',
+  '已设置，留空保持不变': 'Configured; leave blank to keep',
+  '插件配置已保存': 'Plugin configuration saved',
+  '保存插件配置失败': 'Failed to save plugin configuration',
 }

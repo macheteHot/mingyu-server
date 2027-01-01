@@ -62,7 +62,7 @@ func (s *Service) MetadataSources(ctx context.Context) []MetadataSource {
 	var items []MetadataSource
 	s.pluginMu.RLock()
 	for _, rt := range s.pluginRuntimes {
-		if rt.err != nil || rt.manifest.ID == "" || !rt.cfg.Enabled || !rt.manifest.Has(plugin.CapMetadataSearch) {
+		if rt.err != nil || rt.needsConfig || rt.manifest.ID == "" || !rt.cfg.Enabled || !rt.manifest.Has(plugin.CapMetadataSearch) {
 			continue
 		}
 		items = append(items, MetadataSource{ID: rt.manifest.ID, Label: rt.manifest.Label})
@@ -144,7 +144,7 @@ func (s *Service) metadataLookup(ctx context.Context, t store.Track, artist, tit
 	}
 	for _, src := range s.enabledMetadataSources(ctx) {
 		rt := s.pluginRuntime(src.ID)
-		if rt == nil || rt.err != nil {
+		if rt == nil || rt.err != nil || rt.needsConfig {
 			continue
 		}
 		callCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
@@ -199,7 +199,7 @@ func (s *Service) metadataCandidates(ctx context.Context, t store.Track, artist,
 	}
 	for _, src := range s.enabledMetadataSources(ctx) {
 		rt := s.pluginRuntime(src.ID)
-		if rt == nil || rt.err != nil {
+		if rt == nil || rt.err != nil || rt.needsConfig {
 			continue
 		}
 		callCtx, cancel := context.WithTimeout(ctx, 8*time.Second)

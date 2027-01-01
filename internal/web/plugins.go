@@ -94,6 +94,22 @@ func (s *Server) handlePlugin(w http.ResponseWriter, r *http.Request) {
 			}
 			writeJSON(w, http.StatusOK, resp)
 			return
+		case "config":
+			var body struct {
+				Config map[string]any `json:"config"`
+			}
+			if err := jsonDecode(w, r, 256<<10, &body); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+				return
+			}
+			info, err := s.online.UpdatePluginConfig(r.Context(), id, body.Config)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			s.reloadLyricPlugins(r)
+			writeJSON(w, http.StatusOK, map[string]any{"plugin": info, "plugins": s.online.PluginInfos()})
+			return
 		case "enabled":
 			var body struct {
 				Enabled *bool `json:"enabled"`

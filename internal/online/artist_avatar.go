@@ -75,7 +75,7 @@ func (s *Service) artistAvatarPlugins() []artistAvatarPlugin {
 	seen := map[string]bool{}
 	var out []artistAvatarPlugin
 	add := func(id string, rt *pluginRuntime) {
-		if rt == nil || rt.err != nil || !rt.cfg.Enabled || !rt.manifest.Has(plugin.CapArtistAvatar) {
+		if rt == nil || rt.err != nil || rt.needsConfig || !rt.cfg.Enabled || !rt.manifest.Has(plugin.CapArtistAvatar) {
 			return
 		}
 		label := strings.TrimSpace(rt.manifest.Label)

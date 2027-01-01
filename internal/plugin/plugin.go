@@ -31,24 +31,33 @@ const (
 	CapLyricsGenerate  = "lyrics.generate"
 	CapMetadataSearch  = "metadata.search"
 	CapArtistAvatar    = "artist.avatar"
+
+	// CodeNotInitialized is the protocol error code returned with HTTP 428
+	// when a plugin lacks the configuration injected by POST /v1/init.
+	CodeNotInitialized = "not_initialized"
+	// HealthReasonUninitialized is the /v1/health reason for a plugin that is
+	// running but has no configuration in memory yet.
+	HealthReasonUninitialized = "uninitialized"
 )
 
 type Config struct {
-	ID      string `json:"id"`
-	BaseURL string `json:"base_url"`
-	Token   string `json:"token"`
-	Enabled bool   `json:"enabled"`
+	ID      string         `json:"id"`
+	BaseURL string         `json:"base_url"`
+	Token   string         `json:"token"`
+	Enabled bool           `json:"enabled"`
+	Config  map[string]any `json:"config,omitempty"`
 }
 
 type Manifest struct {
-	APIVersion   int      `json:"api_version"`
-	ID           string   `json:"id"`
-	Label        string   `json:"label"`
-	Prefix       string   `json:"prefix"`
-	Aliases      []string `json:"aliases"`
-	Capabilities []string `json:"capabilities"`
-	URLPatterns  []string `json:"url_patterns,omitempty"`
-	SettingsURL  string   `json:"settings_url"`
+	APIVersion   int           `json:"api_version"`
+	ID           string        `json:"id"`
+	Label        string        `json:"label"`
+	Prefix       string        `json:"prefix"`
+	Aliases      []string      `json:"aliases"`
+	Capabilities []string      `json:"capabilities"`
+	URLPatterns  []string      `json:"url_patterns,omitempty"`
+	SettingsURL  string        `json:"settings_url"`
+	ConfigSchema []ConfigField `json:"config_schema,omitempty"`
 }
 
 func (m Manifest) Has(capability string) bool {
@@ -103,10 +112,11 @@ type MetadataResult struct {
 }
 
 type Error struct {
-	StatusCode int
-	Code       string `json:"code"`
-	Message    string `json:"message"`
-	RetryAfter int    `json:"retry_after"`
+	StatusCode int               `json:"-"`
+	Code       string            `json:"code"`
+	Message    string            `json:"message"`
+	RetryAfter int               `json:"retry_after"`
+	Fields     map[string]string `json:"fields,omitempty"`
 }
 
 func (e *Error) Error() string {
@@ -136,6 +146,7 @@ type errorEnvelope struct {
 type Client struct {
 	BaseURL string
 	Token   string
+	Config  map[string]any
 	HTTP    *http.Client
 }
 
@@ -146,6 +157,7 @@ func NewClient(cfg Config, proxy string) *Client {
 	return &Client{
 		BaseURL: strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/"),
 		Token:   cfg.Token,
+		Config:  cfg.Config,
 		HTTP:    netproxy.ClientOrEnv(proxy, 0),
 	}
 }
@@ -198,6 +210,8 @@ func codeForStatus(status int) string {
 		return "not_found"
 	case http.StatusTooManyRequests:
 		return "rate_limited"
+	case http.StatusPreconditionRequired:
+		return CodeNotInitialized
 	case http.StatusNotImplemented:
 		return "unsupported"
 	case http.StatusServiceUnavailable, http.StatusBadGateway:
@@ -207,12 +221,46 @@ func codeForStatus(status int) string {
 	}
 }
 
-func (c *Client) getJSON(ctx context.Context, path string, query url.Values, dst any) error {
-	req, err := c.newRequest(ctx, http.MethodGet, path, query, nil)
+// IsNotInitialized reports whether err means the plugin has no injected
+// configuration yet and should be initialized and retried once.
+func IsNotInitialized(err error) bool {
+	pe, ok := AsError(err)
+	return ok && pe.Code == CodeNotInitialized
+}
+
+func (c *Client) doBuiltJSON(build func() (*http.Request, error), dst any) error {
+	req, err := build()
 	if err != nil {
 		return err
 	}
 	return c.doJSON(req, dst)
+}
+
+func (c *Client) doJSONWithInit(ctx context.Context, build func() (*http.Request, error), dst any) error {
+	err := c.doBuiltJSON(build, dst)
+	if err == nil || !c.canReinit(err) {
+		return err
+	}
+	if initErr := c.Init(ctx, c.Config); initErr != nil {
+		return initErr
+	}
+	return c.doBuiltJSON(build, dst)
+}
+
+func (c *Client) canReinit(err error) bool {
+	return c.Config != nil && IsNotInitialized(err)
+}
+
+func (c *Client) getJSONRaw(ctx context.Context, path string, query url.Values, dst any) error {
+	return c.doBuiltJSON(func() (*http.Request, error) {
+		return c.newRequest(ctx, http.MethodGet, path, query, nil)
+	}, dst)
+}
+
+func (c *Client) getJSON(ctx context.Context, path string, query url.Values, dst any) error {
+	return c.doJSONWithInit(ctx, func() (*http.Request, error) {
+		return c.newRequest(ctx, http.MethodGet, path, query, nil)
+	}, dst)
 }
 
 func (c *Client) postJSON(ctx context.Context, path string, body any, dst any) error {
@@ -220,12 +268,35 @@ func (c *Client) postJSON(ctx context.Context, path string, body any, dst any) e
 	if err != nil {
 		return err
 	}
-	req, err := c.newRequest(ctx, http.MethodPost, path, nil, strings.NewReader(string(data)))
+	return c.doJSONWithInit(ctx, func() (*http.Request, error) {
+		req, err := c.newRequest(ctx, http.MethodPost, path, nil, strings.NewReader(string(data)))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		return req, nil
+	}, dst)
+}
+
+// Init injects the core-owned configuration into the plugin. Plugins store it
+// in memory only; the call must be idempotent and replace previous state.
+func (c *Client) Init(ctx context.Context, config map[string]any) error {
+	if config == nil {
+		config = map[string]any{}
+	}
+	data, err := json.Marshal(map[string]any{"config": config})
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	return c.doJSON(req, dst)
+	// Do not route init through the auto-init wrapper.
+	return c.doBuiltJSON(func() (*http.Request, error) {
+		req, err := c.newRequest(ctx, http.MethodPost, "/v1/init", nil, strings.NewReader(string(data)))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		return req, nil
+	}, nil)
 }
 
 func (c *Client) doJSON(req *http.Request, dst any) error {
@@ -250,7 +321,7 @@ func (c *Client) doJSON(req *http.Request, dst any) error {
 
 func (c *Client) Manifest(ctx context.Context) (Manifest, error) {
 	var m Manifest
-	if err := c.getJSON(ctx, "/v1/manifest", nil, &m); err != nil {
+	if err := c.getJSONRaw(ctx, "/v1/manifest", nil, &m); err != nil {
 		return Manifest{}, err
 	}
 	if err := ValidateManifest(m); err != nil {
@@ -279,19 +350,51 @@ func ValidateManifest(m Manifest) error {
 			return fmt.Errorf("plugin prefix %q must be lowercase alphanumeric", m.Prefix)
 		}
 	}
+	if err := validateConfigSchema(m.ConfigSchema); err != nil {
+		return err
+	}
 	return nil
 }
 
-// Health checks the mandatory plugin health endpoint (GET /v1/health).
-func (c *Client) Health(ctx context.Context) error {
-	var out struct {
-		OK bool `json:"ok"`
+// HealthResult is the JSON body of GET /v1/health. Reason distinguishes
+// "running but waiting for /v1/init" from a real failure.
+type HealthResult struct {
+	OK      bool   `json:"ok"`
+	Reason  string `json:"reason,omitempty"`
+	Message string `json:"message,omitempty"`
+	Version string `json:"version,omitempty"`
+}
+
+// HealthStatus reads the mandatory plugin health endpoint (GET /v1/health).
+func (c *Client) HealthStatus(ctx context.Context) (HealthResult, error) {
+	var out HealthResult
+	if err := c.getJSONRaw(ctx, "/v1/health", nil, &out); err != nil {
+		return HealthResult{}, err
 	}
-	if err := c.getJSON(ctx, "/v1/health", nil, &out); err != nil {
+	return out, nil
+}
+
+// Health checks the mandatory plugin health endpoint (GET /v1/health). A
+// plugin reporting ok=false with reason "uninitialized" yields a
+// not_initialized error so callers can run init before giving up.
+func (c *Client) Health(ctx context.Context) error {
+	out, err := c.HealthStatus(ctx)
+	if err != nil {
 		return err
 	}
 	if !out.OK {
-		return errors.New("plugin health check returned ok=false")
+		if out.Reason == HealthReasonUninitialized {
+			msg := out.Message
+			if msg == "" {
+				msg = "plugin is not initialized"
+			}
+			return &Error{StatusCode: http.StatusPreconditionRequired, Code: CodeNotInitialized, Message: msg}
+		}
+		msg := out.Message
+		if msg == "" {
+			msg = "plugin health check returned ok=false"
+		}
+		return errors.New(msg)
 	}
 	return nil
 }
@@ -331,16 +434,12 @@ func (c *Client) ResolveURL(ctx context.Context, rawURL string) (string, error) 
 	return id, nil
 }
 
-// OpenStream opens the plugin's stream endpoint. rangeHeader is forwarded as
-// the HTTP Range header when non-empty.
-func (c *Client) OpenStream(ctx context.Context, id, rangeHeader string) (*http.Response, error) {
-	req, err := c.newRequest(ctx, http.MethodGet, "/v1/source/stream", url.Values{"id": {id}}, nil)
+// doBinary performs a request expected to return a non-JSON body, decoding
+// protocol errors on non-2xx responses.
+func (c *Client) doBinary(build func() (*http.Request, error)) (*http.Response, error) {
+	req, err := build()
 	if err != nil {
 		return nil, err
-	}
-	req.Header.Del("Accept")
-	if rangeHeader != "" {
-		req.Header.Set("Range", rangeHeader)
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
@@ -351,6 +450,33 @@ func (c *Client) OpenStream(ctx context.Context, id, rangeHeader string) (*http.
 		return nil, decodeError(resp)
 	}
 	return resp, nil
+}
+
+func (c *Client) doBinaryWithInit(ctx context.Context, build func() (*http.Request, error)) (*http.Response, error) {
+	resp, err := c.doBinary(build)
+	if err == nil || !c.canReinit(err) {
+		return resp, err
+	}
+	if initErr := c.Init(ctx, c.Config); initErr != nil {
+		return nil, initErr
+	}
+	return c.doBinary(build)
+}
+
+// OpenStream opens the plugin's stream endpoint. rangeHeader is forwarded as
+// the HTTP Range header when non-empty.
+func (c *Client) OpenStream(ctx context.Context, id, rangeHeader string) (*http.Response, error) {
+	return c.doBinaryWithInit(ctx, func() (*http.Request, error) {
+		req, err := c.newRequest(ctx, http.MethodGet, "/v1/source/stream", url.Values{"id": {id}}, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Del("Accept")
+		if rangeHeader != "" {
+			req.Header.Set("Range", rangeHeader)
+		}
+		return req, nil
+	})
 }
 
 func (c *Client) SourceLyrics(ctx context.Context, id, songID string) (LyricsResult, error) {
@@ -366,20 +492,14 @@ func (c *Client) SourceLyrics(ctx context.Context, id, songID string) (LyricsRes
 }
 
 func (c *Client) Thumbnail(ctx context.Context, id string) (*http.Response, error) {
-	req, err := c.newRequest(ctx, http.MethodGet, "/v1/source/thumbnail", url.Values{"id": {id}}, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Del("Accept")
-	resp, err := c.HTTP.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		defer resp.Body.Close()
-		return nil, decodeError(resp)
-	}
-	return resp, nil
+	return c.doBinaryWithInit(ctx, func() (*http.Request, error) {
+		req, err := c.newRequest(ctx, http.MethodGet, "/v1/source/thumbnail", url.Values{"id": {id}}, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Del("Accept")
+		return req, nil
+	})
 }
 
 // ArtistAvatar asks an artist.avatar plugin for an artist portrait. name is
@@ -389,20 +509,14 @@ func (c *Client) ArtistAvatar(ctx context.Context, name string, aliases []string
 	if len(aliases) > 0 {
 		v.Set("aliases", strings.Join(aliases, ","))
 	}
-	req, err := c.newRequest(ctx, http.MethodGet, "/v1/artist/avatar", v, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Del("Accept")
-	resp, err := c.HTTP.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		defer resp.Body.Close()
-		return nil, decodeError(resp)
-	}
-	return resp, nil
+	return c.doBinaryWithInit(ctx, func() (*http.Request, error) {
+		req, err := c.newRequest(ctx, http.MethodGet, "/v1/artist/avatar", v, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Del("Accept")
+		return req, nil
+	})
 }
 
 func (c *Client) LyricsSearch(ctx context.Context, songID, title, artist, album string, duration, limit int) ([]LyricsResult, error) {
@@ -454,13 +568,17 @@ func (c *Client) LyricsGenerate(ctx context.Context, audioPath, title, artist, r
 	if err := mw.Close(); err != nil {
 		return LyricsResult{}, err
 	}
-	req, err := c.newRequest(ctx, http.MethodPost, "/v1/lyrics/generate", nil, strings.NewReader(buf.String()))
-	if err != nil {
-		return LyricsResult{}, err
-	}
-	req.Header.Set("Content-Type", mw.FormDataContentType())
+	payload := buf.String()
+	contentType := mw.FormDataContentType()
 	var out LyricsResult
-	if err := c.doJSON(req, &out); err != nil {
+	if err := c.doJSONWithInit(ctx, func() (*http.Request, error) {
+		req, err := c.newRequest(ctx, http.MethodPost, "/v1/lyrics/generate", nil, strings.NewReader(payload))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", contentType)
+		return req, nil
+	}, &out); err != nil {
 		return LyricsResult{}, err
 	}
 	return out, nil

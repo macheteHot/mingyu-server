@@ -156,7 +156,7 @@ func (s *Service) PreviewAlbumCovers(ctx context.Context, albumID, nameOverride,
 
 func (s *Service) albumCoversFromSource(ctx context.Context, src MetadataSource, albumName, artist string, tracks []store.Track) []albumCoverCandidate {
 	rt := s.pluginRuntime(src.ID)
-	if rt == nil || rt.err != nil {
+	if rt == nil || rt.err != nil || rt.needsConfig {
 		return nil
 	}
 	label := strings.TrimSpace(src.Label)

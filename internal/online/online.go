@@ -176,6 +176,7 @@ type Service struct {
 	pluginMu       sync.RWMutex
 	pluginRuntimes map[string]*pluginRuntime
 	pluginOrder    []string
+	pluginKey      []byte
 
 	searchMu        sync.Mutex
 	searchCache     map[string]searchEntry

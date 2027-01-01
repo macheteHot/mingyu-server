@@ -70,6 +70,7 @@ for pasted URLs or explicit `prefix:id` references.
 | `invalid_request` | 400 | invalid parameters |
 | `auth_required` | 401 / 403 | authorization required or invalid token |
 | `not_found` | 404 | resource not found |
+| `not_initialized` | 428 | plugin configuration has not been injected via `/v1/init` |
 | `rate_limited` | 429 | rate limited; optional `retry_after` seconds |
 | `unavailable` | 503 | source temporarily unavailable |
 | `unsupported` | 501 | operation not supported |
@@ -120,13 +121,28 @@ GET /v1/manifest
     "source.lyrics",
     "lyrics.search"
   ],
-  "settings_url": "/ui"
+  "settings_url": "/ui",
+  "config_schema": [
+    {"key": "cookie", "label": "Cookie", "type": "password", "required": true},
+    {"key": "region", "label": "Region", "type": "select", "default": "cn",
+     "options": [{"value": "cn", "label": "China"}, {"value": "overseas", "label": "Overseas"}]},
+    {"key": "concurrency", "label": "Concurrency", "type": "number", "default": 2, "min": 1, "max": 8}
+  ]
 }
 ```
 
 - `api_version` must be `1`.
 - `id`, `prefix` and every alias must be globally unique in the core; `prefix`
   is lowercase alphanumeric.
+- `config_schema` (optional) is a flat array of configuration fields. When
+  present, the core renders the admin form, stores the values (encrypting
+  `password` fields at rest) and injects them through `POST /v1/init`.
+  Supported field properties: `key` (`[a-z0-9_]+`), `label`, `type` (`text`,
+  `password`, `number`, `select`, `boolean`), `required`, `default`, `options`
+  (`select` only, `[{value, label}]`), `min`/`max` (`number` only),
+  `placeholder`, `help`. Nested objects, arrays, conditional fields and custom
+  widgets are not supported. Complex plugins omit `config_schema` and configure
+  themselves from deployment files/environment or `settings_url`.
 - `url_patterns` (optional) declares URLs supported by the plugin:
   - Host patterns (`example.com`, `*.example.net`) match the host and its
     subdomains.
@@ -163,12 +179,54 @@ GET /v1/health
 {"ok": true, "version": "1.2.0"}
 ```
 
-If the check fails, returns `ok=false` or a non-200 status, the core marks the
-plugin unavailable and does not register its capabilities.
+```json
+{"ok": false, "reason": "uninitialized"}
+```
 
-### 3.3 Plugin Settings Page
+- A non-200 status, network failure, or `ok=false` without `reason:
+  "uninitialized"` marks the plugin unavailable and excludes its capabilities.
+- `{"ok": false, "reason": "uninitialized"}` means the plugin is running but has
+  no configuration in memory yet. If the core has a complete stored config it
+  calls `/v1/init` and rechecks health; otherwise the admin UI shows a
+  "needs configuration" reminder and does not call init.
 
-- `settings_url` is optional and relative to the plugin `base_url`.
+### 3.3 Configuration Injection (`/v1/init`)
+
+Plugins that declare `config_schema` receive their configuration once through
+`POST /v1/init` and keep it in memory only:
+
+```http
+POST /v1/init
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{"config": {"cookie": "abc", "region": "cn", "concurrency": 2}}
+```
+
+```json
+{"ok": true}
+```
+
+- The core calls `/v1/init` when a plugin is added or its config is saved, on
+  startup/reload, and when a capability request returns 428 while a complete
+  config is stored. `init` must be idempotent and atomically replace the
+  in-memory configuration.
+- Validation failures return `400` + `invalid_request` (optionally with
+  `fields` mapping field keys to messages) and the core does not persist the
+  new config.
+- After a plugin process restart the memory config is gone; the plugin reports
+  `uninitialized` from `/v1/health` and returns HTTP `428` with code
+  `not_initialized` on capability endpoints until the core initializes it
+  again. The core re-initializes and retries the failed request once. If stored
+  required fields are incomplete, the core does not call init and shows the
+  admin reminder instead.
+- `password` fields are encrypted at rest by the core and are never returned
+  in plaintext by admin APIs; submitting an empty value keeps the stored value.
+
+### 3.4 Plugin Settings Page
+
+- `settings_url` is optional and relative to the plugin `base_url`. It remains
+  supported for complex plugins without `config_schema`.
 - The core reverse-proxies it under `/plugins/<id>/...` after admin
   authentication, injecting `Authorization: Bearer <token>`.
 - The settings page uses relative paths for its own APIs, has no access to the

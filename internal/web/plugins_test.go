@@ -111,3 +111,64 @@ func TestPluginRefreshReloadsManifest(t *testing.T) {
 		t.Fatalf("refresh response did not include new capability: %s", rec.Body.String())
 	}
 }
+
+func TestPluginConfigAdminEndpoint(t *testing.T) {
+	var initConfig map[string]any
+	pluginSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/manifest":
+			_ = json.NewEncoder(w).Encode(plugin.Manifest{
+				APIVersion:   1,
+				ID:           "fake",
+				Label:        "Fake",
+				Prefix:       "fk",
+				Capabilities: []string{plugin.CapSourceSearch},
+				ConfigSchema: []plugin.ConfigField{
+					{Key: "api_key", Label: "API Key", Type: plugin.ConfigTypePassword, Required: true},
+					{Key: "region", Label: "Region", Type: plugin.ConfigTypeSelect, Default: "cn", Options: []plugin.ConfigOption{
+						{Value: "cn", Label: "China"}, {Value: "overseas", Label: "Overseas"},
+					}},
+				},
+			})
+		case "/v1/init":
+			var body struct {
+				Config map[string]any `json:"config"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			initConfig = body.Config
+			_, _ = io.WriteString(w, `{"ok":true}`)
+		case "/v1/health":
+			if initConfig == nil {
+				_, _ = io.WriteString(w, `{"ok":false,"reason":"uninitialized"}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"ok":true}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer pluginSrv.Close()
+
+	rig := newPlaylistTestRig(t)
+	rig.srv.online = online.New(config.External{Enabled: true}, rig.data, t.TempDir(), rig.store, nil, nil, nil, rig.srv.log)
+	rec := rig.do(t, http.MethodPost, "/api/admin/plugins",
+		bytes.NewBufferString(`{"baseUrl":"`+pluginSrv.URL+`","enabled":true}`), "application/json")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"needs_config"`) {
+		t.Fatalf("install plugin = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = rig.do(t, http.MethodPost, "/api/admin/plugins/fake/config",
+		bytes.NewBufferString(`{"config":{"api_key":"top-secret","region":"overseas"}}`), "application/json")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save config = %d %s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `"healthy":true`) || strings.Contains(body, "top-secret") {
+		t.Fatalf("save response = %s", body)
+	}
+	if initConfig["api_key"] != "top-secret" || initConfig["region"] != "overseas" {
+		t.Fatalf("init config = %#v", initConfig)
+	}
+	if !strings.Contains(body, `"configSecrets":["api_key"]`) || !strings.Contains(body, `"region":"overseas"`) {
+		t.Fatalf("masked plugin info = %s", body)
+	}
+}

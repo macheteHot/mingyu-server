@@ -7,7 +7,8 @@
 
 插件是一个独立的 HTTP 服务，可以用任意语言编写、独立部署。核心负责：
 
-- 请求 `GET /v1/manifest` 获取身份、能力、URL 规则
+- 请求 `GET /v1/manifest` 获取身份、能力、URL 规则和 `config_schema`
+- 声明 `config_schema` 时由核心渲染管理配置表单，并通过 `POST /v1/init` 注入保存的值
 - 强制要求 `GET /v1/health` 健康后才会启用插件
 - 只调用 manifest 声明的能力端点
 - 统一负责缓存（链接元数据、临时播放、转码、封面）、限流、冷却、下载落盘、入库索引、
@@ -25,7 +26,8 @@
 5. 实现所声明能力的端点
 6. 需要接收用户粘贴的链接时，在 manifest 声明 `url_patterns`
 7. 使用协议约定的 JSON 错误格式和 HTTP 状态码
-8. 可选：提供自己的设置页并声明 `settings_url`
+8. 若声明 `config_schema`：实现 `POST /v1/init`，未初始化时能力端点返回 HTTP 428 + `not_initialized`，`/v1/health` 返回 `{"ok": false, "reason": "uninitialized"}`；配置只存内存
+9. 可选：提供自己的设置页并声明 `settings_url`（使用 `config_schema` 时不需要）
 
 ## 3. Manifest
 
@@ -38,11 +40,18 @@
   "aliases": ["mysrc"],
   "capabilities": ["source.search", "source.meta", "source.stream", "source.thumbnail"],
   "url_patterns": ["example.com", "*.example.net"],
-  "settings_url": "/ui"
+  "settings_url": "/ui",
+  "config_schema": [
+    {"key": "cookie", "label": "Cookie", "type": "password", "required": true},
+    {"key": "region", "label": "地区", "type": "select", "default": "cn",
+     "options": [{"value": "cn", "label": "中国"}, {"value": "overseas", "label": "海外"}]}
+  ]
 }
 ```
 
 规则：
+
+- `config_schema` 为扁平数组，支持 `key`、`label`、`type`（`text`、`password`、`number`、`select`、`boolean`）、`required`、`default`、`options`、`min`/`max`、`placeholder`、`help`。不声明时插件通过部署配置文件、环境变量或 `settings_url` 自行配置
 
 - `id`、`prefix`、所有 alias 在已安装插件中全局唯一
 - `prefix` 只能是小写字母数字
@@ -166,6 +175,7 @@ Authorization: Bearer <token>
 | `invalid_request` | 400 | 直接报错 |
 | `auth_required` | 401/403 | 提示需要授权/凭据 |
 | `not_found` | 404 | 提示或回退 |
+| `not_initialized` | 428 | 核心在配置完整时调用 `/v1/init` 并重试一次 |
 | `rate_limited` | 429 | 进入冷却，可带 `retry_after` 秒 |
 | `unavailable` | 503 | 临时不可用提示 |
 | `unsupported` | 501 | 不支持该能力 |
@@ -177,13 +187,17 @@ Authorization: Bearer <token>
 
 核心会传请求上下文并设能力超时（search/meta/lyrics 约 15s，metadata 约 10s，artist.avatar 约 10s，lyrics.generate 最长 10 分钟，stream 可运行到下载超时）。插件要响应请求取消，客户端断开或下载取消后停止源请求。
 
+### 配置注入（`/v1/init`）
+
+声明 `config_schema` 时，核心在配置完整后调用 `POST /v1/init`，body 为 `{"config": {...}}`。成功返回 `200 {"ok": true}`，配置无效返回 `400` + `invalid_request`（可带 `fields`）。接口必须幂等并原子替换内存配置，插件不要把配置持久化到磁盘。未 init 前，能力端点返回 HTTP 428 + `{"error": {"code": "not_initialized", "message": "..."}}`。
+
 ### 健康检查
 
-`GET /v1/health` 必须返回 `200` + `{"ok": true}`（可带 `version`）。失败、非 200 或 `{"ok": false}` 会让核心把插件标记为不可用并排除其能力，**不支持自定义健康检查地址**。
+`GET /v1/health` 必须返回 `200` + `{"ok": true}`（可带 `version`）。尚未收到 `/v1/init` 配置时返回 `{"ok": false, "reason": "uninitialized"}`。失败、非 200 或其他 `{"ok": false}` 会让核心把插件标记为不可用并排除其能力，**不支持自定义健康检查地址**。
 
 ## 7. 设置页（可选）
 
-需要自己的管理页时声明 `settings_url`（例如 `"/ui"`）：
+需要自己的管理页时声明 `settings_url`（例如 `"/ui"`）；主要给未声明 `config_schema` 的复杂插件（例如通过部署配置文件配置的插件）使用：
 
 - 核心管理员鉴权后通过 `/plugins/<id>/...` 反代到 `<base_url><settings_url>/...`，并注入插件 Bearer token
 - 页面必须使用**相对路径**（例如 `api/cookies`），才能在 `/plugins/<id>/` 前缀下工作

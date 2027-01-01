@@ -54,6 +54,14 @@ func (p *pluginProvider) Search(ctx context.Context, q Query, limit int) ([]Resu
 	return out, nil
 }
 
+// SetPluginKey configures the key used to decrypt password fields in plugin
+// config_schema values.
+func (s *Service) SetPluginKey(key []byte) {
+	s.pluginMu.Lock()
+	s.pluginKey = append([]byte(nil), key...)
+	s.pluginMu.Unlock()
+}
+
 // ReloadPlugins rebuilds the lyrics providers contributed by HTTP plugins.
 func (s *Service) ReloadPlugins(ctx context.Context) {
 	if s.st == nil {
@@ -66,14 +74,17 @@ func (s *Service) ReloadPlugins(ctx context.Context) {
 		}
 		return
 	}
+	s.pluginMu.RLock()
+	key := append([]byte(nil), s.pluginKey...)
+	s.pluginMu.RUnlock()
 	var providers []Provider
 	for _, cfg := range configs {
 		if !cfg.Enabled || strings.TrimSpace(cfg.BaseURL) == "" {
 			continue
 		}
 		proxy := sourcecfg.ProxyFor(ctx, s.st, cfg.ID)
-		client := plugin.NewClient(cfg, proxy).WithTimeout(12 * time.Second)
-		m, err := client.Manifest(ctx)
+		manifestClient := plugin.NewClient(cfg, proxy).WithTimeout(12 * time.Second)
+		m, err := manifestClient.Manifest(ctx)
 		if err != nil {
 			if s.log != nil {
 				s.log.Warn("lyric plugin unavailable", "plugin", cfg.ID, "err", err)
@@ -82,6 +93,23 @@ func (s *Service) ReloadPlugins(ctx context.Context) {
 		}
 		if !m.Has(plugin.CapLyricsSearch) {
 			continue
+		}
+		if m.HasConfigSchema() {
+			plain, derr := plugin.DecryptConfig(m.ConfigSchema, cfg.Config, key)
+			if derr != nil {
+				if s.log != nil {
+					s.log.Warn("lyric plugin config unreadable", "plugin", cfg.ID, "err", derr)
+				}
+				continue
+			}
+			effective, missing := plugin.EffectiveConfig(m.ConfigSchema, plain)
+			if len(missing) > 0 {
+				if s.log != nil {
+					s.log.Info("lyric plugin needs config", "plugin", cfg.ID, "missing", missing)
+				}
+				continue
+			}
+			cfg.Config = effective
 		}
 		if s.log != nil {
 			s.log.Info("lyric plugin loaded", "plugin", m.ID, "label", m.Label)

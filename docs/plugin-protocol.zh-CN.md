@@ -64,6 +64,7 @@ AI 不属于插件协议：它是核心内置能力，由部署者配置 OpenAI 
 | `invalid_request` | 400 | 参数无效 |
 | `auth_required` | 401 / 403 | 需要授权或 token 无效 |
 | `not_found` | 404 | 资源不存在 |
+| `not_initialized` | 428 | 尚未通过 `/v1/init` 注入配置 |
 | `rate_limited` | 429 | 限流；可选 `retry_after` 秒数 |
 | `unavailable` | 503 | 源暂时不可用 |
 | `unsupported` | 501 | 不支持的操作 |
@@ -106,12 +107,25 @@ GET /v1/manifest
     "source.lyrics",
     "lyrics.search"
   ],
-  "settings_url": "/ui"
+  "settings_url": "/ui",
+  "config_schema": [
+    {"key": "cookie", "label": "Cookie", "type": "password", "required": true},
+    {"key": "region", "label": "地区", "type": "select", "default": "cn",
+     "options": [{"value": "cn", "label": "中国"}, {"value": "overseas", "label": "海外"}]},
+    {"key": "concurrency", "label": "并发数", "type": "number", "default": 2, "min": 1, "max": 8}
+  ]
 }
 ```
 
 - `api_version` 必须为 `1`。
 - `id`、`prefix` 以及每个别名在核心中必须全局唯一；`prefix` 为小写字母或数字。
+- `config_schema`（可选）是扁平配置字段数组。声明后由核心渲染管理表单、保存配置值
+  （`password` 字段静态加密）并通过 `POST /v1/init` 注入。支持的字段属性：`key`
+  （`[a-z0-9_]+`）、`label`、`type`（`text`、`password`、`number`、`select`、
+  `boolean`）、`required`、`default`、`options`（仅 `select`，
+  `[{value, label}]`）、`min`/`max`（仅 `number`）、`placeholder`、`help`。
+  不支持嵌套对象、数组、条件字段和自定义控件；复杂插件不声明 `config_schema`，
+  通过部署配置文件、环境变量或 `settings_url` 自行配置。
 - `url_patterns`（可选）声明插件支持的 URL：
   - 主机模式（`example.com`、`*.example.net`）匹配该域名及其子域名。
   - `"*"` 是通用兜底，优先级低于任何具体主机模式。
@@ -140,11 +154,43 @@ GET /v1/health
 {"ok": true, "version": "1.2.0"}
 ```
 
-检查失败、返回 `ok=false` 或非 200 状态码时，核心会将插件标记为不可用，不注册其能力。
+```json
+{"ok": false, "reason": "uninitialized"}
+```
 
-### 3.3 插件设置页
+- 非 200、网络失败或不带 `reason: "uninitialized"` 的 `ok=false` 会让核心把插件标记为
+  不可用并排除其能力。
+- `{"ok": false, "reason": "uninitialized"}` 表示插件进程正常但内存中还没有配置。
+  核心若存有完整配置会调用 `/v1/init` 并重新健康检查；否则管理后台显示「待配置」提醒，
+  不调用 init。
 
-- `settings_url` 可选，相对于插件 `base_url`。
+### 3.3 配置注入（`/v1/init`）
+
+声明了 `config_schema` 的插件通过一次 `POST /v1/init` 接收配置，并只保存在内存中：
+
+```http
+POST /v1/init
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{"config": {"cookie": "abc", "region": "cn", "concurrency": 2}}
+```
+
+```json
+{"ok": true}
+```
+
+- 核心在添加插件或保存配置时、启动/重载时，以及能力请求返回 428 且核心存有完整配置时
+  调用 `/v1/init`。`init` 必须幂等，并原子替换内存中的配置。
+- 校验失败返回 `400` + `invalid_request`（可带 `fields` 字段错误映射），核心不会保存新配置。
+- 插件进程重启后内存配置丢失：`/v1/health` 返回 `uninitialized`，能力端点在配置注入前
+  返回 HTTP `428` + `not_initialized`；核心会重新 init 并重试原请求一次。若核心存储的
+  必填项不完整，则不调用 init，而在管理后台显示提醒。
+- `password` 字段由核心静态加密保存，管理接口不回传明文；提交空值表示保留原值。
+
+### 3.4 插件设置页
+
+- `settings_url` 可选，相对于插件 `base_url`；保留给未声明 `config_schema` 的复杂插件。
 - 核心在管理员鉴权后通过 `/plugins/<id>/...` 反代，并注入
   `Authorization: Bearer <token>`。
 - 设置页对自身 API 使用相对路径，不能访问核心会话 cookie，配置保存在插件自己的目录中。
