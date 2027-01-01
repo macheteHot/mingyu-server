@@ -116,11 +116,14 @@ func coreRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/me/avatar",
 			Summary:     "Current user's avatar JPEG",
-			Description: "Returns the current user's JPEG avatar with ETag, Last-Modified, conditional requests and Range support.",
+			Description: "Returns the current user's JPEG avatar with ETag, Last-Modified, conditional requests and Range support. Supports global image query parameters width, height and format (jpeg, png, webp).",
 			Tag:         TagMe,
 			Auth:        AuthUserOrSigned,
 			Handler:     (*Server).handleMeAvatar,
 			QueryParams: []ParamSpec{
+				{Name: "width", Type: "integer", Description: "Optional output width in pixels (1-4096; alias w)"},
+				{Name: "height", Type: "integer", Description: "Optional output height in pixels (1-4096; alias h)"},
+				{Name: "format", Type: "string", Description: "Optional output format: jpeg, jpg, png or webp (alias fmt)"},
 				{Name: "uid", Type: "string", Description: "Signed media user id"},
 				{Name: "exp", Type: "integer", Description: "Signed media expiry (Unix seconds)"},
 				{Name: "sig", Type: "string", Description: "Signed media HMAC signature"},
@@ -161,6 +164,7 @@ func AllRoutes() []RouteSpec {
 	routes = append(routes, webLibraryRoutes()...)
 	routes = append(routes, webStatsRoutes()...)
 	routes = append(routes, authnRoutes()...)
+	routes = append(routes, qrLoginRoutes()...)
 	return routes
 }
 

@@ -236,6 +236,11 @@ bitrate fits the requested cap.
 | `POST` | `/api/v1/auth/logout` | Auth | public | Clear Web session |
 | `POST` | `/api/v1/auth/passkey/login/finish` | Auth | public | Finish Passkey login |
 | `POST` | `/api/v1/auth/passkey/login/start` | Auth | public | Start Passkey login |
+| `POST` | `/api/v1/auth/qr/claim` | Auth | public | Claim the confirmed QR login session |
+| `POST` | `/api/v1/auth/qr/confirm` | Auth | authenticated | Confirm QR login as the signed-in user |
+| `POST` | `/api/v1/auth/qr/scan` | Auth | public | Validate a scanned QR ticket |
+| `POST` | `/api/v1/auth/qr/start` | Auth | public | Create a QR-code login session |
+| `GET` | `/api/v1/auth/qr/{id}/events` | Auth | public | Stream QR login status over SSE |
 | `POST` | `/api/v1/auth/rebind/complete` | Auth | authenticated | Finish forced rebind after recovery login |
 | `POST` | `/api/v1/auth/recovery/login` | Auth | public | Recovery-code login |
 | `POST` | `/api/v1/auth/register/finish` | Auth | public | Finish registration and issue recovery codes |
@@ -581,6 +586,147 @@ Schema: [`PasskeyLoginStartRequest`](#passkeyloginstartrequest)
 | 401 | Unknown user or no Passkey | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 403 | Built-in auth is disabled | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 
+#### `POST /api/v1/auth/qr/claim`
+
+- **Operation ID:** `postQRLoginClaim`
+- **Tag:** Auth
+- **Auth:** public (no authentication)
+
+**Summary:** Claim the confirmed QR login session
+
+Public endpoint called by the waiting browser after receiving status confirmed over SSE. Verifies id and secret, atomically consumes the one-time QR session, creates a Web session for the bound user and sets the session cookie. Returns the same LoginResponse as other sign-in endpoints.
+
+**Parameters:** none.
+
+**Request body** (`application/json`, required)
+
+Schema: [`QRLoginClaimRequest`](#qrloginclaimrequest)
+
+| Field | Type | Required | Nullable |
+|---|---|---|---|
+| `id` | `string` | yes | no |
+| `secret` | `string` | yes | no |
+
+**Responses**
+
+| Status | Description | Body | Headers |
+|---|---|---|---|
+| 200 | Signed in; session cookie set | [`LoginResponse`](#loginresponse) (`application/json`) | — |
+| 400 | Malformed JSON body | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 403 | Administrator login is disabled in demo mode | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 404 | QR login session is invalid or expired | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 409 | QR code is not confirmed yet or has already been used | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 500 | Could not complete QR login | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+
+#### `POST /api/v1/auth/qr/confirm`
+
+- **Operation ID:** `postQRLoginConfirm`
+- **Tag:** Auth
+- **Auth:** authenticated: bearer token, `X-API-Key`, or same-origin session cookie
+
+**Summary:** Confirm QR login as the signed-in user
+
+Authenticated endpoint called by the phone after scanning. Binds the caller's existing account to the QR session; the phone keeps its own session. The waiting device then receives confirmed over SSE and claims a new session for the same user. Requires a normal user session (recovery-login rebind sessions are rejected).
+
+**Parameters:** none.
+
+**Request body** (`application/json`, required)
+
+Schema: [`QRLoginConfirmRequest`](#qrloginconfirmrequest)
+
+| Field | Type | Required | Nullable |
+|---|---|---|---|
+| `ticket` | `string` | yes | no |
+
+**Responses**
+
+| Status | Description | Body | Headers |
+|---|---|---|---|
+| 200 | Login confirmed for the waiting device | [`QRLoginStatusResponse`](#qrloginstatusresponse) (`application/json`) | — |
+| 400 | Malformed JSON body | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 401 | Missing or invalid authentication | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 403 | Cross-site cookie-authenticated request rejected or session must rebind first | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 404 | QR code is invalid or expired | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 409 | QR code has already been used | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+
+#### `POST /api/v1/auth/qr/scan`
+
+- **Operation ID:** `postQRLoginScan`
+- **Tag:** Auth
+- **Auth:** public (no authentication)
+
+**Summary:** Validate a scanned QR ticket
+
+Public endpoint called by the phone page after scanning. Validates the ticket, marks a pending session as scanned (notifying SSE watchers) and returns the current status and expiry. Invalid or expired tickets return 404.
+
+**Parameters:** none.
+
+**Request body** (`application/json`, required)
+
+Schema: [`QRLoginScanRequest`](#qrloginscanrequest)
+
+| Field | Type | Required | Nullable |
+|---|---|---|---|
+| `ticket` | `string` | yes | no |
+
+**Responses**
+
+| Status | Description | Body | Headers |
+|---|---|---|---|
+| 200 | Ticket status | [`QRLoginStatusResponse`](#qrloginstatusresponse) (`application/json`) | — |
+| 400 | Malformed JSON body | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 404 | QR code is invalid or expired | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 500 | QR login service unavailable | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+
+#### `POST /api/v1/auth/qr/start`
+
+- **Operation ID:** `postQRLoginStart`
+- **Tag:** Auth
+- **Auth:** public (no authentication)
+
+**Summary:** Create a QR-code login session
+
+Public endpoint called by the waiting browser. Creates a short-lived (120 second) QR login session and returns the QR payload URL (containing a scan ticket), the waiting device secret plus id used for status streaming and claiming. The secret is never embedded in the QR code.
+
+**Parameters:** none.
+
+**Responses**
+
+| Status | Description | Body | Headers |
+|---|---|---|---|
+| 200 | QR login session created | [`QRLoginStartResponse`](#qrloginstartresponse) (`application/json`) | — |
+| 500 | Could not start QR login | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+
+#### `GET /api/v1/auth/qr/{id}/events`
+
+- **Operation ID:** `getQRLoginEvents`
+- **Tag:** Auth
+- **Auth:** public (no authentication)
+
+**Summary:** Stream QR login status over SSE
+
+Server-Sent Events stream for the waiting browser. Each data event is a QRLoginStatusResponse JSON object with status pending, scanned, confirmed, expired or consumed. Requires the id and secret returned by /api/v1/auth/qr/start. Sends periodic ': ping' comments as keep-alives and ends after expired or consumed.
+
+**Path parameters**
+
+| Name | Type | Required | Description |
+|---|---|---|---|
+| `id` | `string` | yes | QR login session id |
+
+**Query parameters**
+
+| Name | Type | Required | Description |
+|---|---|---|---|
+| `secret` | `string` | yes | Waiting device secret |
+
+**Responses**
+
+| Status | Description | Body | Headers |
+|---|---|---|---|
+| 200 | text/event-stream of QRLoginStatusResponse JSON events | — | — |
+| 404 | QR login session is invalid or expired | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 500 | Streaming unsupported or QR login service unavailable | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+
 #### `POST /api/v1/auth/rebind/complete`
 
 - **Operation ID:** `postRebindComplete`
@@ -895,12 +1041,15 @@ Returns the authenticated user's profile and avatar version.
 
 **Summary:** Current user's avatar JPEG
 
-Returns the current user's JPEG avatar with ETag, Last-Modified, conditional requests and Range support.
+Returns the current user's JPEG avatar with ETag, Last-Modified, conditional requests and Range support. Supports global image query parameters width, height and format (jpeg, png, webp).
 
 **Query parameters**
 
 | Name | Type | Required | Description |
 |---|---|---|---|
+| `width` | `integer` | no | Optional output width in pixels (1-4096; alias w) |
+| `height` | `integer` | no | Optional output height in pixels (1-4096; alias h) |
+| `format` | `string` | no | Optional output format: jpeg, jpg, png or webp (alias fmt) |
 | `uid` | `string` | no | Signed media user id |
 | `exp` | `integer` | no | Signed media expiry (Unix seconds) |
 | `sig` | `string` | no | Signed media HMAC signature |
@@ -1215,7 +1364,7 @@ Playback decisions, signed URLs and media bytes.
 
 **Summary:** Cover image
 
-Returns a JPEG cover image for an album, artist, playlist (pl-<id>) or FM cover id with ETag, Last-Modified, conditional requests and Range support. Album/artist cover ids from API objects include a content-hash suffix (<id>~<hash>); matching versioned URLs are cached for one year with immutable, while unversioned ids keep max-age=86400.
+Returns a cover image for an album, artist, playlist (pl-<id>) or FM cover id with ETag, Last-Modified, conditional requests and Range support. Album/artist cover ids from API objects include a content-hash suffix (<id>~<hash>); matching versioned URLs are cached for one year with immutable, while unversioned ids keep max-age=86400. Supports global image query parameters width, height and format (jpeg, png, webp) for on-the-fly resizing and conversion.
 
 **Path parameters**
 
@@ -1228,6 +1377,9 @@ Returns a JPEG cover image for an album, artist, playlist (pl-<id>) or FM cover 
 | Name | Type | Required | Description |
 |---|---|---|---|
 | `size` | `integer` | no | Optional size hint in pixels (server may return the original) |
+| `width` | `integer` | no | Optional output width in pixels (1-4096; alias w). Height scales proportionally when only width is set |
+| `height` | `integer` | no | Optional output height in pixels (1-4096; alias h). Width scales proportionally when only height is set; with both width and height the image is fitted inside the box preserving aspect ratio |
+| `format` | `string` | no | Optional output format: jpeg, jpg, png or webp (alias fmt). Omitted keeps the source format |
 | `uid` | `string` | no | Signed media user id |
 | `exp` | `integer` | no | Signed media expiry (Unix seconds) |
 | `sig` | `string` | no | Signed media HMAC signature |
@@ -1262,11 +1414,14 @@ Schema: [`MediaURLRequest`](#mediaurlrequest)
 
 | Field | Type | Required | Nullable |
 |---|---|---|---|
+| `format` | `string` | yes | no |
+| `height` | `integer (int64)` | yes | no |
 | `id` | `string` | yes | no |
 | `kind` | `string` | yes | no |
 | `quality` | `string` | yes | no |
 | `size` | `integer (int64)` | yes | no |
 | `ttl` | `integer (int64)` | yes | no |
+| `width` | `integer (int64)` | yes | no |
 
 **Responses**
 
@@ -1396,7 +1551,7 @@ Schema: [`PrewarmRequest`](#prewarmrequest)
 
 **Summary:** Song spectrogram PNG
 
-Returns a log-frequency spectrogram PNG for a local library song, generated with ffmpeg and cached by track ID, file mtime, song metadata, cover version and audio quality verdict. The rendered card contains a header with the song title, artist, album and album cover on the left, audio specs plus quality verdict/duration/year/genre in the center, and the Mingyu logo/name on the right; the spectrogram is shown inside a rounded framed panel with inner padding and the final PNG has transparent rounded outer corners when a CJK-capable system font is available (the cover is skipped if missing). Metadata, cover or quality changes invalidate the cached image. Available to any authenticated user (including administrators). The cache expires after 24 hours, is capped at 512 MB, and is cleared when the song is replaced or deleted.
+Returns a log-frequency spectrogram image (PNG by default) for a local library song, generated with ffmpeg and cached by track ID, file mtime, song metadata, cover version and audio quality verdict. The rendered card contains a header with the song title, artist, album and album cover on the left, audio specs plus quality verdict/duration/year/genre in the center, and the Mingyu logo/name on the right; the spectrogram is shown inside a rounded framed panel with inner padding and transparent rounded outer corners when a CJK-capable system font is available (the cover is skipped if missing). Supports global image query parameters width, height and format (jpeg, png, webp). Metadata, cover or quality changes invalidate the cached image. Available to any authenticated user (including administrators). The cache expires after 24 hours, is capped at 512 MB, and is cleared when the song is replaced or deleted.
 
 **Path parameters**
 
@@ -1409,6 +1564,9 @@ Returns a log-frequency spectrogram PNG for a local library song, generated with
 | Name | Type | Required | Description |
 |---|---|---|---|
 | `v` | `string` | no | Optional cache-busting version (file mtime) |
+| `width` | `integer` | no | Optional output width in pixels (1-4096; alias w) |
+| `height` | `integer` | no | Optional output height in pixels (1-4096; alias h) |
+| `format` | `string` | no | Optional output format: jpeg, jpg, png or webp (alias fmt) |
 
 **Responses**
 
@@ -3001,7 +3159,7 @@ Mirrors /api/admin/player/queue for the Web SPA: returns local playable tracks (
 
 **Summary:** Get private FM recommendation mix
 
-Returns the caller's FM mix with batches, running/starred maps and local-library enrichment; missing local tracks are omitted. With query cover=1 returns the FM JPEG cover image instead. With query log=<changed> returns that batch's private recommendation log (404 when missing or expired). Responses are private and not cached; POST /api/v1/fm is used for actions.
+Returns the caller's FM mix with batches, running/starred maps and local-library enrichment; missing local tracks are omitted. With query cover=1 returns the FM JPEG cover image instead (also supports global image query parameters width, height and format). With query log=<changed> returns that batch's private recommendation log (404 when missing or expired). Responses are private and not cached; POST /api/v1/fm is used for actions.
 
 **Query parameters**
 
@@ -3009,6 +3167,9 @@ Returns the caller's FM mix with batches, running/starred maps and local-library
 |---|---|---|---|
 | `cover` | `string` | no | Set to 1 to return the FM JPEG cover image |
 | `log` | `string` | no | Batch changed timestamp whose private recommendation log to return |
+| `width` | `integer` | no | Image only (cover=1): optional output width in pixels (1-4096; alias w) |
+| `height` | `integer` | no | Image only (cover=1): optional output height in pixels (1-4096; alias h) |
+| `format` | `string` | no | Image only (cover=1): optional output format: jpeg, jpg, png or webp (alias fmt) |
 
 **Responses**
 
@@ -3736,11 +3897,14 @@ Empty collections encode as `[]`.
 
 | Field | Type | Required | Nullable |
 |---|---|---|---|
+| `format` | `string` | yes | no |
+| `height` | `integer (int64)` | yes | no |
 | `id` | `string` | yes | no |
 | `kind` | `string` | yes | no |
 | `quality` | `string` | yes | no |
 | `size` | `integer (int64)` | yes | no |
 | `ttl` | `integer (int64)` | yes | no |
+| `width` | `integer (int64)` | yes | no |
 
 ### MediaURLResponse
 
@@ -3945,6 +4109,41 @@ Empty collections encode as `[]`.
 | `mode` | `string` | yes | no |
 | `sampleRate` | `integer (int64)` | no | no |
 | `state` | `string` | yes | no |
+
+### QRLoginClaimRequest
+
+| Field | Type | Required | Nullable |
+|---|---|---|---|
+| `id` | `string` | yes | no |
+| `secret` | `string` | yes | no |
+
+### QRLoginConfirmRequest
+
+| Field | Type | Required | Nullable |
+|---|---|---|---|
+| `ticket` | `string` | yes | no |
+
+### QRLoginScanRequest
+
+| Field | Type | Required | Nullable |
+|---|---|---|---|
+| `ticket` | `string` | yes | no |
+
+### QRLoginStartResponse
+
+| Field | Type | Required | Nullable |
+|---|---|---|---|
+| `expiresAt` | `string` | yes | no |
+| `id` | `string` | yes | no |
+| `qrUrl` | `string` | yes | no |
+| `secret` | `string` | yes | no |
+
+### QRLoginStatusResponse
+
+| Field | Type | Required | Nullable |
+|---|---|---|---|
+| `expiresAt` | `string` | yes | no |
+| `status` | `string` | yes | no |
 
 ### RadioStation
 

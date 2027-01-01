@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Alert, Button, Flex, Modal, Spin, Typography } from 'antd'
+import { withImageFormat } from './imageFormat'
 import { useT } from './i18n'
 
 export type SpectrogramSong = {
@@ -30,7 +31,7 @@ export default function SpectrogramModal({
     let objectURL = ''
     setState({ status: 'loading' })
     const version = song.fileMTime ? `?v=${song.fileMTime}` : ''
-    const url = `/api/v1/songs/${encodeURIComponent(song.id)}/spectrogram${version}`
+    const url = withImageFormat(`/api/v1/songs/${encodeURIComponent(song.id)}/spectrogram${version}`)
     fetch(url, { credentials: 'same-origin', signal: controller.signal })
       .then(async (res) => {
         if (!res.ok) {

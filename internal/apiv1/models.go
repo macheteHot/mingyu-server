@@ -398,6 +398,9 @@ type MediaURLRequest struct {
 	ID      string `json:"id"`
 	Quality string `json:"quality"`
 	Size    int    `json:"size"`
+	Width   int    `json:"width"`
+	Height  int    `json:"height"`
+	Format  string `json:"format"`
 	TTL     int    `json:"ttl"`
 }
 

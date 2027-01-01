@@ -27,6 +27,10 @@ const errorMap: Record<string, string> = {
   too_many_attempts: '尝试次数过多，请稍后再试',
   rate_limit_exceeded: '尝试次数过多，请稍后再试',
   'administrator login is disabled in demo mode': '演示模式下禁止管理员登录。',
+  'qr code is invalid or expired': '二维码无效或已过期',
+  'qr code has already been used': '二维码已被使用',
+  'qr code has not been confirmed yet': '二维码尚未确认',
+  'qr login service unavailable': '扫码登录服务不可用',
 }
 
 const hasChinese = (text: string) => /[\u4e00-\u9fff]/.test(text)

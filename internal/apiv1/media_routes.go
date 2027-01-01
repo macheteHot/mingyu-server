@@ -3,6 +3,7 @@ package apiv1
 import (
 	"context"
 	"errors"
+	"fmt"
 	"mime"
 	"net/http"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/macheteHot/mingyu-server/internal/covergrid"
+	"github.com/macheteHot/mingyu-server/internal/imagetransform"
 	"github.com/macheteHot/mingyu-server/internal/libraryfs"
 	"github.com/macheteHot/mingyu-server/internal/media"
 	"github.com/macheteHot/mingyu-server/internal/online"
@@ -185,7 +187,7 @@ func mediaRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/covers/{id}",
 			Summary:     "Cover image",
-			Description: "Returns a JPEG cover image for an album, artist, playlist (pl-<id>) or FM cover id with ETag, Last-Modified, conditional requests and Range support. Album/artist cover ids from API objects include a content-hash suffix (<id>~<hash>); matching versioned URLs are cached for one year with immutable, while unversioned ids keep max-age=86400.",
+			Description: "Returns a cover image for an album, artist, playlist (pl-<id>) or FM cover id with ETag, Last-Modified, conditional requests and Range support. Album/artist cover ids from API objects include a content-hash suffix (<id>~<hash>); matching versioned URLs are cached for one year with immutable, while unversioned ids keep max-age=86400. Supports global image query parameters width, height and format (jpeg, png, webp) for on-the-fly resizing and conversion.",
 			Tag:         TagMedia,
 			Auth:        AuthUserOrSigned,
 			Handler:     (*Server).handleCover,
@@ -194,6 +196,9 @@ func mediaRoutes() []RouteSpec {
 			},
 			QueryParams: []ParamSpec{
 				{Name: "size", Type: "integer", Description: "Optional size hint in pixels (server may return the original)"},
+				{Name: "width", Type: "integer", Description: "Optional output width in pixels (1-4096; alias w). Height scales proportionally when only width is set"},
+				{Name: "height", Type: "integer", Description: "Optional output height in pixels (1-4096; alias h). Width scales proportionally when only height is set; with both width and height the image is fitted inside the box preserving aspect ratio"},
+				{Name: "format", Type: "string", Description: "Optional output format: jpeg, jpg, png or webp (alias fmt). Omitted keeps the source format"},
 				{Name: "uid", Type: "string", Description: "Signed media user id"},
 				{Name: "exp", Type: "integer", Description: "Signed media expiry (Unix seconds)"},
 				{Name: "sig", Type: "string", Description: "Signed media HMAC signature"},
@@ -542,9 +547,15 @@ func (s *Server) handleMediaURL(w http.ResponseWriter, r *http.Request) {
 		if req.Size > 0 {
 			params.Set("size", strconv.Itoa(req.Size))
 		}
+		if !mediaAddImageParams(params, req, w, http.StatusUnprocessableEntity) {
+			return
+		}
 	case mediaKindAvatar:
 		path = "/api/v1/me/avatar"
 		params = url.Values{}
+		if !mediaAddImageParams(params, req, w, http.StatusUnprocessableEntity) {
+			return
+		}
 	default:
 		writeError(w, http.StatusUnprocessableEntity, CodeValidationFailed, "Unsupported media kind", nil)
 		return
@@ -559,6 +570,33 @@ func (s *Server) handleMediaURL(w http.ResponseWriter, r *http.Request) {
 		URL:       rawURL,
 		ExpiresAt: formatISO(expiresAt),
 	})
+}
+
+// mediaAddImageParams validates optional image transformation fields from a
+// media-url request and appends them to the signed query parameters.
+func mediaAddImageParams(params url.Values, req MediaURLRequest, w http.ResponseWriter, status int) bool {
+	if req.Width < 0 || req.Height < 0 ||
+		req.Width > imagetransform.MaxDimension || req.Height > imagetransform.MaxDimension {
+		writeError(w, status, CodeValidationFailed,
+			fmt.Sprintf("width and height must be between 1 and %d", imagetransform.MaxDimension), nil)
+		return false
+	}
+	if req.Width > 0 {
+		params.Set("width", strconv.Itoa(req.Width))
+	}
+	if req.Height > 0 {
+		params.Set("height", strconv.Itoa(req.Height))
+	}
+	if raw := strings.TrimSpace(req.Format); raw != "" {
+		format, _, ok := imagetransform.NormalizeFormat(raw)
+		if !ok || format == "" {
+			writeError(w, status, CodeValidationFailed,
+				"format must be jpeg, jpg, png or webp", nil)
+			return false
+		}
+		params.Set("format", format)
+	}
+	return true
 }
 
 // ---------------------------------------------------------------------------

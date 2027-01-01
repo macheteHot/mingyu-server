@@ -1846,6 +1846,13 @@
       },
       "MediaURLRequest": {
         "properties": {
+          "format": {
+            "type": "string"
+          },
+          "height": {
+            "format": "int64",
+            "type": "integer"
+          },
           "id": {
             "type": "string"
           },
@@ -1862,6 +1869,10 @@
           "ttl": {
             "format": "int64",
             "type": "integer"
+          },
+          "width": {
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
@@ -1869,6 +1880,9 @@
           "id",
           "quality",
           "size",
+          "width",
+          "height",
+          "format",
           "ttl"
         ],
         "type": "object"
@@ -2473,6 +2487,81 @@
         "required": [
           "state",
           "mode"
+        ],
+        "type": "object"
+      },
+      "QRLoginClaimRequest": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "secret": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "secret"
+        ],
+        "type": "object"
+      },
+      "QRLoginConfirmRequest": {
+        "properties": {
+          "ticket": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket"
+        ],
+        "type": "object"
+      },
+      "QRLoginScanRequest": {
+        "properties": {
+          "ticket": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket"
+        ],
+        "type": "object"
+      },
+      "QRLoginStartResponse": {
+        "properties": {
+          "expiresAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "qrUrl": {
+            "type": "string"
+          },
+          "secret": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "secret",
+          "qrUrl",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
+      "QRLoginStatusResponse": {
+        "properties": {
+          "expiresAt": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "expiresAt"
         ],
         "type": "object"
       },
@@ -4641,6 +4730,334 @@
         ]
       }
     },
+    "/api/v1/auth/qr/claim": {
+      "post": {
+        "description": "Public endpoint called by the waiting browser after receiving status confirmed over SSE. Verifies id and secret, atomically consumes the one-time QR session, creates a Web session for the bound user and sets the session cookie. Returns the same LoginResponse as other sign-in endpoints.",
+        "operationId": "postQRLoginClaim",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QRLoginClaimRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            },
+            "description": "Signed in; session cookie set"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Malformed JSON body"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Administrator login is disabled in demo mode"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "QR login session is invalid or expired"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "QR code is not confirmed yet or has already been used"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Could not complete QR login"
+          }
+        },
+        "security": [],
+        "summary": "Claim the confirmed QR login session",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/qr/confirm": {
+      "post": {
+        "description": "Authenticated endpoint called by the phone after scanning. Binds the caller's existing account to the QR session; the phone keeps its own session. The waiting device then receives confirmed over SSE and claims a new session for the same user. Requires a normal user session (recovery-login rebind sessions are rejected).",
+        "operationId": "postQRLoginConfirm",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QRLoginConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QRLoginStatusResponse"
+                }
+              }
+            },
+            "description": "Login confirmed for the waiting device"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Malformed JSON body"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid authentication"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Cross-site cookie-authenticated request rejected or session must rebind first"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "QR code is invalid or expired"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "QR code has already been used"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
+        "summary": "Confirm QR login as the signed-in user",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/qr/scan": {
+      "post": {
+        "description": "Public endpoint called by the phone page after scanning. Validates the ticket, marks a pending session as scanned (notifying SSE watchers) and returns the current status and expiry. Invalid or expired tickets return 404.",
+        "operationId": "postQRLoginScan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QRLoginScanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QRLoginStatusResponse"
+                }
+              }
+            },
+            "description": "Ticket status"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Malformed JSON body"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "QR code is invalid or expired"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "QR login service unavailable"
+          }
+        },
+        "security": [],
+        "summary": "Validate a scanned QR ticket",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/qr/start": {
+      "post": {
+        "description": "Public endpoint called by the waiting browser. Creates a short-lived (120 second) QR login session and returns the QR payload URL (containing a scan ticket), the waiting device secret plus id used for status streaming and claiming. The secret is never embedded in the QR code.",
+        "operationId": "postQRLoginStart",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QRLoginStartResponse"
+                }
+              }
+            },
+            "description": "QR login session created"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Could not start QR login"
+          }
+        },
+        "security": [],
+        "summary": "Create a QR-code login session",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/qr/{id}/events": {
+      "get": {
+        "description": "Server-Sent Events stream for the waiting browser. Each data event is a QRLoginStatusResponse JSON object with status pending, scanned, confirmed, expired or consumed. Requires the id and secret returned by /api/v1/auth/qr/start. Sends periodic ': ping' comments as keep-alives and ends after expired or consumed.",
+        "operationId": "getQRLoginEvents",
+        "parameters": [
+          {
+            "description": "QR login session id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Waiting device secret",
+            "in": "query",
+            "name": "secret",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "text/event-stream of QRLoginStatusResponse JSON events"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "QR login session is invalid or expired"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Streaming unsupported or QR login service unavailable"
+          }
+        },
+        "security": [],
+        "summary": "Stream QR login status over SSE",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
     "/api/v1/auth/rebind/complete": {
       "post": {
         "description": "Clears needsRebind, re-issues recovery codes and returns them once. Requires a fresh Passkey or TOTP credential to already be bound.",
@@ -5044,7 +5461,7 @@
     },
     "/api/v1/covers/{id}": {
       "get": {
-        "description": "Returns a JPEG cover image for an album, artist, playlist (pl-<id>) or FM cover id with ETag, Last-Modified, conditional requests and Range support. Album/artist cover ids from API objects include a content-hash suffix (<id>~<hash>); matching versioned URLs are cached for one year with immutable, while unversioned ids keep max-age=86400.",
+        "description": "Returns a cover image for an album, artist, playlist (pl-<id>) or FM cover id with ETag, Last-Modified, conditional requests and Range support. Album/artist cover ids from API objects include a content-hash suffix (<id>~<hash>); matching versioned URLs are cached for one year with immutable, while unversioned ids keep max-age=86400. Supports global image query parameters width, height and format (jpeg, png, webp) for on-the-fly resizing and conversion.",
         "operationId": "getCover",
         "parameters": [
           {
@@ -5063,6 +5480,33 @@
             "required": false,
             "schema": {
               "type": "integer"
+            }
+          },
+          {
+            "description": "Optional output width in pixels (1-4096; alias w). Height scales proportionally when only width is set",
+            "in": "query",
+            "name": "width",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Optional output height in pixels (1-4096; alias h). Width scales proportionally when only height is set; with both width and height the image is fitted inside the box preserving aspect ratio",
+            "in": "query",
+            "name": "height",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Optional output format: jpeg, jpg, png or webp (alias fmt). Omitted keeps the source format",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -5637,7 +6081,7 @@
     },
     "/api/v1/fm": {
       "get": {
-        "description": "Returns the caller's FM mix with batches, running/starred maps and local-library enrichment; missing local tracks are omitted. With query cover=1 returns the FM JPEG cover image instead. With query log=<changed> returns that batch's private recommendation log (404 when missing or expired). Responses are private and not cached; POST /api/v1/fm is used for actions.",
+        "description": "Returns the caller's FM mix with batches, running/starred maps and local-library enrichment; missing local tracks are omitted. With query cover=1 returns the FM JPEG cover image instead (also supports global image query parameters width, height and format). With query log=<changed> returns that batch's private recommendation log (404 when missing or expired). Responses are private and not cached; POST /api/v1/fm is used for actions.",
         "operationId": "getGetFM",
         "parameters": [
           {
@@ -5653,6 +6097,33 @@
             "description": "Batch changed timestamp whose private recommendation log to return",
             "in": "query",
             "name": "log",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Image only (cover=1): optional output width in pixels (1-4096; alias w)",
+            "in": "query",
+            "name": "width",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Image only (cover=1): optional output height in pixels (1-4096; alias h)",
+            "in": "query",
+            "name": "height",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Image only (cover=1): optional output format: jpeg, jpg, png or webp (alias fmt)",
+            "in": "query",
+            "name": "format",
             "required": false,
             "schema": {
               "type": "string"
@@ -6317,9 +6788,36 @@
         ]
       },
       "get": {
-        "description": "Returns the current user's JPEG avatar with ETag, Last-Modified, conditional requests and Range support.",
+        "description": "Returns the current user's JPEG avatar with ETag, Last-Modified, conditional requests and Range support. Supports global image query parameters width, height and format (jpeg, png, webp).",
         "operationId": "getMeAvatar",
         "parameters": [
+          {
+            "description": "Optional output width in pixels (1-4096; alias w)",
+            "in": "query",
+            "name": "width",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Optional output height in pixels (1-4096; alias h)",
+            "in": "query",
+            "name": "height",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Optional output format: jpeg, jpg, png or webp (alias fmt)",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "description": "Signed media user id",
             "in": "query",
@@ -11871,7 +12369,7 @@
     },
     "/api/v1/songs/{id}/spectrogram": {
       "get": {
-        "description": "Returns a log-frequency spectrogram PNG for a local library song, generated with ffmpeg and cached by track ID, file mtime, song metadata, cover version and audio quality verdict. The rendered card contains a header with the song title, artist, album and album cover on the left, audio specs plus quality verdict/duration/year/genre in the center, and the Mingyu logo/name on the right; the spectrogram is shown inside a rounded framed panel with inner padding and the final PNG has transparent rounded outer corners when a CJK-capable system font is available (the cover is skipped if missing). Metadata, cover or quality changes invalidate the cached image. Available to any authenticated user (including administrators). The cache expires after 24 hours, is capped at 512 MB, and is cleared when the song is replaced or deleted.",
+        "description": "Returns a log-frequency spectrogram image (PNG by default) for a local library song, generated with ffmpeg and cached by track ID, file mtime, song metadata, cover version and audio quality verdict. The rendered card contains a header with the song title, artist, album and album cover on the left, audio specs plus quality verdict/duration/year/genre in the center, and the Mingyu logo/name on the right; the spectrogram is shown inside a rounded framed panel with inner padding and transparent rounded outer corners when a CJK-capable system font is available (the cover is skipped if missing). Supports global image query parameters width, height and format (jpeg, png, webp). Metadata, cover or quality changes invalidate the cached image. Available to any authenticated user (including administrators). The cache expires after 24 hours, is capped at 512 MB, and is cleared when the song is replaced or deleted.",
         "operationId": "getSongSpectrogram",
         "parameters": [
           {
@@ -11887,6 +12385,33 @@
             "description": "Optional cache-busting version (file mtime)",
             "in": "query",
             "name": "v",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional output width in pixels (1-4096; alias w)",
+            "in": "query",
+            "name": "width",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Optional output height in pixels (1-4096; alias h)",
+            "in": "query",
+            "name": "height",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Optional output format: jpeg, jpg, png or webp (alias fmt)",
+            "in": "query",
+            "name": "format",
             "required": false,
             "schema": {
               "type": "string"

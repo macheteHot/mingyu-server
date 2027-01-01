@@ -62,6 +62,9 @@ type Service struct {
 	credMu     sync.Mutex
 	limitMu    sync.Mutex
 	limits     map[string]*rateBucket
+	qrMu       sync.Mutex
+	qrSessions map[string]*qrLoginSession
+	qrTickets  map[string]string
 }
 
 // New constructs the auth service. In non-builtin modes the service exists but

@@ -5,14 +5,18 @@ import { authErrorMessage } from './auth'
 import { useT } from './i18n'
 import { getPasskeyAssertion, type PublicKeyCredentialRequestOptionsJSON } from './webauthn'
 import { navigate } from './router'
+import QRLoginPanel from './QRLoginPanel'
 import type { Boot } from './types'
 
 type Props = {
   boot: Boot
   onDone: () => Promise<void>
+  hint?: string
 }
 
-export default function Login({ boot, onDone }: Props) {
+type LoginMethod = 'passkey' | 'totp' | 'recovery' | 'qr'
+
+export default function Login({ boot, onDone, hint }: Props) {
   const t = useT()
   const devMode = boot.devMode || boot.authMode === 'dev'
   const demoMode = boot.demoMode || boot.authMode === 'demo'
@@ -22,7 +26,8 @@ export default function Login({ boot, onDone }: Props) {
   const [recoveryCode, setRecoveryCode] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
-  const [method, setMethod] = useState<'passkey' | 'totp' | 'recovery'>(() => {
+  const [qrMode, setQrMode] = useState(false)
+  const [method, setMethod] = useState<LoginMethod>(() => {
     if (boot.passkeyEnabled) return 'passkey'
     if (boot.totpEnabled) return 'totp'
     return 'recovery'
@@ -36,6 +41,7 @@ export default function Login({ boot, onDone }: Props) {
   const displayName = (name: string) => {
     if (name === 'passkey') return t('Passkey 登录')
     if (name === 'totp') return t('TOTP 登录')
+    if (name === 'qr') return t('扫码登录')
     return t('恢复码登录')
   }
 
@@ -171,7 +177,21 @@ export default function Login({ boot, onDone }: Props) {
           <Typography.Paragraph type="secondary" style={{ marginTop: 12 }}>
             {t('演示账号：user / 123456')}
           </Typography.Paragraph>
-          <Form layout="vertical" onFinish={() => void submitDemo()}>
+          {hint ? (
+            <Alert type="info" showIcon message={hint} style={{ marginBottom: 12 }} />
+          ) : null}
+          {qrMode ? (
+            <>
+              <QRLoginPanel onDone={onDone} />
+              <Flex justify="center" style={{ marginTop: 12 }}>
+                <Typography.Link onClick={() => setQrMode(false)}>
+                  {t('使用账号密码登录')}
+                </Typography.Link>
+              </Flex>
+            </>
+          ) : (
+            <>
+              <Form layout="vertical" onFinish={() => void submitDemo()}>
             <Form.Item style={{ marginBottom: 16 }}>
               <Input
                 size="large"
@@ -200,6 +220,13 @@ export default function Login({ boot, onDone }: Props) {
           {error ? (
             <Alert type="error" showIcon message={error} style={{ marginTop: 12 }} />
           ) : null}
+              <Flex justify="center" style={{ marginTop: 12 }}>
+                <Typography.Link onClick={() => setQrMode(true)}>
+                  {t('使用手机扫码登录')}
+                </Typography.Link>
+              </Flex>
+            </>
+          )}
         </Card>
       </div>
     )
@@ -215,7 +242,21 @@ export default function Login({ boot, onDone }: Props) {
           <Typography.Paragraph type="secondary" style={{ marginTop: 12 }}>
             {t('开发模式:输入任意用户名即可登录,第一个用户会成为管理员。')}
           </Typography.Paragraph>
-          <Form layout="vertical" onFinish={() => void submitDev()}>
+          {hint ? (
+            <Alert type="info" showIcon message={hint} style={{ marginBottom: 12 }} />
+          ) : null}
+          {qrMode ? (
+            <>
+              <QRLoginPanel onDone={onDone} />
+              <Flex justify="center" style={{ marginTop: 12 }}>
+                <Typography.Link onClick={() => setQrMode(false)}>
+                  {t('使用用户名登录')}
+                </Typography.Link>
+              </Flex>
+            </>
+          ) : (
+            <>
+              <Form layout="vertical" onFinish={() => void submitDev()}>
             <Form.Item style={{ marginBottom: 16 }}>
               <Input
                 size="large"
@@ -234,6 +275,13 @@ export default function Login({ boot, onDone }: Props) {
           {error ? (
             <Alert type="error" showIcon message={error} style={{ marginTop: 12 }} />
           ) : null}
+              <Flex justify="center" style={{ marginTop: 12 }}>
+                <Typography.Link onClick={() => setQrMode(true)}>
+                  {t('使用手机扫码登录')}
+                </Typography.Link>
+              </Flex>
+            </>
+          )}
           {boot.registrationEnabled ? (
             <Flex justify="center" style={{ marginTop: 14 }}>
               <Typography.Link
@@ -251,13 +299,21 @@ export default function Login({ boot, onDone }: Props) {
   }
 
   const enabledMethods = [
-    boot.passkeyEnabled ? 'passkey' : null,
-    boot.totpEnabled ? 'totp' : null,
-    boot.recoveryEnabled ? 'recovery' : null,
-  ].filter(Boolean) as ('passkey' | 'totp' | 'recovery')[]
-  const activeMethod = enabledMethods.includes(method) ? method : (enabledMethods[0] ?? 'passkey')
+    'qr' as const,
+    boot.passkeyEnabled ? ('passkey' as const) : null,
+    boot.totpEnabled ? ('totp' as const) : null,
+    boot.recoveryEnabled ? ('recovery' as const) : null,
+  ].filter(Boolean) as LoginMethod[]
+  const activeMethod = enabledMethods.includes(method) ? method : (enabledMethods[0] ?? 'qr')
 
   const tabItems = enabledMethods.map((key) => {
+    if (key === 'qr') {
+      return {
+        key: 'qr',
+        label: displayName('qr'),
+        children: <QRLoginPanel onDone={onDone} />,
+      }
+    }
     if (key === 'passkey') {
       return {
         key: 'passkey',
@@ -365,26 +421,21 @@ export default function Login({ boot, onDone }: Props) {
         <Typography.Paragraph type="secondary" style={{ marginBottom: 12, marginTop: 12 }}>
           {t('使用内置账号登录。')}
         </Typography.Paragraph>
+        {hint ? (
+          <Alert type="info" showIcon message={hint} style={{ marginBottom: 12 }} />
+        ) : null}
 
-        {enabledMethods.length === 0 ? (
-          <Alert
-            type="warning"
-            showIcon
-            message={t('当前未启用任何登录方式')}
-            description={t('请联系管理员在服务器配置中启用 Passkey、TOTP 或恢复码登录。')}
-          />
-        ) : (
-          <>
-            <Tabs
-              activeKey={activeMethod}
-              onChange={(key) => {
-                setMethod(key as 'passkey' | 'totp' | 'recovery')
-                setError('')
-              }}
-              items={tabItems}
-            />
-          </>
-        )}
+        <Tabs
+          activeKey={activeMethod}
+          onChange={(key) => {
+            setMethod(key as LoginMethod)
+            if (key !== 'qr') {
+              setError('')
+              setQrMode(false)
+            }
+          }}
+          items={tabItems}
+        />
 
         {error ? (
           <Alert type="error" showIcon message={error} style={{ marginTop: 12 }} />

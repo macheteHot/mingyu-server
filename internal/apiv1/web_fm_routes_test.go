@@ -35,7 +35,10 @@ func TestFMRouteSpecs(t *testing.T) {
 	if !ok {
 		t.Fatal("missing GET /api/v1/fm")
 	}
-	if len(get.QueryParams) != 2 || get.QueryParams[0].Name != "cover" || get.QueryParams[1].Name != "log" {
+	if len(get.QueryParams) != 5 ||
+		get.QueryParams[0].Name != "cover" || get.QueryParams[1].Name != "log" ||
+		get.QueryParams[2].Name != "width" || get.QueryParams[3].Name != "height" ||
+		get.QueryParams[4].Name != "format" {
 		t.Fatalf("GET query params = %+v", get.QueryParams)
 	}
 	if !routeHasResponse(get, http.StatusOK, FMMixResponse{}) ||

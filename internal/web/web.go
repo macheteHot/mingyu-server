@@ -22,6 +22,7 @@ import (
 	"github.com/macheteHot/mingyu-server/internal/auth"
 	"github.com/macheteHot/mingyu-server/internal/authn"
 	"github.com/macheteHot/mingyu-server/internal/config"
+	"github.com/macheteHot/mingyu-server/internal/imagetransform"
 	"github.com/macheteHot/mingyu-server/internal/lyric"
 	"github.com/macheteHot/mingyu-server/internal/lyricgen"
 	"github.com/macheteHot/mingyu-server/internal/online"
@@ -84,6 +85,10 @@ func (s *Server) SetAudioQuality(q audioQualityController) {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	imagetransform.Middleware(http.HandlerFunc(s.serveHTTP)).ServeHTTP(w, r)
+}
+
+func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.requiresSameOrigin(r) && !s.sameOriginRequest(r) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "cross-site request rejected"})
 		return

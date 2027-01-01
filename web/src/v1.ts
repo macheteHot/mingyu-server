@@ -1,5 +1,6 @@
 // Shared typed helpers for the self-developed /api/v1 client API.
 import { api } from './api'
+import { preferredImageFormat } from './imageFormat'
 import type { PlayerSong } from './queue'
 import type { ArtistRef, Playlist } from './types'
 
@@ -370,8 +371,10 @@ export type V1SongProcessing = {
 
 export function coverUrl(id?: string | null, version?: string | number) {
   if (!id) return ''
-  const q = version !== undefined && version !== '' ? `?v=${encodeURIComponent(String(version))}` : ''
-  return `/api/v1/covers/${encodeURIComponent(id)}${q}`
+  const params = new URLSearchParams()
+  if (version !== undefined && version !== '') params.set('v', String(version))
+  params.set('format', preferredImageFormat())
+  return `/api/v1/covers/${encodeURIComponent(id)}?${params.toString()}`
 }
 
 export function coverBaseID(id?: string | null) {

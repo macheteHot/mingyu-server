@@ -17,6 +17,7 @@ const Help = lazy(() => import('./Help'))
 const Login = lazy(() => import('./Login'))
 const Register = lazy(() => import('./Register'))
 const Rebind = lazy(() => import('./Rebind'))
+const QRLoginConfirm = lazy(() => import('./QRLoginConfirm'))
 const Clean = lazy(() => import('./Clean'))
 const Library = lazy(() => import('./Library'))
 const LibraryAdmin = lazy(() => import('./LibraryAdmin'))
@@ -113,7 +114,7 @@ export default function App() {
   }, [refresh])
 
   useEffect(() => {
-    if (path === '/register' || path === '/login') return
+    if (path === '/register' || path === '/login' || path === '/qr-login') return
     if (path === '/' || !resolved) navigate(sectionPaths.overview, { replace: true })
   }, [path, resolved])
 
@@ -139,6 +140,12 @@ export default function App() {
       <Suspense fallback={centeringFallback()}>
         {path === '/register' ? (
           <Register boot={boot} onDone={refresh} />
+        ) : path === '/qr-login' ? (
+          <Login
+            boot={boot}
+            onDone={refresh}
+            hint={t('请先登录你的账号，再确认电脑端扫码登录。')}
+          />
         ) : (
           <Login boot={boot} onDone={refresh} />
         )}
@@ -151,6 +158,13 @@ export default function App() {
         <Rebind boot={boot} onDone={refresh} />
       </Suspense>
     )
+  if (path === '/qr-login') {
+    return (
+      <Suspense fallback={centeringFallback()}>
+        <QRLoginConfirm me={me} />
+      </Suspense>
+    )
+  }
 
   return (
     <MusicProvider key={me.username} me={me}>

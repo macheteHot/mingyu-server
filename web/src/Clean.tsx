@@ -38,6 +38,7 @@ import { AdminCover } from './AdminCover'
 import { AlbumCoverLookup } from './AlbumCoverLookup'
 import { ArtistAvatarLookup } from './ArtistAvatarLookup'
 import { ArtistLinks } from './ArtistLinks'
+import { withImageFormat } from './imageFormat'
 import { BatchPlay, localSong, usePlayer } from './player'
 import { setQueryParams, useQueryNumber, useQueryParam } from './router'
 import type { ArtistRef } from './v1'
@@ -277,7 +278,7 @@ function formatDuration(seconds?: number) {
 function previewCoverSrc(candidate: ForceMetadataCandidate) {
   if (!candidate.coverUrl) return ''
   const params = new URLSearchParams({ source: candidate.source, url: candidate.coverUrl })
-  return `/api/admin/ai/clean/cover?${params.toString()}`
+  return withImageFormat(`/api/admin/ai/clean/cover?${params.toString()}`)
 }
 
 function PreviewCover({ src, fallback }: { src?: string; fallback: ReactNode }) {

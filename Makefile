@@ -7,7 +7,7 @@ server:
 	go build -o mingyu-server .
 
 server-linux:
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o mingyu-server .
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags nodynamic -trimpath -ldflags="-s -w" -o mingyu-server .
 
 build: web server
 

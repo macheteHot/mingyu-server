@@ -206,4 +206,38 @@ export const en: Record<string, string> = {
     'Music clients use tokens instead of passwords to sign in; the plaintext is shown only once at creation.',
   '验证并完成绑定': 'Verify and finish binding',
   '验证码不正确，请重试': 'Incorrect code, please try again',
+  '扫码登录': 'Sign in with QR code',
+  '请使用手机扫描二维码并确认登录': 'Scan the QR code with your phone and confirm sign-in',
+  '已扫码，请在手机上确认登录': 'Scanned — confirm sign-in on your phone',
+  '已确认，正在登录…': 'Confirmed — signing in…',
+  '正在生成二维码…': 'Generating QR code…',
+  '生成扫码登录二维码失败': 'Failed to generate QR sign-in code',
+  '二维码 {0} 秒内有效，仅可使用一次': 'QR code valid for {0} seconds and can be used only once',
+  '二维码已过期，请刷新后重新扫码': 'QR code expired; refresh and scan again',
+  '二维码已过期\n请刷新': 'QR code expired\nPlease refresh',
+  '刷新二维码': 'Refresh QR code',
+  '使用手机扫码登录': 'Sign in with phone QR code',
+  '使用账号密码登录': 'Sign in with password',
+  '使用用户名登录': 'Sign in with username',
+  '请先登录你的账号，再确认电脑端扫码登录。':
+    'Sign in to your account first, then confirm the desktop QR sign-in.',
+  '扫码登录失败，请刷新二维码重试': 'QR sign-in failed; refresh the code and try again',
+  '正在验证二维码…': 'Verifying QR code…',
+  '确认在电脑上登录你的账号？': 'Confirm signing in to your account on the computer?',
+  '当前账号：': 'Current account: ',
+  '确认登录': 'Confirm sign-in',
+  '已确认登录，请在电脑上继续。': 'Sign-in confirmed. Continue on your computer.',
+  '进入 Mingyu': 'Enter Mingyu',
+  '二维码无效或已过期': 'QR code is invalid or expired',
+  '二维码链接无效，请重新扫码。': 'The QR link is invalid; please scan again.',
+  '二维码已被使用，请在电脑上刷新后重新扫码。':
+    'The QR code has already been used; refresh it on the computer and scan again.',
+  '二维码已过期，请在电脑上刷新后重新扫码。':
+    'The QR code has expired; refresh it on the computer and scan again.',
+  '二维码无效或已过期，请在电脑上刷新后重新扫码。':
+    'The QR code is invalid or expired; refresh it on the computer and scan again.',
+  '扫码登录状态异常，请重新扫码。': 'Unexpected QR sign-in state; please scan again.',
+  '二维码已过期或已被使用，请在电脑上刷新后重新扫码。':
+    'The QR code expired or was already used; refresh it on the computer and scan again.',
+  '确认扫码登录失败，请重试': 'Failed to confirm QR sign-in; please try again',
 }

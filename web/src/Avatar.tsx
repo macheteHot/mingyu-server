@@ -1,4 +1,5 @@
 import { Avatar as AntAvatar } from 'antd'
+import { withImageFormat } from './imageFormat'
 import { palette } from './theme'
 import type { Me } from './types'
 
@@ -12,7 +13,7 @@ export default function Avatar({ me, size = 36 }: Props) {
     return (
       <AntAvatar
         size={size}
-        src={`/api/v1/me/avatar?v=${me.avatarVersion}`}
+        src={withImageFormat(`/api/v1/me/avatar?v=${me.avatarVersion}`)}
         alt={me.username}
       />
     )
