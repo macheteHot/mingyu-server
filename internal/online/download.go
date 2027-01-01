@@ -370,7 +370,7 @@ func (s *Service) download(prefix, id string, job *downloadJob) (string, error) 
 	// Prefer a better cover URL from the source when available.
 	if u, err := src.Artwork(ctx, id); err == nil && u != "" {
 		art := filepath.Join(incoming, "albumart.jpg")
-		client := s.httpClientForSource(ctx, src.Def().Name, 30*time.Second)
+		client := s.httpClient(30 * time.Second)
 		if err := fetchImageWithClient(ctx, u, art, client); err == nil {
 			if thumb != "" && thumb != art {
 				_ = os.Remove(thumb)

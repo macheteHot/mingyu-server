@@ -6,23 +6,17 @@ import (
 	"time"
 
 	"github.com/macheteHot/mingyu-server/internal/plugin"
-	"github.com/macheteHot/mingyu-server/internal/sourcecfg"
 )
 
 type pluginProvider struct {
-	cfg      plugin.Config
-	label    string
-	proxyFor func(ctx context.Context, name string) string
+	cfg   plugin.Config
+	label string
 }
 
 func (p *pluginProvider) Name() string { return p.cfg.ID }
 
 func (p *pluginProvider) Search(ctx context.Context, q Query, limit int) ([]Result, error) {
-	proxy := ""
-	if p.proxyFor != nil {
-		proxy = p.proxyFor(ctx, p.cfg.ID)
-	}
-	client := plugin.NewClient(p.cfg, proxy).WithTimeout(20 * time.Second)
+	client := plugin.NewClient(p.cfg, "").WithTimeout(20 * time.Second)
 	items, err := client.LyricsSearch(ctx, q.SongID, q.Title, q.Artist, q.Album, q.Duration, limit)
 	if err != nil {
 		if pe, ok := plugin.AsError(err); ok && pe.Code == "rate_limited" {
@@ -82,8 +76,7 @@ func (s *Service) ReloadPlugins(ctx context.Context) {
 		if !cfg.Enabled || strings.TrimSpace(cfg.BaseURL) == "" {
 			continue
 		}
-		proxy := sourcecfg.ProxyFor(ctx, s.st, cfg.ID)
-		manifestClient := plugin.NewClient(cfg, proxy).WithTimeout(12 * time.Second)
+		manifestClient := plugin.NewClient(cfg, "").WithTimeout(12 * time.Second)
 		m, err := manifestClient.Manifest(ctx)
 		if err != nil {
 			if s.log != nil {
@@ -117,9 +110,6 @@ func (s *Service) ReloadPlugins(ctx context.Context) {
 		providers = append(providers, &pluginProvider{
 			cfg:   cfg,
 			label: m.Label,
-			proxyFor: func(ctx context.Context, name string) string {
-				return sourcecfg.ProxyFor(ctx, s.st, name)
-			},
 		})
 	}
 	s.pluginMu.Lock()

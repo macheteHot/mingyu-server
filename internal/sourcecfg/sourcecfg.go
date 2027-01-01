@@ -1,5 +1,5 @@
-// Package sourcecfg holds which music sources are enabled, the default source,
-// per-source proxies and the per-source search budget.
+// Package sourcecfg holds which music sources are enabled, the default source
+// and the per-source search budget.
 package sourcecfg
 
 import (
@@ -70,7 +70,6 @@ type Settings struct {
 	// Default is the starred source: it orders first in searches, ranking
 	// prompts and the first-source fallback.
 	Default   string
-	Proxy     map[string]string // source name -> proxy URL, empty = direct
 	PerSource int
 	RankMode  string // "llm" or "order"
 }
@@ -78,7 +77,6 @@ type Settings struct {
 func Default() Settings {
 	return Settings{
 		Enabled:   map[string]bool{},
-		Proxy:     map[string]string{},
 		PerSource: 10,
 		RankMode:  "llm",
 	}
@@ -145,11 +143,6 @@ func Load(ctx context.Context, st *store.Store) Settings {
 		if v := get("source." + d.Name + ".enabled"); v == "1" || v == "0" {
 			s.Enabled[d.Name] = v == "1"
 		}
-		if v := get(ProxyKey(d.Name)); v != "" {
-			if norm, err := NormalizeProxy(v); err == nil && norm != "" {
-				s.Proxy[d.Name] = norm
-			}
-		}
 	}
 	if v := get(keyDefault); v != "" {
 		if _, ok := ByName(v); ok {
@@ -212,16 +205,7 @@ func Save(ctx context.Context, st *store.Store, s Settings) error {
 	if _, ok := ByName(s.Default); !ok {
 		s.Default = ""
 	}
-	defs := All()
-	proxies := make(map[string]string, len(defs))
-	for _, d := range defs {
-		norm, err := NormalizeProxy(s.Proxy[d.Name])
-		if err != nil {
-			return err
-		}
-		proxies[d.Name] = norm
-	}
-	for _, d := range defs {
+	for _, d := range All() {
 		enabled := "0"
 		if s.Enabled[d.Name] {
 			enabled = "1"
@@ -229,7 +213,8 @@ func Save(ctx context.Context, st *store.Store, s Settings) error {
 		if err := st.SetSetting(ctx, "source."+d.Name+".enabled", enabled); err != nil {
 			return err
 		}
-		if err := st.SetSetting(ctx, ProxyKey(d.Name), proxies[d.Name]); err != nil {
+		// Per-source proxies were removed; clean up legacy settings.
+		if err := st.DeleteSetting(ctx, "source."+d.Name+".proxy"); err != nil {
 			return err
 		}
 	}

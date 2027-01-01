@@ -1228,9 +1228,6 @@ func (s *Service) proxyRemoteStream(w http.ResponseWriter, r *http.Request, src 
 
 func streamInputArgs(in StreamInput) []string {
 	var args []string
-	if proxy := strings.TrimSpace(in.Proxy); proxy != "" {
-		args = append(args, "-http_proxy", proxy)
-	}
 	if len(in.Headers) > 0 {
 		keys := make([]string, 0, len(in.Headers))
 		for k := range in.Headers {

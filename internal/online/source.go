@@ -62,7 +62,6 @@ type StreamOpener interface {
 type StreamInput struct {
 	URL     string
 	Headers map[string]string
-	Proxy   string
 }
 
 // StreamInputter reports a direct ffmpeg/ffprobe input for a source track.

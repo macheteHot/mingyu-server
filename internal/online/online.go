@@ -19,7 +19,6 @@ import (
 	"github.com/macheteHot/mingyu-server/internal/lyric"
 	"github.com/macheteHot/mingyu-server/internal/netproxy"
 	"github.com/macheteHot/mingyu-server/internal/scanner"
-	"github.com/macheteHot/mingyu-server/internal/sourcecfg"
 	"github.com/macheteHot/mingyu-server/internal/store"
 	"github.com/macheteHot/mingyu-server/internal/transcode"
 )
@@ -302,18 +301,9 @@ func (s *Service) SetTranscoder(tr *transcode.Service) {
 
 func (s *Service) Enabled() bool { return s.cfg.Enabled }
 
-// proxyForSource returns the configured proxy URL for one source.
-func (s *Service) proxyForSource(ctx context.Context, name string) string {
-	if s == nil || name == "" {
-		return ""
-	}
-	return sourcecfg.ProxyFor(ctx, s.store, name)
-}
-
-// httpClientForSource builds a client that routes this source's direct HTTP
-// requests (thumbnails, cover downloads) through its proxy.
-func (s *Service) httpClientForSource(ctx context.Context, name string, timeout time.Duration) *http.Client {
-	return netproxy.ClientOrEnv(s.proxyForSource(ctx, name), timeout)
+// httpClient returns an HTTP client that honors the process proxy environment.
+func (s *Service) httpClient(timeout time.Duration) *http.Client {
+	return netproxy.ClientOrEnv("", timeout)
 }
 
 // SourceLyrics asks the source that owns a track for lyrics it ships itself.

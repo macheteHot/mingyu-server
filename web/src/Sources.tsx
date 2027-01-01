@@ -4,10 +4,8 @@ import {
   App,
   Button,
   Card,
-  Collapse,
   Flex,
   Form,
-  Input,
   InputNumber,
   Select,
   Space,
@@ -26,7 +24,6 @@ type Source = {
   prefix: string
   enabled: boolean
   default: boolean
-  proxy: string
   linkOnly: boolean
   plugin?: boolean
   capabilities?: string[]
@@ -81,7 +78,7 @@ export default function Sources() {
       const next = await api<SourcesView>('/api/admin/sources', {
         method: 'POST',
         body: JSON.stringify({
-          sources: sources.map((s) => ({ name: s.name, enabled: s.enabled, proxy: s.proxy ?? '' })),
+          sources: sources.map((s) => ({ name: s.name, enabled: s.enabled })),
           default: sources.find((s) => s.default)?.name ?? '',
           perSource: extra?.perSource ?? perSource,
           rankMode: extra?.rankMode ?? rankMode,
@@ -108,13 +105,6 @@ export default function Sources() {
   const setDefault = (name: string) => {
     if (!view) return
     const next = view.sources.map((s) => ({ ...s, default: s.name === name }))
-    setView({ ...view, sources: next })
-    void save(next)
-  }
-
-  const setProxy = (name: string, proxy: string) => {
-    if (!view) return
-    const next = view.sources.map((s) => (s.name === name ? { ...s, proxy } : s))
     setView({ ...view, sources: next })
     void save(next)
   }
@@ -181,7 +171,6 @@ export default function Sources() {
             source={source}
             onToggle={(enabled) => toggle(source.name, enabled)}
             onSetDefault={() => setDefault(source.name)}
-            onSetProxy={(proxy) => setProxy(source.name, proxy)}
           />
         ))}
       </Flex>
@@ -195,27 +184,10 @@ type CardProps = {
   source: Source
   onToggle: (enabled: boolean) => void
   onSetDefault: () => void
-  onSetProxy: (proxy: string) => void
 }
 
-function SourceCard({ source, onToggle, onSetDefault, onSetProxy }: CardProps) {
+function SourceCard({ source, onToggle, onSetDefault }: CardProps) {
   const t = useT()
-  const [proxyInput, setProxyInput] = useState(source.proxy || '')
-  const [busy, setBusy] = useState(false)
-
-  useEffect(() => {
-    setProxyInput(source.proxy || '')
-  }, [source.proxy])
-
-  const saveProxy = async () => {
-    setBusy(true)
-    try {
-      await onSetProxy(proxyInput.trim())
-    } finally {
-      setBusy(false)
-    }
-  }
-
   return (
     <Card
       title={
@@ -258,41 +230,6 @@ function SourceCard({ source, onToggle, onSetDefault, onSetProxy }: CardProps) {
       ) : (
         <Typography.Paragraph type="secondary">{t('由插件提供')}</Typography.Paragraph>
       )}
-
-      <Collapse
-        ghost
-        items={[
-          {
-            key: 'proxy',
-            label: source.proxy ? t('代理设置 · 已配置') : t('代理设置 · 未配置'),
-            children: (
-              <>
-                <Space.Compact style={{ width: '100%' }}>
-                  <Input
-                    value={proxyInput}
-                    spellCheck={false}
-                    allowClear
-                    placeholder={t('http://127.0.0.1:7890 或 socks5h://127.0.0.1:1080')}
-                    onChange={(event) => setProxyInput(event.target.value)}
-                    style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 12.5 }}
-                  />
-                  <Button
-                    type="primary"
-                    loading={busy}
-                    disabled={proxyInput.trim() === (source.proxy || '')}
-                    onClick={() => void saveProxy()}
-                  >
-                    {t('保存代理')}
-                  </Button>
-                </Space.Compact>
-                <Typography.Paragraph type="secondary" style={{ margin: '10px 0 0' }}>
-                  {t('支持 http、https、socks5、socks5h，留空表示直连。配置后该音源的搜索、解析、下载、播放和封面请求都会走此代理。')}
-                </Typography.Paragraph>
-              </>
-            ),
-          },
-        ]}
-      />
     </Card>
   )
 }

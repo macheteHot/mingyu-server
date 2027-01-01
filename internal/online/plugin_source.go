@@ -70,7 +70,7 @@ type resolvedURLEntry struct {
 const resolvedURLTTL = 10 * time.Minute
 
 func (p *pluginSource) client(ctx context.Context) *plugin.Client {
-	return plugin.NewClient(p.cfg, p.svc.proxyForSource(ctx, p.def.Name))
+	return plugin.NewClient(p.cfg, "")
 }
 
 func (p *pluginSource) remember(t plugin.Track) {
@@ -245,7 +245,6 @@ func (p *pluginSource) StreamInput(ctx context.Context, id string) (StreamInput,
 	return StreamInput{
 		URL:     base + "/v1/source/stream?" + url.Values{"id": {id}}.Encode(),
 		Headers: headers,
-		Proxy:   p.svc.proxyForSource(ctx, p.def.Name),
 	}, nil
 }
 
@@ -349,7 +348,7 @@ func (p *pluginSource) FetchThumbnail(ctx context.Context, id, destBase string) 
 			return reqErr
 		}
 		req.Header.Set("User-Agent", userAgent)
-		resp, err = p.svc.httpClientForSource(ctx, p.def.Name, 30*time.Second).Do(req)
+		resp, err = p.svc.httpClient(30 * time.Second).Do(req)
 		if err == nil && (resp.StatusCode < 200 || resp.StatusCode >= 300) {
 			resp.Body.Close()
 			err = fmt.Errorf("cover returned HTTP %d", resp.StatusCode)
@@ -428,7 +427,7 @@ func (s *Service) logPlugin(msg string, args ...any) {
 }
 
 func pluginClientFor(ctx context.Context, s *Service, cfg plugin.Config) *plugin.Client {
-	return plugin.NewClient(cfg, s.proxyForSource(ctx, cfg.ID))
+	return plugin.NewClient(cfg, "")
 }
 
 // ReloadPlugins re-reads plugin configs, fetches manifests, and rebuilds the

@@ -188,13 +188,6 @@ export const en: Record<string, string> = {
   '默认音源': 'Default source',
   '设为默认音源': 'Set as default source',
   '仅链接': 'Link only',
-  '代理设置 · 已配置': 'Proxy · Configured',
-  '代理设置 · 未配置': 'Proxy · Not configured',
-  'http://127.0.0.1:7890 或 socks5h://127.0.0.1:1080':
-    'http://127.0.0.1:7890 or socks5h://127.0.0.1:1080',
-  '保存代理': 'Save proxy',
-  '支持 http、https、socks5、socks5h，留空表示直连。配置后该音源的搜索、解析、下载、播放和封面请求都会走此代理。':
-    'Supports http, https, socks5, and socks5h; leave empty for direct connection. Search, resolve, download, playback, and cover requests for this source will use this proxy.',
   '清除': 'Clear',
   '验证': 'Verify',
   '搜索': 'Search',

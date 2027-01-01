@@ -13,7 +13,6 @@ type sourceView struct {
 	Prefix       string   `json:"prefix"`
 	Enabled      bool     `json:"enabled"`
 	Default      bool     `json:"default"`
-	Proxy        string   `json:"proxy"`
 	LinkOnly     bool     `json:"linkOnly"`
 	Plugin       bool     `json:"plugin,omitempty"`
 	Capabilities []string `json:"capabilities,omitempty"`
@@ -36,9 +35,8 @@ func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		var body struct {
 			Sources []struct {
-				Name    string  `json:"name"`
-				Enabled bool    `json:"enabled"`
-				Proxy   *string `json:"proxy"`
+				Name    string `json:"name"`
+				Enabled bool   `json:"enabled"`
 			} `json:"sources"`
 			Default   string `json:"default"`
 			PerSource int    `json:"perSource"`
@@ -54,14 +52,6 @@ func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			cfg.Enabled[in.Name] = in.Enabled
-			if in.Proxy != nil {
-				norm, err := sourcecfg.NormalizeProxy(*in.Proxy)
-				if err != nil {
-					writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-					return
-				}
-				cfg.Proxy[in.Name] = norm
-			}
 		}
 		if body.Default != "" {
 			if _, ok := sourcecfg.ByName(body.Default); !ok {
@@ -96,7 +86,6 @@ func (s *Server) sourcesView(ctx context.Context) sourcesView {
 			Prefix:   def.Prefix,
 			Enabled:  cfg.Enabled[def.Name],
 			Default:  cfg.Default == def.Name,
-			Proxy:    cfg.Proxy[def.Name],
 			LinkOnly: def.LinkOnly,
 			Plugin:   def.Plugin,
 		}

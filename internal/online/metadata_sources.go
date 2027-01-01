@@ -280,7 +280,7 @@ func (s *Service) FetchMetadataCover(ctx context.Context, sourceID, rawURL strin
 		return nil, err
 	}
 	req.Header.Set("User-Agent", userAgent)
-	resp, err := s.httpClientForSource(reqCtx, strings.TrimSpace(sourceID), 15*time.Second).Do(req)
+	resp, err := s.httpClient(15 * time.Second).Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -311,7 +311,7 @@ func (s *Service) saveMetadataCover(ctx context.Context, sourceID, albumID, rawU
 		return
 	}
 	req.Header.Set("User-Agent", userAgent)
-	resp, err := s.httpClientForSource(reqCtx, sourceID, 20*time.Second).Do(req)
+	resp, err := s.httpClient(20 * time.Second).Do(req)
 	if err != nil {
 		return
 	}
