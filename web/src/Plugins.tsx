@@ -27,7 +27,7 @@ type ConfigOption = {
 type ConfigField = {
   key: string
   label: string
-  type: 'text' | 'password' | 'number' | 'select' | 'boolean'
+  type: 'text' | 'textarea' | 'password' | 'number' | 'select' | 'boolean'
   required?: boolean
   default?: unknown
   options?: ConfigOption[]
@@ -424,6 +424,16 @@ export default function Plugins() {
                     }))}
                     onChange={(next) =>
                       setConfigValues((prev) => ({ ...prev, [field.key]: next }))
+                    }
+                  />
+                ) : field.type === 'textarea' ? (
+                  <Input.TextArea
+                    value={value === undefined || value === null ? '' : String(value)}
+                    placeholder={field.placeholder}
+                    spellCheck={false}
+                    autoSize={{ minRows: 3, maxRows: 10 }}
+                    onChange={(e) =>
+                      setConfigValues((prev) => ({ ...prev, [field.key]: e.target.value }))
                     }
                   />
                 ) : field.type === 'boolean' ? (

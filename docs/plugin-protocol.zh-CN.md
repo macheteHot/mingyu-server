@@ -121,7 +121,7 @@ GET /v1/manifest
 - `id`、`prefix` 以及每个别名在核心中必须全局唯一；`prefix` 为小写字母或数字。
 - `config_schema`（可选）是扁平配置字段数组。声明后由核心渲染管理表单、保存配置值
   （`password` 字段静态加密）并通过 `POST /v1/init` 注入。支持的字段属性：`key`
-  （`[a-z0-9_]+`）、`label`、`type`（`text`、`password`、`number`、`select`、
+  （`[a-z0-9_]+`）、`label`、`type`（`text`、`textarea`、`password`、`number`、`select`、
   `boolean`）、`required`、`default`、`options`（仅 `select`，
   `[{value, label}]`）、`min`/`max`（仅 `number`）、`placeholder`、`help`。
   不支持嵌套对象、数组、条件字段和自定义控件；复杂插件不声明 `config_schema`，

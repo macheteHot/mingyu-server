@@ -22,12 +22,13 @@ func testSchema() []ConfigField {
 		}},
 		{Key: "concurrency", Label: "Concurrency", Type: ConfigTypeNumber, Min: &min, Max: &max},
 		{Key: "debug", Label: "Debug", Type: ConfigTypeBoolean},
+		{Key: "cookies", Label: "Cookies", Type: ConfigTypeTextarea},
 	}
 }
 
 func TestConfigSchemaEncryptionAndValidation(t *testing.T) {
 	schema := testSchema()
-	stored := map[string]any{"api_key": "secret-1", "region": "cn", "concurrency": float64(2), "debug": true}
+	stored := map[string]any{"api_key": "secret-1", "region": "cn", "concurrency": float64(2), "debug": true, "cookies": "a=1\nb=2"}
 	key := bytes.Repeat([]byte{7}, 32)
 	enc, err := EncryptConfig(schema, stored, key)
 	if err != nil {
@@ -40,7 +41,7 @@ func TestConfigSchemaEncryptionAndValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dec["api_key"] != "secret-1" || dec["region"] != "cn" {
+	if dec["api_key"] != "secret-1" || dec["region"] != "cn" || dec["cookies"] != "a=1\nb=2" {
 		t.Fatalf("decrypted = %#v", dec)
 	}
 

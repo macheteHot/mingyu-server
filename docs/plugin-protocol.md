@@ -138,7 +138,7 @@ GET /v1/manifest
   present, the core renders the admin form, stores the values (encrypting
   `password` fields at rest) and injects them through `POST /v1/init`.
   Supported field properties: `key` (`[a-z0-9_]+`), `label`, `type` (`text`,
-  `password`, `number`, `select`, `boolean`), `required`, `default`, `options`
+  `textarea`, `password`, `number`, `select`, `boolean`), `required`, `default`, `options`
   (`select` only, `[{value, label}]`), `min`/`max` (`number` only),
   `placeholder`, `help`. Nested objects, arrays, conditional fields and custom
   widgets are not supported. Complex plugins omit `config_schema` and configure

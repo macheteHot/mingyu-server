@@ -51,7 +51,7 @@
 
 规则：
 
-- `config_schema` 为扁平数组，支持 `key`、`label`、`type`（`text`、`password`、`number`、`select`、`boolean`）、`required`、`default`、`options`、`min`/`max`、`placeholder`、`help`。不声明时插件通过部署配置文件、环境变量或 `settings_url` 自行配置
+- `config_schema` 为扁平数组，支持 `key`、`label`、`type`（`text`、`textarea`、`password`、`number`、`select`、`boolean`）、`required`、`default`、`options`、`min`/`max`、`placeholder`、`help`。不声明时插件通过部署配置文件、环境变量或 `settings_url` 自行配置
 
 - `id`、`prefix`、所有 alias 在已安装插件中全局唯一
 - `prefix` 只能是小写字母数字

@@ -63,7 +63,7 @@ callbacks. Plugins never share a database or filesystem with the core.
 Rules:
 
 - `config_schema` is a flat array supporting `key`, `label`, `type` (`text`,
-  `password`, `number`, `select`, `boolean`), `required`, `default`, `options`,
+  `textarea`, `password`, `number`, `select`, `boolean`), `required`, `default`, `options`,
   `min`/`max`, `placeholder` and `help`. Plugins without it configure themselves
   from deployment files/environment or `settings_url`.
 

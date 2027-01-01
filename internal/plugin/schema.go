@@ -15,6 +15,7 @@ import (
 // Config field types supported by config_schema.
 const (
 	ConfigTypeText     = "text"
+	ConfigTypeTextarea = "textarea"
 	ConfigTypePassword = "password"
 	ConfigTypeNumber   = "number"
 	ConfigTypeSelect   = "select"
@@ -67,7 +68,7 @@ func validateConfigSchema(schema []ConfigField) error {
 			return fmt.Errorf("plugin config_schema field %q missing label", key)
 		}
 		switch f.Type {
-		case ConfigTypeText, ConfigTypePassword, ConfigTypeNumber, ConfigTypeSelect, ConfigTypeBoolean:
+		case ConfigTypeText, ConfigTypeTextarea, ConfigTypePassword, ConfigTypeNumber, ConfigTypeSelect, ConfigTypeBoolean:
 		default:
 			return fmt.Errorf("plugin config_schema field %q has unsupported type %q", key, f.Type)
 		}
@@ -126,7 +127,7 @@ func configValueEmpty(v any) bool {
 
 func normalizeFieldValue(f ConfigField, raw any) (any, error) {
 	switch f.Type {
-	case ConfigTypeText, ConfigTypePassword:
+	case ConfigTypeText, ConfigTypeTextarea, ConfigTypePassword:
 		s, ok := raw.(string)
 		if !ok {
 			return nil, fmt.Errorf("must be a string")
