@@ -74,6 +74,7 @@ export const en: Record<string, string> = {
   '人工操作': 'Manual action',
   '人工补充 / 处理队列': 'Manual supplement / issue queue',
   '错误歌词处理': 'Erroneous lyric reports',
+  '更多': 'More',
   '今日': 'Today',
   '保存模型配置失败': 'Failed to save model configuration',
   '保存音频识别模型': 'Save audio recognition model',

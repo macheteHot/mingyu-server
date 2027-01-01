@@ -6,6 +6,7 @@ import {
   Card,
   Descriptions,
   Divider,
+  Dropdown,
   Flex,
   Input,
   Modal,
@@ -17,9 +18,17 @@ import {
   Tooltip,
   Typography,
 } from 'antd'
-import { CopyOutlined, ReloadOutlined, UploadOutlined } from '@ant-design/icons'
+import {
+  CopyOutlined,
+  EllipsisOutlined,
+  PauseCircleOutlined,
+  PlayCircleOutlined,
+  ReloadOutlined,
+  UploadOutlined,
+} from '@ant-design/icons'
 import { ApiError, api } from './api'
 import LyricUpload from './LyricUpload'
+import { localSong, usePlayer } from './player'
 import { t, useT } from './i18n'
 
 type LyricTask = {
@@ -238,7 +247,8 @@ export default function HighPrecisionLyrics({
 }) {
   const t = useT()
   const issuesOnly = section === 'issues'
-  const { message } = App.useApp()
+  const { message, modal } = App.useApp()
+  const { current: activeSong, playing: activePlaying, play: listen } = usePlayer()
   const taskStatusLabel: Record<string, string> = {
     waiting_approval: t('等待审批'),
     queued: t('排队中'),
@@ -999,11 +1009,53 @@ export default function HighPrecisionLyrics({
 
   const issueColumns = [
     {
+      title: t('播放'),
+      key: 'play',
+      width: 56,
+      render: (_: unknown, issue: LyricIssue) => {
+        const playingThis = activePlaying && activeSong?.id === issue.trackId
+        return (
+          <Tooltip title={playingThis ? t('暂停') : t('播放 {0}', issue.trackTitle || issue.trackId)}>
+            <Button
+              size="small"
+              type="text"
+              shape="circle"
+              aria-label={playingThis ? t('暂停') : t('播放 {0}', issue.trackTitle || issue.trackId)}
+              icon={playingThis ? <PauseCircleOutlined /> : <PlayCircleOutlined />}
+              onClick={() =>
+                void listen(
+                  localSong({
+                    id: issue.trackId,
+                    title: issue.trackTitle,
+                    artist: issue.trackArtist,
+                    album: '',
+                    duration: 0,
+                  }),
+                )
+              }
+            />
+          </Tooltip>
+        )
+      },
+    },
+    {
       title: t('歌曲'),
       key: 'track',
       render: (_: unknown, issue: LyricIssue) => (
         <Flex vertical style={{ lineHeight: 1.35 }}>
-          <Typography.Text strong>{issue.trackTitle || issue.trackId}</Typography.Text>
+          <Flex align="center" gap={4}>
+            <Typography.Text strong>{issue.trackTitle || issue.trackId}</Typography.Text>
+            <Tooltip title={t('复制歌曲 ID')}>
+              <Button
+                size="small"
+                type="text"
+                icon={<CopyOutlined />}
+                aria-label={t('复制歌曲 ID')}
+                style={{ paddingInline: 4, height: 20, width: 22 }}
+                onClick={() => void copyTrackId(issue.trackId)}
+              />
+            </Tooltip>
+          </Flex>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             {issue.trackArtist || t('未知艺人')} · {issue.trackId}
           </Typography.Text>
@@ -1035,15 +1087,12 @@ export default function HighPrecisionLyrics({
       ),
     },
     {
-      title: t('版本 / 时间'),
-      key: 'version',
-      width: 170,
+      title: t('时间'),
+      key: 'time',
+      width: 340,
       render: (_: unknown, issue: LyricIssue) => (
         <Flex vertical style={{ lineHeight: 1.35 }}>
-          <Typography.Text style={{ fontSize: 12 }}>
-            {t('版本 {0}', issue.version || '—')}
-          </Typography.Text>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          <Typography.Text type="secondary" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
             {formatWhen(issue.firstAt)} ~ {formatWhen(issue.lastAt)}
           </Typography.Text>
         </Flex>
@@ -1052,58 +1101,58 @@ export default function HighPrecisionLyrics({
     {
       title: t('操作'),
       key: 'actions',
-      width: 310,
-      render: (_: unknown, issue: LyricIssue) => (
-        <Space size={4} wrap>
-          <Button size="small" onClick={() => void openDetail(issue.trackId)}>
-            {t('查看/历史')}
-          </Button>
-          <Button
-            size="small"
-            type="primary"
-            icon={<UploadOutlined />}
-            onClick={() => uploadTrack(issue.trackId, issue.trackTitle, issue.trackArtist)}
-          >
-            {t('上传高精度歌词')}
-          </Button>
-          <Button
-            size="small"
-            loading={issueAction === `resolved:${issue.id}`}
-            onClick={() => void resolveIssue(issue, 'resolved')}
-          >
-            {t('标记解决')}
-          </Button>
-          <Button
-            size="small"
-            loading={issueAction === `dismissed:${issue.id}`}
-            onClick={() => void resolveIssue(issue, 'dismissed')}
-          >
-            {t('忽略')}
-          </Button>
-          <Popconfirm
-            title={t('强制重新生成高精度歌词？')}
-            okText={t('强制生成')}
-            cancelText={t('取消')}
-            onConfirm={() => void forceGenerate(issue.trackId)}
-          >
-            <Button size="small">{t('强制重新生成')}</Button>
-          </Popconfirm>
-          <Button
-            size="small"
-            loading={issueAction === `not_instrumental:${issue.id}`}
-            onClick={() => void setInstrumental(issue, 'not_instrumental')}
-          >
-            {t('非纯音乐')}
-          </Button>
-          <Button
-            size="small"
-            loading={issueAction === `instrumental:${issue.id}`}
-            onClick={() => void setInstrumental(issue, 'instrumental')}
-          >
-            {t('疑似纯音乐')}
-          </Button>
-        </Space>
-      ),
+      width: 260,
+      render: (_: unknown, issue: LyricIssue) => {
+        const issueBusy = issueAction.endsWith(`:${issue.id}`)
+        return (
+          <Space size={4} wrap>
+            <Button
+              size="small"
+              type="primary"
+              icon={<UploadOutlined />}
+              onClick={() => uploadTrack(issue.trackId, issue.trackTitle, issue.trackArtist)}
+            >
+              {t('上传高精度歌词')}
+            </Button>
+            <Dropdown
+              trigger={['click']}
+              menu={{
+                items: [
+                  { key: 'detail', label: t('查看/历史') },
+                  { type: 'divider' },
+                  { key: 'resolved', label: t('标记解决'), disabled: issueBusy },
+                  { key: 'dismissed', label: t('忽略'), disabled: issueBusy },
+                  { key: 'force', label: t('强制重新生成'), disabled: issueBusy },
+                  { type: 'divider' },
+                  { key: 'not_instrumental', label: t('非纯音乐'), disabled: issueBusy },
+                  { key: 'instrumental', label: t('疑似纯音乐'), disabled: issueBusy },
+                ],
+                onClick: ({ key }) => {
+                  if (key === 'detail') void openDetail(issue.trackId)
+                  else if (key === 'resolved') void resolveIssue(issue, 'resolved')
+                  else if (key === 'dismissed') void resolveIssue(issue, 'dismissed')
+                  else if (key === 'not_instrumental') {
+                    void setInstrumental(issue, 'not_instrumental')
+                  } else if (key === 'instrumental') {
+                    void setInstrumental(issue, 'instrumental')
+                  } else if (key === 'force') {
+                    modal.confirm({
+                      title: t('强制重新生成高精度歌词？'),
+                      okText: t('强制生成'),
+                      cancelText: t('取消'),
+                      onOk: () => forceGenerate(issue.trackId),
+                    })
+                  }
+                },
+              }}
+            >
+              <Button size="small" icon={<EllipsisOutlined />}>
+                {t('更多')}
+              </Button>
+            </Dropdown>
+          </Space>
+        )
+      },
     },
   ]
 
@@ -1290,7 +1339,7 @@ export default function HighPrecisionLyrics({
           dataSource={issues}
           columns={issueColumns}
           pagination={{ pageSize: 10, hideOnSinglePage: true }}
-          scroll={{ x: 1000 }}
+          scroll={{ x: 1200 }}
         />
       </Flex>
 
