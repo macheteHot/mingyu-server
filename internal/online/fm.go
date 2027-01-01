@@ -74,9 +74,17 @@ func (s *Service) RunFM(ctx context.Context) {
 			}
 			// Let the first access create the initial mix. In particular, don't
 			// freeze an empty list while the startup scan is still running.
-			if len(m.Batches) > 0 && m.Batches[0].Changed < cut.UTC().Format(time.RFC3339) {
-				s.RefreshFM(ctx, u.ID)
+			if len(m.Batches) == 0 || m.Batches[0].Changed >= cut.UTC().Format(time.RFC3339) {
+				continue
 			}
+			// Regenerating from unchanged seeds would only produce the same
+			// recommendations, so wait until the user has listened or starred
+			// something since the current batch was built.
+			active, err := s.store.FMHasActivitySince(ctx, u.ID, m.Batches[0].Changed)
+			if err != nil || !active {
+				continue
+			}
+			s.RefreshFM(ctx, u.ID)
 		}
 		select {
 		case <-ctx.Done():
@@ -100,7 +108,6 @@ func (s *Service) buildFM(ctx context.Context, uid string, m store.FMMix) error 
 	if err != nil {
 		return err
 	}
-	recentlyRecommended := map[string]bool{}
 	heard := map[string]bool{}
 	seedScores := map[string]int{}
 	artists := map[string]int{}
@@ -121,19 +128,6 @@ func (s *Service) buildFM(ctx context.Context, uid string, m store.FMMix) error 
 		seedScores[key] = weight
 		if t.Artist != "" {
 			artists[textutil.ArtistKey(t.Artist)] += weight
-		}
-	}
-	// Recommendations only cool down for a short window; an unplayed
-	// recommendation is not treated as a dislike and becomes eligible again
-	// after 48 hours.
-	cutoff := time.Now().Add(-48 * time.Hour)
-	for _, b := range m.Batches {
-		if changed, err := time.Parse(time.RFC3339, strings.TrimSpace(b.Changed)); err == nil && changed.Before(cutoff) {
-			continue
-		}
-		for _, t := range b.Songs {
-			recentlyRecommended[fmKey(t.Artist, t.Title)] = true
-			recentlyRecommended[t.ID] = true
 		}
 	}
 	batch := store.FMBatch{Songs: []store.FMSong{}, Note: "本地推荐"}
@@ -178,8 +172,6 @@ func (s *Service) buildFM(ctx context.Context, uid string, m store.FMMix) error 
 				switch {
 				case seen[k] || used[k]:
 					match.Result = "本批重复"
-				case recentlyRecommended[k]:
-					match.Result = "近期已推荐"
 				case len(batch.Songs) >= fmSize:
 					match.Result = "歌单已满（30 首）"
 				default:
@@ -208,8 +200,6 @@ func (s *Service) buildFM(ctx context.Context, uid string, m store.FMMix) error 
 						if match.Result == "" {
 							match.Result = "未匹配"
 						}
-					case recentlyRecommended[t.ID] || recentlyRecommended[fmKey(t.Artist, t.Title)]:
-						match.Result = "近期已推荐"
 					case used[t.ID] || used[fmKey(t.Artist, t.Title)]:
 						match.Result = "本批重复"
 					default:
@@ -222,7 +212,7 @@ func (s *Service) buildFM(ctx context.Context, uid string, m store.FMMix) error 
 				batch.Log.Matches = append(batch.Log.Matches, match)
 			}
 			cancel()
-			s.reviewRecordings(ctx, reviews, &batch, used, recentlyRecommended, add)
+			s.reviewRecordings(ctx, reviews, &batch, used, add)
 			if len(batch.Songs) > 0 {
 				batch.Note = "AI 推荐"
 			}
@@ -234,8 +224,7 @@ func (s *Service) buildFM(ctx context.Context, uid string, m store.FMMix) error 
 		return err
 	}
 	// Prefer tracks from artists/works with stronger listening engagement, then
-	// unseen music before familiar tracks. Recently recommended songs cool down
-	// for 48 hours instead of being permanently excluded.
+	// unseen music before familiar tracks.
 	trackScore := func(t store.Track) int {
 		score := artists[textutil.ArtistKey(t.ArtistName)]
 		if seed, ok := seedScores[fmKey(t.ArtistName, t.Title)]; ok {
@@ -250,9 +239,6 @@ func (s *Service) buildFM(ctx context.Context, uid string, m store.FMMix) error 
 				break
 			}
 			key := fmKey(t.ArtistName, t.Title)
-			if recentlyRecommended[t.ID] || recentlyRecommended[key] {
-				continue
-			}
 			if pass == 0 && heard[key] {
 				continue
 			}
@@ -367,7 +353,7 @@ func (s *Service) reserveRecording(ctx context.Context, rec ai.Recommendation, k
 	}
 }
 
-func (s *Service) reviewRecordings(ctx context.Context, groups []ai.ReviewGroup, batch *store.FMBatch, used, recent map[string]bool, add func(store.FMSong)) {
+func (s *Service) reviewRecordings(ctx context.Context, groups []ai.ReviewGroup, batch *store.FMBatch, used map[string]bool, add func(store.FMSong)) {
 	if len(groups) == 0 {
 		return
 	}
@@ -408,8 +394,6 @@ func (s *Service) reviewRecordings(ctx context.Context, groups []ai.ReviewGroup,
 			switch {
 			case t.ID == "":
 				m.Result = "音源不可用"
-			case recent[t.ID] || recent[fmKey(t.Artist, t.Title)]:
-				m.Result = "近期已推荐"
 			case used[t.ID] || used[fmKey(t.Artist, t.Title)]:
 				m.Result = "本批重复"
 			default:

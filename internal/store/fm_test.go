@@ -43,6 +43,45 @@ func TestFMFrequentAndRecentSeeds(t *testing.T) {
 	}
 }
 
+func TestFMHasActivitySince(t *testing.T) {
+	ctx := t.Context()
+	s := newTestStore(t)
+	lib := seedLibrary(t, s)
+	seedUser(t, s, "a", "alice")
+	if _, err := s.UpsertTrack(ctx, Track{ID: "so-1", Title: "Song", LibraryID: int(lib), DownloadState: "done"}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	since := now.Add(-time.Hour).Format(time.RFC3339)
+	if active, err := s.FMHasActivitySince(ctx, "a", since); err != nil || active {
+		t.Fatalf("no activity: %v %v", active, err)
+	}
+	if err := s.RecordPlay(ctx, "a", "so-1", now); err != nil {
+		t.Fatal(err)
+	}
+	if active, err := s.FMHasActivitySince(ctx, "a", since); err != nil || !active {
+		t.Fatalf("new play: %v %v", active, err)
+	}
+	if active, err := s.FMHasActivitySince(ctx, "a", now.Format(time.RFC3339)); err != nil || !active {
+		t.Fatalf("activity at boundary: %v %v", active, err)
+	}
+	if active, err := s.FMHasActivitySince(ctx, "a", now.Add(time.Minute).Format(time.RFC3339)); err != nil || active {
+		t.Fatalf("old activity: %v %v", active, err)
+	}
+	if _, err := s.RecordScrobbleV1(ctx, "a", "e1", "so-1", false, now.Add(2*time.Minute), 1000); err != nil {
+		t.Fatal(err)
+	}
+	if active, err := s.FMHasActivitySince(ctx, "a", since); err != nil || !active {
+		t.Fatalf("partial playback: %v %v", active, err)
+	}
+	if err := s.SetStar(ctx, "a", "track", "so-1", true); err != nil {
+		t.Fatal(err)
+	}
+	if active, err := s.FMHasActivitySince(ctx, "a", now.Add(time.Second).Format(time.RFC3339)); err != nil || !active {
+		t.Fatalf("new star: %v %v", active, err)
+	}
+}
+
 func TestFMLogLifetime(t *testing.T) {
 	ctx := t.Context()
 	s := newTestStore(t)

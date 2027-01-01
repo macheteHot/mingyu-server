@@ -193,6 +193,22 @@ func (s *Store) PublishFM(ctx context.Context, uid string, m FMMix, b FMBatch) e
 	return tx.Commit()
 }
 
+// FMHasActivitySince reports whether the user listened to or starred anything
+// after since. Daily FM refresh is skipped when nothing changed, so the model
+// is not asked to regenerate over identical seeds.
+func (s *Store) FMHasActivitySince(ctx context.Context, uid, since string) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `select exists(
+	 select 1 from annotation
+	  where user_id=? and item_type='track'
+	    and (julianday(last_played_at) >= julianday(?) or julianday(starred_at) >= julianday(?))
+	 union all
+	 select 1 from playback_events
+	  where user_id=? and julianday(played_at) >= julianday(?))`,
+		uid, since, since, uid, since).Scan(&n)
+	return n != 0, err
+}
+
 // Merge scrobbles submitted under an online reference and its local ID.
 // Reserve half the sample for repeat listens; fill the rest by recent activity.
 func (s *Store) FMSeeds(ctx context.Context, uid string) ([]FMSeed, error) {
