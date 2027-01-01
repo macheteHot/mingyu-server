@@ -184,6 +184,9 @@ func (s *Service) buildFM(ctx context.Context, uid string, m store.FMMix) error 
 					match.Result = "歌单已满（30 首）"
 				default:
 					t, kind := catalogue.match(rec)
+					if t.ID == "" {
+						t, kind = s.fmFuzzyLocal(remote, rec)
+					}
 					if t.ID == "" && remote.Err() == nil {
 						var options []ai.Recording
 						t, options = s.fmOnlineMatch(remote, uid, rec, &match)
@@ -271,11 +274,11 @@ func (s *Service) buildFM(ctx context.Context, uid string, m store.FMMix) error 
 }
 
 func (s *Service) fmOnlineMatch(ctx context.Context, uid string, rec ai.Recommendation, match *store.FMMatch) (store.FMSong, []ai.Recording) {
-	artist, title := textutil.ArtistKey(rec.Artist), fmText(rec.Title)
-	if artist == "" || title == "" || len(rec.Artist)+len(rec.Title) > 400 {
+	artist, title := strings.TrimSpace(rec.Artist), fmText(rec.Title)
+	if artist == "" || title == "" || len(artist)+len(rec.Title) > 400 {
 		return store.FMSong{}, nil
 	}
-	query := strings.Join(textutil.ArtistParts(rec.Artist), " ") + " " + rec.Title
+	query := strings.Join(textutil.ArtistParts(artist), " ") + " " + rec.Title
 	// Treat model output as search text only. Collect ambiguous recordings
 	// for one batch review after searching, never one model request per song.
 	select {
@@ -339,8 +342,11 @@ func (s *Service) fmPlayable(ctx context.Context, key string) bool {
 }
 
 func fmTrustedCredit(hit Track, artist string) string {
-	if textutil.ArtistKey(hit.Uploader) == artist || textutil.ArtistKey(strings.TrimSuffix(strings.ToLower(hit.Uploader), " official")) == artist {
-		return "歌名匹配，来源艺人与歌手同名"
+	uploader := strings.TrimSpace(hit.Uploader)
+	for _, credit := range []string{uploader, strings.TrimSpace(strings.TrimSuffix(strings.ToLower(uploader), " official")), strings.TrimSpace(strings.TrimSuffix(strings.ToLower(uploader), " - topic"))} {
+		if fmArtistMatch(artist, credit) {
+			return "歌名匹配，来源艺人与歌手同名"
+		}
 	}
 	return ""
 }
@@ -443,15 +449,15 @@ func fmRecordings(hits []Track, artist, title string) []Track {
 
 func fmDuetMention(raw, artist, title string) bool {
 	full := fmText(raw)
-	if !strings.Contains(full, title) {
-		return false
+	if fmFuzzyTitleMatch(full, title) || strings.Contains(full, title) {
+		return true
 	}
-	for _, name := range strings.Split(artist, "&") {
-		if !strings.Contains(full, name) {
-			return false
+	for _, name := range textutil.ArtistParts(artist) {
+		if key := textutil.MusicKey(name); key != "" && strings.Contains(full, key) {
+			return true
 		}
 	}
-	return true
+	return false
 }
 
 // A substring on its own is ambiguous for short titles (e.g. 爱 vs 爱情).
@@ -461,12 +467,19 @@ func fmMatches(hit Track, artist, title string) bool {
 	return !fmExcludedVersion(hit, title) && fmCreditMatches(hit, artist, title)
 }
 
-func fmExcludedVersion(hit Track, title string) bool {
-	raw := strings.ToLower(textutil.Simplify(hit.Title))
+func fmExcludedTitleVersion(rawTitle, title string) bool {
+	raw := strings.ToLower(textutil.Simplify(rawTitle))
 	for _, version := range []string{"翻唱", "翻弹", "翻自", "原唱：", "原唱:", "现场", "串烧", "伴奏", "cover", "remix", "karaoke", "(live", "[live", " live "} {
 		if strings.Contains(raw, version) && !strings.Contains(title, version) {
 			return true
 		}
+	}
+	return false
+}
+
+func fmExcludedVersion(hit Track, title string) bool {
+	if fmExcludedTitleVersion(hit.Title, title) {
+		return true
 	}
 	if hit.Source != "local" {
 		desc := strings.ToLower(textutil.Simplify(clampRunes(hit.Description, 300)))
@@ -481,22 +494,70 @@ func fmExcludedVersion(hit Track, title string) bool {
 
 func fmCreditMatches(hit Track, artist, title string) bool {
 	credit, name := Cleanup(CleanTitle(hit.Title), hit.Uploader)
-	name = fmText(name)
+	if !fmArtistMatch(artist, credit) && !fmArtistMatch(artist, hit.Uploader) && !fmArtistMention(hit.Title, artist) {
+		return false
+	}
 	full := fmText(hit.Title)
-	if name != title && name != artist+title && name != title+artist && full != title+artist {
+	nameKey := fmText(fmTitleBase(name))
+	baseTitle := fmText(fmTitleBase(title))
+	if fmFuzzyTitleMatch(nameKey, title) || fmFuzzyTitleMatch(full, title) || fmFuzzyTitleMatch(full, baseTitle) {
+		return true
+	}
+	return false
+}
+
+func fmFuzzyTitleMatch(candidate, wanted string) bool {
+	if candidate == "" || wanted == "" {
 		return false
 	}
-	if textutil.ArtistKey(credit) == artist {
+	if candidate == wanted || fmTypo(candidate, wanted) {
 		return true
 	}
-	if strings.Contains(artist, "&") && strings.ContainsAny(credit, "&＆、,，;；/") && credit != hit.Uploader && !strings.Contains(credit, "《") {
-		return false
+	short, long := []rune(candidate), []rune(wanted)
+	if len(short) > len(long) {
+		short, long = long, short
 	}
-	if fmTrustedCredit(hit, artist) != "" {
-		return true
+	return len(short) >= 2 && strings.Contains(string(long), string(short))
+}
+
+func fmArtistMatch(a, b string) bool {
+	left, right := fmArtistNameKeys(a), fmArtistNameKeys(b)
+	for key := range left {
+		if right[key] {
+			return true
+		}
 	}
-	if m := songBookRe.FindString(hit.Title); m != "" && textutil.ArtistKey(strings.Replace(hit.Title, m, "", 1)) == artist {
-		return true
+	return false
+}
+
+func fmArtistMention(text, artist string) bool {
+	full := fmText(text)
+	for key := range fmArtistNameKeys(artist) {
+		if key != "" && strings.Contains(full, key) {
+			return true
+		}
 	}
-	return full == artist+title || full == title+artist
+	return false
+}
+
+func fmArtistNameKeys(credit string) map[string]bool {
+	out := map[string]bool{}
+	add := func(value string) {
+		if key := textutil.MusicKey(value); key != "" {
+			out[key] = true
+		}
+	}
+	for _, part := range textutil.ArtistParts(credit) {
+		add(part)
+		base := fmTitleBase(part)
+		if base != part {
+			add(base)
+		}
+		if i := strings.IndexAny(part, "（("); i > 0 {
+			if j := strings.LastIndexAny(part, "）)"); j > i {
+				add(part[i+1 : j])
+			}
+		}
+	}
+	return out
 }
