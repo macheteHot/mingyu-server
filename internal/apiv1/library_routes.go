@@ -24,7 +24,7 @@ func libraryRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/artists",
 			Summary:     "Paginated artist list and alphabet index",
-			Description: "Lists visible artists with aggregate album/song counts, the caller's starred state and an A-Z/# index over all matching artists. sort is one of sortName (default), name, recent or frequent; an unknown sort returns 422 validation_failed.",
+			Description: "Lists visible artists with aggregate album/song counts, the caller's starred state and an A-Z/# index over all matching artists. sort is one of sortName (default), name, recent or frequent; an unknown sort returns 422 validation_failed. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.",
 			Tag:         TagLibrary,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleArtists,
@@ -35,6 +35,7 @@ func libraryRoutes() []RouteSpec {
 			},
 			ResponseTypes: []ResponseSpec{
 				{Status: http.StatusOK, Type: ArtistList{}, Description: "Paginated artists and initial index"},
+				{Status: http.StatusNotModified, Type: nil, Description: "Artist list unchanged"},
 				{Status: http.StatusUnauthorized, Type: ErrorResponse{}, Description: "Missing or invalid authentication"},
 				{Status: http.StatusForbidden, Type: ErrorResponse{}, Description: "Cross-site cookie-authenticated request rejected"},
 				{Status: http.StatusUnprocessableEntity, Type: ErrorResponse{}, Description: "Invalid sort parameter"},
@@ -45,7 +46,7 @@ func libraryRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/artists/{id}",
 			Summary:     "Artist detail with albums, top songs and similar artists",
-			Description: "Returns one visible artist, a limited slice of its albums (ordered by year then name), top songs by play count, and similar local artists. Unknown or hidden artists return 404 not_found.",
+			Description: "Returns one visible artist, a limited slice of its albums (ordered by year then name), top songs by play count, and similar local artists. Unknown or hidden artists return 404 not_found. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.",
 			Tag:         TagLibrary,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleArtistDetail,
@@ -59,6 +60,7 @@ func libraryRoutes() []RouteSpec {
 			},
 			ResponseTypes: []ResponseSpec{
 				{Status: http.StatusOK, Type: ArtistDetail{}, Description: "Artist detail"},
+				{Status: http.StatusNotModified, Type: nil, Description: "Artist detail unchanged"},
 				{Status: http.StatusUnauthorized, Type: ErrorResponse{}, Description: "Missing or invalid authentication"},
 				{Status: http.StatusForbidden, Type: ErrorResponse{}, Description: "Cross-site cookie-authenticated request rejected"},
 				{Status: http.StatusNotFound, Type: ErrorResponse{}, Description: "Artist not found"},
@@ -69,7 +71,7 @@ func libraryRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/artists/{id}/top-songs",
 			Summary:     "Artist top songs",
-			Description: "Returns an artist's visible songs ordered by play count/top score. Unknown or hidden artists return 404 not_found.",
+			Description: "Returns an artist's visible songs ordered by play count/top score. Unknown or hidden artists return 404 not_found. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.",
 			Tag:         TagLibrary,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleArtistTopSongs,
@@ -81,6 +83,7 @@ func libraryRoutes() []RouteSpec {
 			},
 			ResponseTypes: []ResponseSpec{
 				{Status: http.StatusOK, Type: ItemsTotal[Song]{}, Description: "Top songs"},
+				{Status: http.StatusNotModified, Type: nil, Description: "Top songs unchanged"},
 				{Status: http.StatusUnauthorized, Type: ErrorResponse{}, Description: "Missing or invalid authentication"},
 				{Status: http.StatusForbidden, Type: ErrorResponse{}, Description: "Cross-site cookie-authenticated request rejected"},
 				{Status: http.StatusNotFound, Type: ErrorResponse{}, Description: "Artist not found"},
@@ -91,7 +94,7 @@ func libraryRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/albums",
 			Summary:     "Paginated and filtered album list",
-			Description: "Lists visible albums with optional year range, exact genre and artist filters. sort is one of newest (default), recent, frequent, random, title, year or artist; an unknown sort returns 422 validation_failed. recent/frequent reflect the caller's play history.",
+			Description: "Lists visible albums with optional year range, exact genre and artist filters. sort is one of newest (default), recent, frequent, random, title, year or artist; an unknown sort returns 422 validation_failed. recent/frequent reflect the caller's play history. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.",
 			Tag:         TagLibrary,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleAlbums,
@@ -106,6 +109,7 @@ func libraryRoutes() []RouteSpec {
 			},
 			ResponseTypes: []ResponseSpec{
 				{Status: http.StatusOK, Type: Paginated[Album]{}, Description: "Paginated albums"},
+				{Status: http.StatusNotModified, Type: nil, Description: "Album list unchanged"},
 				{Status: http.StatusUnauthorized, Type: ErrorResponse{}, Description: "Missing or invalid authentication"},
 				{Status: http.StatusForbidden, Type: ErrorResponse{}, Description: "Cross-site cookie-authenticated request rejected"},
 				{Status: http.StatusUnprocessableEntity, Type: ErrorResponse{}, Description: "Invalid sort parameter"},
@@ -116,7 +120,7 @@ func libraryRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/albums/{id}",
 			Summary:     "Album metadata and ordered songs",
-			Description: "Returns one visible album and its songs ordered by disc number, track number, then title. Unknown or empty albums return 404 not_found.",
+			Description: "Returns one visible album and its songs ordered by disc number, track number, then title. Unknown or empty albums return 404 not_found. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.",
 			Tag:         TagLibrary,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleAlbumDetail,
@@ -125,6 +129,7 @@ func libraryRoutes() []RouteSpec {
 			},
 			ResponseTypes: []ResponseSpec{
 				{Status: http.StatusOK, Type: AlbumDetail{}, Description: "Album detail and ordered songs"},
+				{Status: http.StatusNotModified, Type: nil, Description: "Album detail unchanged"},
 				{Status: http.StatusUnauthorized, Type: ErrorResponse{}, Description: "Missing or invalid authentication"},
 				{Status: http.StatusForbidden, Type: ErrorResponse{}, Description: "Cross-site cookie-authenticated request rejected"},
 				{Status: http.StatusNotFound, Type: ErrorResponse{}, Description: "Album not found"},
@@ -135,7 +140,7 @@ func libraryRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/songs",
 			Summary:     "Paginated and filtered song list",
-			Description: "Lists visible songs with optional exact genre, artist, album and inclusive year range filters. sort is one of title (default), artist, album, added, year or duration; an unknown sort returns 422 validation_failed.",
+			Description: "Lists visible songs with optional exact genre, artist, album and inclusive year range filters. sort is one of title (default), artist, album, added, year or duration; an unknown sort returns 422 validation_failed. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.",
 			Tag:         TagLibrary,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleSongs,
@@ -151,6 +156,7 @@ func libraryRoutes() []RouteSpec {
 			},
 			ResponseTypes: []ResponseSpec{
 				{Status: http.StatusOK, Type: Paginated[Song]{}, Description: "Paginated songs"},
+				{Status: http.StatusNotModified, Type: nil, Description: "Song list unchanged"},
 				{Status: http.StatusUnauthorized, Type: ErrorResponse{}, Description: "Missing or invalid authentication"},
 				{Status: http.StatusForbidden, Type: ErrorResponse{}, Description: "Cross-site cookie-authenticated request rejected"},
 				{Status: http.StatusUnprocessableEntity, Type: ErrorResponse{}, Description: "Invalid sort parameter"},
@@ -182,7 +188,7 @@ func libraryRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/songs/{id}",
 			Summary:     "Single song detail",
-			Description: "Returns a local song, a plugin temporary song (stable so-p-... id or legacy source reference) as a temporary Song when sources are enabled, or a downloaded source reference resolved to its library song. Unresolvable or unknown ids return 404 not_found.",
+			Description: "Returns a local song, a plugin temporary song (stable so-p-... id or legacy source reference) as a temporary Song when sources are enabled, or a downloaded source reference resolved to its library song. Unresolvable or unknown ids return 404 not_found. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.",
 			Tag:         TagLibrary,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleSongDetail,
@@ -191,6 +197,7 @@ func libraryRoutes() []RouteSpec {
 			},
 			ResponseTypes: []ResponseSpec{
 				{Status: http.StatusOK, Type: Song{}, Description: "Song detail"},
+				{Status: http.StatusNotModified, Type: nil, Description: "Song detail unchanged"},
 				{Status: http.StatusUnauthorized, Type: ErrorResponse{}, Description: "Missing or invalid authentication"},
 				{Status: http.StatusForbidden, Type: ErrorResponse{}, Description: "Cross-site cookie-authenticated request rejected"},
 				{Status: http.StatusNotFound, Type: ErrorResponse{}, Description: "Song not found"},
@@ -201,7 +208,7 @@ func libraryRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/songs/{id}/similar",
 			Summary:     "Similar songs",
-			Description: "Returns songs by the same artist or sharing a genre, excluding the requested song itself.",
+			Description: "Returns songs by the same artist or sharing a genre, excluding the requested song itself. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.",
 			Tag:         TagLibrary,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleSimilarSongs,
@@ -213,6 +220,7 @@ func libraryRoutes() []RouteSpec {
 			},
 			ResponseTypes: []ResponseSpec{
 				{Status: http.StatusOK, Type: ItemsOnly[Song]{}, Description: "Similar songs"},
+				{Status: http.StatusNotModified, Type: nil, Description: "Similar songs unchanged"},
 				{Status: http.StatusUnauthorized, Type: ErrorResponse{}, Description: "Missing or invalid authentication"},
 				{Status: http.StatusForbidden, Type: ErrorResponse{}, Description: "Cross-site cookie-authenticated request rejected"},
 				{Status: http.StatusNotFound, Type: ErrorResponse{}, Description: "Song not found"},
@@ -310,13 +318,13 @@ func (s *Server) handleArtists(w http.ResponseWriter, r *http.Request) {
 	for _, c := range initialCounts {
 		index = append(index, ArtistIndex{Initial: c.Initial, Count: c.Count})
 	}
-	writeJSON(w, http.StatusOK, ArtistList{
+	writeConditionalJSON(w, r, http.StatusOK, ArtistList{
 		Items:  items,
 		Total:  total,
 		Offset: offset,
 		Limit:  limit,
 		Index:  index,
-	})
+	}, "artists", user.ID)
 }
 
 func (s *Server) handleArtistDetail(w http.ResponseWriter, r *http.Request) {
@@ -393,12 +401,12 @@ func (s *Server) handleArtistDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, ArtistDetail{
+	writeConditionalJSON(w, r, http.StatusOK, ArtistDetail{
 		Artist:         artist,
 		Albums:         albums,
 		TopSongs:       topSongs,
 		SimilarArtists: similarArtists,
-	})
+	}, "artist-detail", user.ID)
 }
 
 func (s *Server) handleArtistTopSongs(w http.ResponseWriter, r *http.Request) {
@@ -426,7 +434,7 @@ func (s *Server) handleArtistTopSongs(w http.ResponseWriter, r *http.Request) {
 		libInternalError(s, w, "Failed to list top songs", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, ItemsTotal[Song]{Items: songs, Total: len(songs)})
+	writeConditionalJSON(w, r, http.StatusOK, ItemsTotal[Song]{Items: songs, Total: len(songs)}, "artist-top-songs", user.ID)
 }
 
 func (s *Server) handleAlbums(w http.ResponseWriter, r *http.Request) {
@@ -466,12 +474,12 @@ func (s *Server) handleAlbums(w http.ResponseWriter, r *http.Request) {
 		libInternalError(s, w, "Failed to list albums", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, Paginated[Album]{
+	writeConditionalJSON(w, r, http.StatusOK, Paginated[Album]{
 		Items:  items,
 		Total:  total,
 		Offset: offset,
 		Limit:  limit,
-	})
+	}, "albums", user.ID)
 }
 
 func (s *Server) handleAlbumDetail(w http.ResponseWriter, r *http.Request) {
@@ -512,7 +520,7 @@ func (s *Server) handleAlbumDetail(w http.ResponseWriter, r *http.Request) {
 		libInternalError(s, w, "Failed to list album songs", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, AlbumDetail{Album: albumItems[0], Songs: songs})
+	writeConditionalJSON(w, r, http.StatusOK, AlbumDetail{Album: albumItems[0], Songs: songs}, "album-detail", user.ID)
 }
 
 func (s *Server) handleSongs(w http.ResponseWriter, r *http.Request) {
@@ -552,12 +560,12 @@ func (s *Server) handleSongs(w http.ResponseWriter, r *http.Request) {
 		libInternalError(s, w, "Failed to list songs", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, Paginated[Song]{
+	writeConditionalJSON(w, r, http.StatusOK, Paginated[Song]{
 		Items:  items,
 		Total:  total,
 		Offset: offset,
 		Limit:  limit,
-	})
+	}, "songs", user.ID)
 }
 
 func (s *Server) writeTrackDetail(w http.ResponseWriter, r *http.Request, user *store.User, t *store.Track) {
@@ -586,7 +594,7 @@ func (s *Server) writeTrackDetail(w http.ResponseWriter, r *http.Request, user *
 			songs[0].Quality = audioQualityInfo(*q)
 		}
 	}
-	writeJSON(w, http.StatusOK, songs[0])
+	writeConditionalJSON(w, r, http.StatusOK, songs[0], "song-detail", user.ID)
 }
 
 func audioQualityInfo(q store.AudioQuality) *AudioQualityInfo {
@@ -634,7 +642,7 @@ func (s *Server) handleSongDetail(w http.ResponseWriter, r *http.Request) {
 			libInternalError(s, w, "Failed to load song", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, song)
+		writeConditionalJSON(w, r, http.StatusOK, song, "song-detail", user.ID)
 		return
 	}
 	if pt, err := s.ensurePluginRef(ctx, id); err == nil {
@@ -647,7 +655,7 @@ func (s *Server) handleSongDetail(w http.ResponseWriter, r *http.Request) {
 			libInternalError(s, w, "Failed to load song", buildErr)
 			return
 		}
-		writeJSON(w, http.StatusOK, song)
+		writeConditionalJSON(w, r, http.StatusOK, song, "song-detail", user.ID)
 		return
 	}
 	writeError(w, http.StatusNotFound, CodeNotFound, "Song not found", nil)
@@ -707,7 +715,7 @@ func (s *Server) handleSimilarSongs(w http.ResponseWriter, r *http.Request) {
 		libInternalError(s, w, "Failed to list similar songs", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, ItemsOnly[Song]{Items: songs})
+	writeConditionalJSON(w, r, http.StatusOK, ItemsOnly[Song]{Items: songs}, "similar-songs", user.ID)
 }
 
 func (s *Server) handleGenres(w http.ResponseWriter, r *http.Request) {

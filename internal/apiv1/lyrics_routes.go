@@ -350,6 +350,7 @@ func (s *Server) handleSongLyrics(w http.ResponseWriter, r *http.Request) {
 	etag := lyricsETag(track.ID, content, wordTiming, offsetMs, resp)
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Cache-Control", "private, no-cache")
+	w.Header().Set("Vary", "Authorization")
 	if lyricsETagMatches(r.Header.Get("If-None-Match"), etag) {
 		w.WriteHeader(http.StatusNotModified)
 		return
@@ -769,24 +770,7 @@ func lyricsETag(trackID, content, wordTiming string, offsetMs int64, resp Lyrics
 // lyricsETagMatches performs weak comparison against an If-None-Match header
 // value, including "*" and comma-separated tag lists.
 func lyricsETagMatches(header, etag string) bool {
-	header = strings.TrimSpace(header)
-	if header == "" {
-		return false
-	}
-	etag = strings.TrimPrefix(strings.TrimSpace(etag), "W/")
-	for _, candidate := range strings.Split(header, ",") {
-		candidate = strings.TrimSpace(candidate)
-		if candidate == "" {
-			continue
-		}
-		if candidate == "*" {
-			return true
-		}
-		if strings.TrimPrefix(candidate, "W/") == etag {
-			return true
-		}
-	}
-	return false
+	return ifNoneMatchHeader(header, etag)
 }
 
 func lyricsBuildLayers(track *store.Track, stored *store.Lyric, mainContent, translationContent, translationLang string, offsetMs int64) ([]LyricLayer, []LyricSinger) {

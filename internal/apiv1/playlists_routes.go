@@ -26,13 +26,14 @@ func playlistRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/playlists",
 			Summary:     "List playlists",
-			Description: "Lists only the caller's own playlists (newest changed first). Other users' playlists are never exposed in v1.",
+			Description: "Lists only the caller's own playlists (newest changed first). Other users' playlists are never exposed in v1. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.",
 			Tag:         TagPlaylists,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleListPlaylists,
 			QueryParams: []ParamSpec{offsetParam, listLimitParam},
 			ResponseTypes: []ResponseSpec{
 				{Status: http.StatusOK, Type: Paginated[PlaylistSummary]{}, Description: "Paginated playlist summaries"},
+				{Status: http.StatusNotModified, Type: nil, Description: "Playlist list unchanged"},
 				{Status: http.StatusUnauthorized, Type: ErrorResponse{}, Description: "Missing or invalid token"},
 				{Status: http.StatusForbidden, Type: ErrorResponse{}, Description: "Cross-site cookie-authenticated request rejected"},
 			},
@@ -58,7 +59,7 @@ func playlistRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/playlists/{id}",
 			Summary:     "Get playlist detail",
-			Description: "Returns one of the caller's own PlaylistDetail rows by id with paginated entries and an ETag header (\"pl-<id>-<revision>\"). Requires authentication; foreign playlists are hidden as 404. Supports If-None-Match -> 304. Missing playlists return 404.",
+			Description: "Returns one of the caller's own PlaylistDetail rows by id with paginated entries and an ETag header (\"pl-<id>-<revision>\"). Requires authentication; foreign playlists are hidden as 404. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body. Missing playlists return 404.",
 			Tag:         TagPlaylists,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleGetPlaylist,
@@ -183,18 +184,7 @@ func etagForPlaylist(id string, revision int) string {
 // playlistIfNoneMatch reports whether the request's If-None-Match header
 // matches etag (weak comparison, comma-separated lists and "*" supported).
 func playlistIfNoneMatch(r *http.Request, etag string) bool {
-	for _, raw := range r.Header.Values("If-None-Match") {
-		for _, part := range strings.Split(raw, ",") {
-			tag := strings.TrimSpace(part)
-			if tag == "*" {
-				return true
-			}
-			if strings.TrimPrefix(tag, "W/") == etag {
-				return true
-			}
-		}
-	}
-	return false
+	return requestIfNoneMatch(r, etag)
 }
 
 // parsePlaylistIfMatch parses an optional If-Match header of the form
@@ -518,12 +508,12 @@ func (s *Server) handleListPlaylists(w http.ResponseWriter, r *http.Request) {
 	for _, p := range list[start:end] {
 		items = append(items, s.mapStorePlaylist(p, user.ID))
 	}
-	writeJSON(w, http.StatusOK, Paginated[PlaylistSummary]{
+	writeConditionalJSON(w, r, http.StatusOK, Paginated[PlaylistSummary]{
 		Items:  items,
 		Total:  total,
 		Offset: offset,
 		Limit:  limit,
-	})
+	}, "playlists", user.ID)
 }
 
 func (s *Server) handleGetPlaylist(w http.ResponseWriter, r *http.Request) {
@@ -551,6 +541,8 @@ func (s *Server) handleGetPlaylist(w http.ResponseWriter, r *http.Request) {
 	}
 	etag := etagForPlaylist(p.ID, p.Revision)
 	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", "private, no-cache")
+	w.Header().Set("Vary", "Authorization")
 	if playlistIfNoneMatch(r, etag) {
 		w.WriteHeader(http.StatusNotModified)
 		return

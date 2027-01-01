@@ -18,12 +18,13 @@ func favoriteRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/favorites",
 			Summary:     "Starred favorites summary",
-			Description: "Returns the first page (up to 100 items each) of the caller's starred songs, albums and artists.",
+			Description: "Returns the first page (up to 100 items each) of the caller's starred songs, albums and artists. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.",
 			Tag:         TagFavorites,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleFavoritesSummary,
 			ResponseTypes: []ResponseSpec{
 				{Status: http.StatusOK, Type: FavoriteLists{}, Description: "First page of starred songs, albums and artists"},
+				{Status: http.StatusNotModified, Type: nil, Description: "Favorites summary unchanged"},
 				{Status: http.StatusUnauthorized, Type: ErrorResponse{}, Description: "Missing or invalid token"},
 				{Status: http.StatusForbidden, Type: ErrorResponse{}, Description: "Cross-site cookie-authenticated request rejected"},
 				{Status: http.StatusInternalServerError, Type: ErrorResponse{}, Description: "Unexpected server failure"},
@@ -33,7 +34,7 @@ func favoriteRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/favorites/{type}",
 			Summary:     "Paginated starred list by type",
-			Description: "Lists the caller's starred items of one type (songs, albums or artists) with offset/limit pagination.",
+			Description: "Lists the caller's starred items of one type (songs, albums or artists) with offset/limit pagination. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.",
 			Tag:         TagFavorites,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleFavoriteList,
@@ -46,6 +47,7 @@ func favoriteRoutes() []RouteSpec {
 			},
 			ResponseTypes: []ResponseSpec{
 				{Status: http.StatusOK, Type: nil, OneOf: []any{Paginated[Song]{}, Paginated[Album]{}, Paginated[ArtistSummary]{}}, Description: "Paginated list of Song, Album or ArtistSummary depending on type"},
+				{Status: http.StatusNotModified, Type: nil, Description: "Favorite list unchanged"},
 				{Status: http.StatusUnauthorized, Type: ErrorResponse{}, Description: "Missing or invalid token"},
 				{Status: http.StatusForbidden, Type: ErrorResponse{}, Description: "Cross-site cookie-authenticated request rejected"},
 				{Status: http.StatusUnprocessableEntity, Type: ErrorResponse{}, Description: "Invalid favorite type"},
@@ -136,7 +138,7 @@ func (s *Server) handleFavoritesSummary(w http.ResponseWriter, r *http.Request) 
 		s.writeFavoriteError(w, "load favorite artists", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, FavoriteLists{Songs: songs, Albums: albums, Artists: artists})
+	writeConditionalJSON(w, r, http.StatusOK, FavoriteLists{Songs: songs, Albums: albums, Artists: artists}, "favorites-summary", user.ID)
 }
 
 func (s *Server) handleFavoriteList(w http.ResponseWriter, r *http.Request) {
@@ -160,21 +162,21 @@ func (s *Server) handleFavoriteList(w http.ResponseWriter, r *http.Request) {
 			s.writeFavoriteError(w, "load favorite songs", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, page)
+		writeConditionalJSON(w, r, http.StatusOK, page, "favorites-list", user.ID)
 	case "album":
 		page, err := s.favoriteAlbums(ctx, user.ID, limit, offset)
 		if err != nil {
 			s.writeFavoriteError(w, "load favorite albums", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, page)
+		writeConditionalJSON(w, r, http.StatusOK, page, "favorites-list", user.ID)
 	case "artist":
 		page, err := s.favoriteArtists(ctx, user.ID, limit, offset)
 		if err != nil {
 			s.writeFavoriteError(w, "load favorite artists", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, page)
+		writeConditionalJSON(w, r, http.StatusOK, page, "favorites-list", user.ID)
 	}
 }
 

@@ -83,12 +83,13 @@ func webPlaylistExtraRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/smart-playlists",
 			Summary:     "List smart playlists",
-			Description: "Lists the caller's saved Web library filters ordered by name. Each item stores its allowlisted filter parameters as a URL-encoded rules string.",
+			Description: "Lists the caller's saved Web library filters ordered by name. Each item stores its allowlisted filter parameters as a URL-encoded rules string. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.",
 			Tag:         TagPlaylists,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleListSmartPlaylists,
 			ResponseTypes: []ResponseSpec{
 				{Status: http.StatusOK, Type: ItemsTotal[SmartPlaylistDTO]{}, Description: "Smart playlists"},
+				{Status: http.StatusNotModified, Type: nil, Description: "Smart playlist list unchanged"},
 				{Status: http.StatusUnauthorized, Type: ErrorResponse{}, Description: "Missing or invalid token"},
 				{Status: http.StatusForbidden, Type: ErrorResponse{}, Description: "Cross-site cookie-authenticated request rejected"},
 				{Status: http.StatusInternalServerError, Type: ErrorResponse{}, Description: "Could not list smart playlists"},
@@ -307,7 +308,7 @@ func (s *Server) handleListSmartPlaylists(w http.ResponseWriter, r *http.Request
 	for _, p := range lists {
 		items = append(items, SmartPlaylistDTO{ID: p.ID, Name: p.Name, Rules: p.Rules})
 	}
-	writeJSON(w, http.StatusOK, ItemsTotal[SmartPlaylistDTO]{Items: items, Total: len(items)})
+	writeConditionalJSON(w, r, http.StatusOK, ItemsTotal[SmartPlaylistDTO]{Items: items, Total: len(items)}, "smart-playlists", user.ID)
 }
 
 func (s *Server) handleCreateSmartPlaylist(w http.ResponseWriter, r *http.Request) {

@@ -1696,7 +1696,7 @@ Artists, albums, songs and genres.
 
 **Summary:** Paginated and filtered album list
 
-Lists visible albums with optional year range, exact genre and artist filters. sort is one of newest (default), recent, frequent, random, title, year or artist; an unknown sort returns 422 validation_failed. recent/frequent reflect the caller's play history.
+Lists visible albums with optional year range, exact genre and artist filters. sort is one of newest (default), recent, frequent, random, title, year or artist; an unknown sort returns 422 validation_failed. recent/frequent reflect the caller's play history. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.
 
 **Query parameters**
 
@@ -1714,7 +1714,8 @@ Lists visible albums with optional year range, exact genre and artist filters. s
 
 | Status | Description | Body | Headers |
 |---|---|---|---|
-| 200 | Paginated albums | [`Paginated_Album`](#paginated_album) (`application/json`) | `Accept-Ranges`, `Content-Length` |
+| 200 | Paginated albums | [`Paginated_Album`](#paginated_album) (`application/json`) | `Accept-Ranges`, `Content-Length`, `ETag` |
+| 304 | Album list unchanged | — | `ETag` |
 | 401 | Missing or invalid authentication | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 422 | Invalid sort parameter | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
@@ -1728,7 +1729,7 @@ Lists visible albums with optional year range, exact genre and artist filters. s
 
 **Summary:** Album metadata and ordered songs
 
-Returns one visible album and its songs ordered by disc number, track number, then title. Unknown or empty albums return 404 not_found.
+Returns one visible album and its songs ordered by disc number, track number, then title. Unknown or empty albums return 404 not_found. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.
 
 **Path parameters**
 
@@ -1740,7 +1741,8 @@ Returns one visible album and its songs ordered by disc number, track number, th
 
 | Status | Description | Body | Headers |
 |---|---|---|---|
-| 200 | Album detail and ordered songs | [`AlbumDetail`](#albumdetail) (`application/json`) | — |
+| 200 | Album detail and ordered songs | [`AlbumDetail`](#albumdetail) (`application/json`) | `ETag` |
+| 304 | Album detail unchanged | — | `ETag` |
 | 401 | Missing or invalid authentication | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 404 | Album not found | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
@@ -1754,7 +1756,7 @@ Returns one visible album and its songs ordered by disc number, track number, th
 
 **Summary:** Paginated artist list and alphabet index
 
-Lists visible artists with aggregate album/song counts, the caller's starred state and an A-Z/# index over all matching artists. sort is one of sortName (default), name, recent or frequent; an unknown sort returns 422 validation_failed.
+Lists visible artists with aggregate album/song counts, the caller's starred state and an A-Z/# index over all matching artists. sort is one of sortName (default), name, recent or frequent; an unknown sort returns 422 validation_failed. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.
 
 **Query parameters**
 
@@ -1768,7 +1770,8 @@ Lists visible artists with aggregate album/song counts, the caller's starred sta
 
 | Status | Description | Body | Headers |
 |---|---|---|---|
-| 200 | Paginated artists and initial index | [`ArtistList`](#artistlist) (`application/json`) | — |
+| 200 | Paginated artists and initial index | [`ArtistList`](#artistlist) (`application/json`) | `ETag` |
+| 304 | Artist list unchanged | — | `ETag` |
 | 401 | Missing or invalid authentication | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 422 | Invalid sort parameter | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
@@ -1782,7 +1785,7 @@ Lists visible artists with aggregate album/song counts, the caller's starred sta
 
 **Summary:** Artist detail with albums, top songs and similar artists
 
-Returns one visible artist, a limited slice of its albums (ordered by year then name), top songs by play count, and similar local artists. Unknown or hidden artists return 404 not_found.
+Returns one visible artist, a limited slice of its albums (ordered by year then name), top songs by play count, and similar local artists. Unknown or hidden artists return 404 not_found. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.
 
 **Path parameters**
 
@@ -1802,7 +1805,8 @@ Returns one visible artist, a limited slice of its albums (ordered by year then 
 
 | Status | Description | Body | Headers |
 |---|---|---|---|
-| 200 | Artist detail | [`ArtistDetail`](#artistdetail) (`application/json`) | — |
+| 200 | Artist detail | [`ArtistDetail`](#artistdetail) (`application/json`) | `ETag` |
+| 304 | Artist detail unchanged | — | `ETag` |
 | 401 | Missing or invalid authentication | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 404 | Artist not found | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
@@ -1816,7 +1820,7 @@ Returns one visible artist, a limited slice of its albums (ordered by year then 
 
 **Summary:** Artist top songs
 
-Returns an artist's visible songs ordered by play count/top score. Unknown or hidden artists return 404 not_found.
+Returns an artist's visible songs ordered by play count/top score. Unknown or hidden artists return 404 not_found. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.
 
 **Path parameters**
 
@@ -1834,7 +1838,8 @@ Returns an artist's visible songs ordered by play count/top score. Unknown or hi
 
 | Status | Description | Body | Headers |
 |---|---|---|---|
-| 200 | Top songs | [`ItemsTotal_Song`](#itemstotal_song) (`application/json`) | — |
+| 200 | Top songs | [`ItemsTotal_Song`](#itemstotal_song) (`application/json`) | `ETag` |
+| 304 | Top songs unchanged | — | `ETag` |
 | 401 | Missing or invalid authentication | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 404 | Artist not found | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
@@ -1932,7 +1937,7 @@ Returns up to limit artists ordered by total play count (most played first) for 
 
 **Summary:** Paginated and filtered song list
 
-Lists visible songs with optional exact genre, artist, album and inclusive year range filters. sort is one of title (default), artist, album, added, year or duration; an unknown sort returns 422 validation_failed.
+Lists visible songs with optional exact genre, artist, album and inclusive year range filters. sort is one of title (default), artist, album, added, year or duration; an unknown sort returns 422 validation_failed. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.
 
 **Query parameters**
 
@@ -1951,7 +1956,8 @@ Lists visible songs with optional exact genre, artist, album and inclusive year 
 
 | Status | Description | Body | Headers |
 |---|---|---|---|
-| 200 | Paginated songs | [`Paginated_Song`](#paginated_song) (`application/json`) | `Accept-Ranges`, `Content-Length` |
+| 200 | Paginated songs | [`Paginated_Song`](#paginated_song) (`application/json`) | `Accept-Ranges`, `Content-Length`, `ETag` |
+| 304 | Song list unchanged | — | `ETag` |
 | 401 | Missing or invalid authentication | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 422 | Invalid sort parameter | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
@@ -1993,7 +1999,7 @@ Returns up to size random visible songs, optionally filtered by exact genre and 
 
 **Summary:** Single song detail
 
-Returns a local song, a plugin temporary song (stable so-p-... id or legacy source reference) as a temporary Song when sources are enabled, or a downloaded source reference resolved to its library song. Unresolvable or unknown ids return 404 not_found.
+Returns a local song, a plugin temporary song (stable so-p-... id or legacy source reference) as a temporary Song when sources are enabled, or a downloaded source reference resolved to its library song. Unresolvable or unknown ids return 404 not_found. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.
 
 **Path parameters**
 
@@ -2005,7 +2011,8 @@ Returns a local song, a plugin temporary song (stable so-p-... id or legacy sour
 
 | Status | Description | Body | Headers |
 |---|---|---|---|
-| 200 | Song detail | [`Song`](#song) (`application/json`) | — |
+| 200 | Song detail | [`Song`](#song) (`application/json`) | `ETag` |
+| 304 | Song detail unchanged | — | `ETag` |
 | 401 | Missing or invalid authentication | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 404 | Song not found | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
@@ -2080,7 +2087,7 @@ Schema: [`SongIssueRequest`](#songissuerequest)
 
 **Summary:** Similar songs
 
-Returns songs by the same artist or sharing a genre, excluding the requested song itself.
+Returns songs by the same artist or sharing a genre, excluding the requested song itself. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.
 
 **Path parameters**
 
@@ -2098,7 +2105,8 @@ Returns songs by the same artist or sharing a genre, excluding the requested son
 
 | Status | Description | Body | Headers |
 |---|---|---|---|
-| 200 | Similar songs | [`ItemsOnly_Song`](#itemsonly_song) (`application/json`) | — |
+| 200 | Similar songs | [`ItemsOnly_Song`](#itemsonly_song) (`application/json`) | `ETag` |
+| 304 | Similar songs unchanged | — | `ETag` |
 | 401 | Missing or invalid authentication | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 404 | Song not found | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
@@ -2175,7 +2183,7 @@ Playlist listing, detail and entry management.
 
 **Summary:** List playlists
 
-Lists only the caller's own playlists (newest changed first). Other users' playlists are never exposed in v1.
+Lists only the caller's own playlists (newest changed first). Other users' playlists are never exposed in v1. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.
 
 **Query parameters**
 
@@ -2188,7 +2196,8 @@ Lists only the caller's own playlists (newest changed first). Other users' playl
 
 | Status | Description | Body | Headers |
 |---|---|---|---|
-| 200 | Paginated playlist summaries | [`Paginated_PlaylistSummary`](#paginated_playlistsummary) (`application/json`) | — |
+| 200 | Paginated playlist summaries | [`Paginated_PlaylistSummary`](#paginated_playlistsummary) (`application/json`) | `ETag` |
+| 304 | Playlist list unchanged | — | `ETag` |
 | 401 | Missing or invalid token | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 
@@ -2231,7 +2240,7 @@ Schema: [`CreatePlaylistRequest`](#createplaylistrequest)
 
 **Summary:** Get playlist detail
 
-Returns one of the caller's own PlaylistDetail rows by id with paginated entries and an ETag header ("pl-<id>-<revision>"). Requires authentication; foreign playlists are hidden as 404. Supports If-None-Match -> 304. Missing playlists return 404.
+Returns one of the caller's own PlaylistDetail rows by id with paginated entries and an ETag header ("pl-<id>-<revision>"). Requires authentication; foreign playlists are hidden as 404. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body. Missing playlists return 404.
 
 **Path parameters**
 
@@ -2481,7 +2490,7 @@ Removes one entry by stable entry id from an owned playlist. Accepts If-Match; r
 
 **Summary:** List smart playlists
 
-Lists the caller's saved Web library filters ordered by name. Each item stores its allowlisted filter parameters as a URL-encoded rules string.
+Lists the caller's saved Web library filters ordered by name. Each item stores its allowlisted filter parameters as a URL-encoded rules string. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.
 
 **Parameters:** none.
 
@@ -2489,7 +2498,8 @@ Lists the caller's saved Web library filters ordered by name. Each item stores i
 
 | Status | Description | Body | Headers |
 |---|---|---|---|
-| 200 | Smart playlists | [`ItemsTotal_SmartPlaylistDTO`](#itemstotal_smartplaylistdto) (`application/json`) | — |
+| 200 | Smart playlists | [`ItemsTotal_SmartPlaylistDTO`](#itemstotal_smartplaylistdto) (`application/json`) | `ETag` |
+| 304 | Smart playlist list unchanged | — | `ETag` |
 | 401 | Missing or invalid token | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 500 | Could not list smart playlists | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
@@ -2565,7 +2575,7 @@ Starred songs, albums and artists.
 
 **Summary:** Starred favorites summary
 
-Returns the first page (up to 100 items each) of the caller's starred songs, albums and artists.
+Returns the first page (up to 100 items each) of the caller's starred songs, albums and artists. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.
 
 **Parameters:** none.
 
@@ -2573,7 +2583,8 @@ Returns the first page (up to 100 items each) of the caller's starred songs, alb
 
 | Status | Description | Body | Headers |
 |---|---|---|---|
-| 200 | First page of starred songs, albums and artists | [`FavoriteLists`](#favoritelists) (`application/json`) | — |
+| 200 | First page of starred songs, albums and artists | [`FavoriteLists`](#favoritelists) (`application/json`) | `ETag` |
+| 304 | Favorites summary unchanged | — | `ETag` |
 | 401 | Missing or invalid token | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 500 | Unexpected server failure | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
@@ -2586,7 +2597,7 @@ Returns the first page (up to 100 items each) of the caller's starred songs, alb
 
 **Summary:** Paginated starred list by type
 
-Lists the caller's starred items of one type (songs, albums or artists) with offset/limit pagination.
+Lists the caller's starred items of one type (songs, albums or artists) with offset/limit pagination. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.
 
 **Path parameters**
 
@@ -2605,7 +2616,8 @@ Lists the caller's starred items of one type (songs, albums or artists) with off
 
 | Status | Description | Body | Headers |
 |---|---|---|---|
-| 200 | Paginated list of Song, Album or ArtistSummary depending on type | one of [`Paginated_Song`](#paginated_song) | [`Paginated_Album`](#paginated_album) | [`Paginated_ArtistSummary`](#paginated_artistsummary) (`application/json`) | — |
+| 200 | Paginated list of Song, Album or ArtistSummary depending on type | one of [`Paginated_Song`](#paginated_song) | [`Paginated_Album`](#paginated_album) | [`Paginated_ArtistSummary`](#paginated_artistsummary) (`application/json`) | `ETag` |
+| 304 | Favorite list unchanged | — | `ETag` |
 | 401 | Missing or invalid token | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 422 | Invalid favorite type | [`ErrorResponse`](#errorresponse) (`application/json`) | — |

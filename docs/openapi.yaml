@@ -2566,7 +2566,7 @@ openapi: 3.1.0
 paths:
   /api/v1/albums:
     get:
-      description: Lists visible albums with optional year range, exact genre and artist filters. sort is one of newest (default), recent, frequent, random, title, year or artist; an unknown sort returns 422 validation_failed. recent/frequent reflect the caller's play history.
+      description: 'Lists visible albums with optional year range, exact genre and artist filters. sort is one of newest (default), recent, frequent, random, title, year or artist; an unknown sort returns 422 validation_failed. recent/frequent reflect the caller''s play history. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.'
       operationId: getAlbums
       parameters:
         - description: Non-negative result offset (default 0)
@@ -2627,6 +2627,17 @@ paths:
               description: Response body length in bytes when known
               schema:
                 type: integer
+            ETag:
+              description: Entity tag used for conditional requests
+              schema:
+                type: string
+        "304":
+          description: Album list unchanged
+          headers:
+            ETag:
+              description: Entity tag used for conditional requests
+              schema:
+                type: string
         "401":
           content:
             application/json:
@@ -2660,7 +2671,7 @@ paths:
         - Library
   /api/v1/albums/{id}:
     get:
-      description: Returns one visible album and its songs ordered by disc number, track number, then title. Unknown or empty albums return 404 not_found.
+      description: 'Returns one visible album and its songs ordered by disc number, track number, then title. Unknown or empty albums return 404 not_found. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.'
       operationId: getAlbumDetail
       parameters:
         - description: Album id
@@ -2676,6 +2687,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/AlbumDetail'
           description: Album detail and ordered songs
+          headers:
+            ETag:
+              description: Entity tag used for conditional requests
+              schema:
+                type: string
+        "304":
+          description: Album detail unchanged
+          headers:
+            ETag:
+              description: Entity tag used for conditional requests
+              schema:
+                type: string
         "401":
           content:
             application/json:
@@ -2709,7 +2732,7 @@ paths:
         - Library
   /api/v1/artists:
     get:
-      description: Lists visible artists with aggregate album/song counts, the caller's starred state and an A-Z/# index over all matching artists. sort is one of sortName (default), name, recent or frequent; an unknown sort returns 422 validation_failed.
+      description: 'Lists visible artists with aggregate album/song counts, the caller''s starred state and an A-Z/# index over all matching artists. sort is one of sortName (default), name, recent or frequent; an unknown sort returns 422 validation_failed. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.'
       operationId: getArtists
       parameters:
         - description: Non-negative result offset (default 0)
@@ -2737,6 +2760,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/ArtistList'
           description: Paginated artists and initial index
+          headers:
+            ETag:
+              description: Entity tag used for conditional requests
+              schema:
+                type: string
+        "304":
+          description: Artist list unchanged
+          headers:
+            ETag:
+              description: Entity tag used for conditional requests
+              schema:
+                type: string
         "401":
           content:
             application/json:
@@ -2770,7 +2805,7 @@ paths:
         - Library
   /api/v1/artists/{id}:
     get:
-      description: Returns one visible artist, a limited slice of its albums (ordered by year then name), top songs by play count, and similar local artists. Unknown or hidden artists return 404 not_found.
+      description: 'Returns one visible artist, a limited slice of its albums (ordered by year then name), top songs by play count, and similar local artists. Unknown or hidden artists return 404 not_found. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.'
       operationId: getArtistDetail
       parameters:
         - description: Artist id
@@ -2804,6 +2839,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/ArtistDetail'
           description: Artist detail
+          headers:
+            ETag:
+              description: Entity tag used for conditional requests
+              schema:
+                type: string
+        "304":
+          description: Artist detail unchanged
+          headers:
+            ETag:
+              description: Entity tag used for conditional requests
+              schema:
+                type: string
         "401":
           content:
             application/json:
@@ -2837,7 +2884,7 @@ paths:
         - Library
   /api/v1/artists/{id}/top-songs:
     get:
-      description: Returns an artist's visible songs ordered by play count/top score. Unknown or hidden artists return 404 not_found.
+      description: 'Returns an artist''s visible songs ordered by play count/top score. Unknown or hidden artists return 404 not_found. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.'
       operationId: getArtistTopSongs
       parameters:
         - description: Artist id
@@ -2859,6 +2906,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/ItemsTotal_Song'
           description: Top songs
+          headers:
+            ETag:
+              description: Entity tag used for conditional requests
+              schema:
+                type: string
+        "304":
+          description: Top songs unchanged
+          headers:
+            ETag:
+              description: Entity tag used for conditional requests
+              schema:
+                type: string
         "401":
           content:
             application/json:
@@ -3843,7 +3902,7 @@ paths:
         - Media
   /api/v1/favorites:
     get:
-      description: Returns the first page (up to 100 items each) of the caller's starred songs, albums and artists.
+      description: 'Returns the first page (up to 100 items each) of the caller''s starred songs, albums and artists. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.'
       operationId: getFavoritesSummary
       responses:
         "200":
@@ -3852,6 +3911,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/FavoriteLists'
           description: First page of starred songs, albums and artists
+          headers:
+            ETag:
+              description: Entity tag used for conditional requests
+              schema:
+                type: string
+        "304":
+          description: Favorites summary unchanged
+          headers:
+            ETag:
+              description: Entity tag used for conditional requests
+              schema:
+                type: string
         "401":
           content:
             application/json:
@@ -3879,7 +3950,7 @@ paths:
         - Favorites
   /api/v1/favorites/{type}:
     get:
-      description: Lists the caller's starred items of one type (songs, albums or artists) with offset/limit pagination.
+      description: 'Lists the caller''s starred items of one type (songs, albums or artists) with offset/limit pagination. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.'
       operationId: getFavoriteList
       parameters:
         - description: 'Favorite item type: songs, albums or artists'
@@ -3910,6 +3981,18 @@ paths:
                   - $ref: '#/components/schemas/Paginated_Album'
                   - $ref: '#/components/schemas/Paginated_ArtistSummary'
           description: Paginated list of Song, Album or ArtistSummary depending on type
+          headers:
+            ETag:
+              description: Entity tag used for conditional requests
+              schema:
+                type: string
+        "304":
+          description: Favorite list unchanged
+          headers:
+            ETag:
+              description: Entity tag used for conditional requests
+              schema:
+                type: string
         "401":
           content:
             application/json:
@@ -5731,7 +5814,7 @@ paths:
         - Playback
   /api/v1/playlists:
     get:
-      description: Lists only the caller's own playlists (newest changed first). Other users' playlists are never exposed in v1.
+      description: 'Lists only the caller''s own playlists (newest changed first). Other users'' playlists are never exposed in v1. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.'
       operationId: getListPlaylists
       parameters:
         - description: Zero-based offset
@@ -5753,6 +5836,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/Paginated_PlaylistSummary'
           description: Paginated playlist summaries
+          headers:
+            ETag:
+              description: Entity tag used for conditional requests
+              schema:
+                type: string
+        "304":
+          description: Playlist list unchanged
+          headers:
+            ETag:
+              description: Entity tag used for conditional requests
+              schema:
+                type: string
         "401":
           content:
             application/json:
@@ -5885,7 +5980,7 @@ paths:
       tags:
         - Playlists
     get:
-      description: Returns one of the caller's own PlaylistDetail rows by id with paginated entries and an ETag header ("pl-<id>-<revision>"). Requires authentication; foreign playlists are hidden as 404. Supports If-None-Match -> 304. Missing playlists return 404.
+      description: 'Returns one of the caller''s own PlaylistDetail rows by id with paginated entries and an ETag header ("pl-<id>-<revision>"). Requires authentication; foreign playlists are hidden as 404. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body. Missing playlists return 404.'
       operationId: getGetPlaylist
       parameters:
         - description: Playlist id
@@ -6664,7 +6759,7 @@ paths:
         - Search
   /api/v1/smart-playlists:
     get:
-      description: Lists the caller's saved Web library filters ordered by name. Each item stores its allowlisted filter parameters as a URL-encoded rules string.
+      description: 'Lists the caller''s saved Web library filters ordered by name. Each item stores its allowlisted filter parameters as a URL-encoded rules string. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.'
       operationId: getListSmartPlaylists
       responses:
         "200":
@@ -6673,6 +6768,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/ItemsTotal_SmartPlaylistDTO'
           description: Smart playlists
+          headers:
+            ETag:
+              description: Entity tag used for conditional requests
+              schema:
+                type: string
+        "304":
+          description: Smart playlist list unchanged
+          headers:
+            ETag:
+              description: Entity tag used for conditional requests
+              schema:
+                type: string
         "401":
           content:
             application/json:
@@ -6804,7 +6911,7 @@ paths:
         - Playlists
   /api/v1/songs:
     get:
-      description: Lists visible songs with optional exact genre, artist, album and inclusive year range filters. sort is one of title (default), artist, album, added, year or duration; an unknown sort returns 422 validation_failed.
+      description: 'Lists visible songs with optional exact genre, artist, album and inclusive year range filters. sort is one of title (default), artist, album, added, year or duration; an unknown sort returns 422 validation_failed. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.'
       operationId: getSongs
       parameters:
         - description: Non-negative result offset (default 0)
@@ -6871,6 +6978,17 @@ paths:
               description: Response body length in bytes when known
               schema:
                 type: integer
+            ETag:
+              description: Entity tag used for conditional requests
+              schema:
+                type: string
+        "304":
+          description: Song list unchanged
+          headers:
+            ETag:
+              description: Entity tag used for conditional requests
+              schema:
+                type: string
         "401":
           content:
             application/json:
@@ -6965,7 +7083,7 @@ paths:
         - Library
   /api/v1/songs/{id}:
     get:
-      description: Returns a local song, a plugin temporary song (stable so-p-... id or legacy source reference) as a temporary Song when sources are enabled, or a downloaded source reference resolved to its library song. Unresolvable or unknown ids return 404 not_found.
+      description: 'Returns a local song, a plugin temporary song (stable so-p-... id or legacy source reference) as a temporary Song when sources are enabled, or a downloaded source reference resolved to its library song. Unresolvable or unknown ids return 404 not_found. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.'
       operationId: getSongDetail
       parameters:
         - description: Local song id, plugin temporary song id, or legacy online source reference
@@ -6981,6 +7099,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/Song'
           description: Song detail
+          headers:
+            ETag:
+              description: Entity tag used for conditional requests
+              schema:
+                type: string
+        "304":
+          description: Song detail unchanged
+          headers:
+            ETag:
+              description: Entity tag used for conditional requests
+              schema:
+                type: string
         "401":
           content:
             application/json:
@@ -7815,7 +7945,7 @@ paths:
         - Library
   /api/v1/songs/{id}/similar:
     get:
-      description: Returns songs by the same artist or sharing a genre, excluding the requested song itself.
+      description: 'Returns songs by the same artist or sharing a genre, excluding the requested song itself. Supports ETag and If-None-Match (304). Responses carry ETag, Cache-Control: private, no-cache and Vary: Authorization; matching If-None-Match returns 304 Not Modified with an empty body.'
       operationId: getSimilarSongs
       parameters:
         - description: Song id
@@ -7837,6 +7967,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/ItemsOnly_Song'
           description: Similar songs
+          headers:
+            ETag:
+              description: Entity tag used for conditional requests
+              schema:
+                type: string
+        "304":
+          description: Similar songs unchanged
+          headers:
+            ETag:
+              description: Entity tag used for conditional requests
+              schema:
+                type: string
         "401":
           content:
             application/json:
