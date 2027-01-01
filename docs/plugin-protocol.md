@@ -22,7 +22,7 @@ routes by capability, never by plugin name.
 | `source.meta` | `GET /v1/source/meta` | optional | metadata by id |
 | `source.resolve` | `GET /v1/source/resolve` | optional (recommended for URL routing) | map an external URL to a stable canonical id without fetching metadata |
 | `source.stream` | `GET /v1/source/stream` | for playable sources | returns full original audio bytes |
-| `source.lyrics` | `GET /v1/source/lyrics` | optional | lyrics shipped with the source |
+| `source.lyrics` | `GET /v1/source/lyrics` | optional | Return authoritative lyrics for the recording identified by this source’s canonical `id`. The text must match that recording. With `synced: true`, timestamps must align with the playback timeline of the audio served for that ID. The core treats normalized content as an exact match and may cache it without matching again. Return `404 not_found` if uncertain; never guess. |
 | `source.thumbnail` | `GET /v1/source/thumbnail` | optional | cover image bytes |
 
 A plugin without `source.search` is a link-only source: the core only calls it
@@ -32,7 +32,7 @@ for pasted URLs or explicit `prefix:id` references.
 
 | Capability | Endpoint | Required | Description |
 |---|---|---|---|
-| `lyrics.search` | `GET /v1/lyrics/search` | for lyrics plugins | return candidate lyrics |
+| `lyrics.search` | `GET /v1/lyrics/search` | for lyrics plugins | Search by title across sources and return candidates in relevance order. Artist and album refine the query; `duration` is a hint in seconds. Use this role for external catalogs and fuzzy matching. The core handles matching, deduplication, cooldowns and persistence. |
 | `lyrics.generate` | `POST /v1/lyrics/generate` | optional | generate lyrics from uploaded audio |
 
 ### 1.3 Metadata `metadata.search`
@@ -57,8 +57,12 @@ for pasted URLs or explicit `prefix:id` references.
 - **Authentication**: each plugin has a `base_url` and optional `token`; every
   `/v1/*` request carries `Authorization: Bearer <token>`. Readiness probes may
   call `/v1/health` without a token.
-- **IDs**: an `id` is an opaque string. The core stores `prefix:id`; query
-  parameters are URL-encoded, so ids may be URLs or arbitrary strings.
+- **IDs**: split `prefix:id` at the first colon. The opaque track ID may contain
+  colons or a URL. URL-encode query values. After trimming, the core accepts
+  1–4096 UTF-8 bytes excluding ASCII controls and DEL. Manifest `id` must be
+  nonblank; `prefix` matches `[a-z0-9]+`. Alias conflicts are checked after
+  trimming and lowercasing. No separate alias character rule or explicit length
+  limit on manifest ID, prefix or alias is enforced.
 - **Error responses**: non-2xx responses use:
 
 ```json
@@ -67,8 +71,9 @@ for pasted URLs or explicit `prefix:id` references.
 
 | code | Suggested HTTP | Meaning |
 |---|---|---|
-| `invalid_request` | 400 | invalid parameters |
-| `auth_required` | 401 / 403 | authorization required or invalid token |
+| `invalid_request` | 400 / 416 | invalid parameters / unsatisfiable byte range |
+| `invalid_token` | 403 | missing or incorrect plugin Bearer token; check the connection settings |
+| `auth_required` | 401 | upstream login or credentials required |
 | `not_found` | 404 | resource not found |
 | `not_initialized` | 428 | plugin configuration has not been injected via `/v1/init` |
 | `rate_limited` | 429 | rate limited; optional `retry_after` seconds |
@@ -76,30 +81,32 @@ for pasted URLs or explicit `prefix:id` references.
 | `unsupported` | 501 | operation not supported |
 | `internal` | 500 | other error |
 
-- **Timeouts and cancellation**: the core applies per-capability timeouts
-  (search/meta/lyrics ~15s, metadata ~10s, artist.avatar ~10s, generate up to
-  10min; stream can run until the download timeout). Plugins must honor request
-  cancellation and stop upstream work when the request is cancelled.
-- **Stateless plugins, with Range strongly recommended**: persistent state,
-  rate limits, cooldowns, proxies, link/meta cache, client-facing
-  Range/Seek/ETag, temporary playback cache, format probing, faststart remux,
-  transcoding, and library persistence are all owned by the core. Plugins are
-  **strongly encouraged** to support `Range` / `Accept-Ranges` on
-  `source.stream` (returning `206` + `Content-Range` for ranged requests); the
-  core probes support with a lightweight `Range: bytes=0-0`. Plugins without
-  Range still work, but the core must fall back to downloading the complete
-  stream, which makes first playback noticeably slower. Plugins must not rely
-  on persistent on-disk state; a plugin may keep an ephemeral in-memory cache
-  of upstream authorization/resolved URLs (safe to drop on restart/expiry and
-  able to re-resolve automatically), but it is not a protocol correctness
-  requirement. Plugins still do not need ffmpeg, transcoding, cache expiry
-  cleanup, or core callbacks.
+- **Compatibility**: explicit error codes take precedence. Without one the core
+  maps 403 to `invalid_token` and 401 to `auth_required`.
+- **Timeouts**: Runtime deadlines depend on the caller (e.g. source search/meta/lyrics 15s,
+  resolve 10s, lyrics search client 20s). Full streams follow the core download
+  deadline. Stop upstream work on cancellation or disconnect.
+- **Storage**: The core owns library downloads, playback and transcode caches, and their cleanup.
+  Do not duplicate these stores. Plugins may write logs, deployment files and runtime
+  working files in their own directories. Redact credentials, cookies, injected
+  values and signed URLs. Resolved URLs may be cached briefly in memory.
 - **Field compatibility**: clients ignore unknown fields; adding fields is not
   a breaking change.
 
 ## 3. Discovery and Lifecycle
 
 ### 3.1 Manifest
+
+The core fetches manifests at startup, on plugin reload and when adding or editing
+a connection. After an upgrade, reload plugins or restart the core to discover new
+capabilities. A manual health check uses the cached manifest. Health checks run
+on discovery/configuration and on demand; there is no guaranteed polling interval.
+HTTPS uses normal certificate and hostname verification. For a private CA, install
+its root in the core runtime’s trust store. There is no per-plugin CA setting.
+
+The plugin client does not automatically retry 503 or 429. Cooldowns depend on
+the caller: lyrics search honors positive `retry_after` seconds (default 10 min).
+For `428 not_initialized` with complete config, the client initializes and retries once.
 
 ```http
 GET /v1/manifest
@@ -169,6 +176,8 @@ GET /v1/manifest
 
 ### 3.2 Health Check (Required)
 
+`HealthResult.message` is an optional diagnostic string shown on failures by the checker. Omit secrets.
+
 Every plugin must implement `GET /v1/health`; there is no custom health URL:
 
 ```http
@@ -192,8 +201,14 @@ GET /v1/health
 
 ### 3.3 Configuration Injection (`/v1/init`)
 
-Plugins that declare `config_schema` receive their configuration once through
-`POST /v1/init` and keep it in memory only:
+The core sends `EffectiveConfig`: declared keys only, normalized values and
+defaults applied. Empty optional keys may be absent. Accept missing keys and
+never persist injected config. If a subprocess requires a file, use a private
+temporary directory (`0700`) and a `0600` file. Remove it after use, on config
+replacement and at shutdown; clean up crash leftovers on startup. Never depend
+on the file surviving a restart.
+
+Example request for a plugin declaring `config_schema`:
 
 ```http
 POST /v1/init
@@ -223,6 +238,12 @@ Content-Type: application/json
 - `password` fields are encrypted at rest by the core and are never returned
   in plaintext by admin APIs; submitting an empty value keeps the stored value.
 
+Example validation failure (HTTP 400):
+
+```json
+{"error":{"code":"invalid_request","message":"Invalid configuration","fields":{"region":"Unsupported region","cookie":"Required"}}}
+```
+
 ### 3.4 Plugin Settings Page
 
 - `settings_url` is optional and relative to the plugin `base_url`. It remains
@@ -233,6 +254,8 @@ Content-Type: application/json
   core session cookie, and stores its own configuration.
 
 ## 4. Data Structures
+
+[JSON Schema](schema/plugin-v1.schema.json) validates `Manifest` by default. Use `#/$defs/Track`, `#/$defs/ErrorEnvelope`, etc. for other payloads. Its enums list known v1 values; the core ignores unknown capabilities.
 
 ### Track
 
@@ -269,7 +292,7 @@ Content-Type: application/json
 ```
 
 - `format` is `lrc` or `text`; `synced` indicates timestamps are present.
-- Matching, deduplication, cooldowns and persistence are handled by the core.
+- For `source.lyrics`, `synced: true` guarantees timestamps aligned to the audio playback timeline for this canonical ID.
 
 ### MetadataResult
 
@@ -311,6 +334,10 @@ Content-Type: application/json
 
 ## 5. Endpoints
 
+`song_id` is an optional opaque core library ID. Accept its absence and keep it
+distinct from the source `id`. It is a query parameter on `source.lyrics`,
+`lyrics.search` and `metadata.search`, and a multipart field on `lyrics.generate`.
+
 ### 5.1 source.search
 
 ```http
@@ -328,6 +355,7 @@ GET /v1/source/meta?id=track-123
 ```
 
 Returns one `Track`. When routed by `url_patterns`, `id` may be the raw URL.
+For `source.lyrics`, `synced: true` guarantees timestamps aligned to the audio playback timeline for this canonical ID.
 
 ### 5.3 source.resolve
 
@@ -375,15 +403,20 @@ Content-Type: audio/mp4
 
 Requirements:
 
-- support arbitrary single `Range: bytes=start-end`, suffix ranges, and `HEAD`
-  returning the same headers as the corresponding `GET`;
-- return `416` for unsatisfiable ranges, with `Content-Range: bytes */<total>`
-  when the total length is known;
+- For a single satisfiable GET range (`bytes=start-end`, `bytes=start-` or
+  `bytes=-count`), return `206`, `Accept-Ranges: bytes`, `Content-Range` and
+  the actual `Content-Length`. Clamp the end to the last byte.
+- Ignore malformed or multiple ranges and return the full `200` response.
+  For HEAD ignore Range (RFC 9110 §14.2); send full GET headers and no body.
+- For an unsatisfiable range (start beyond the last byte or `bytes=-0`), return
+  `416`, `Content-Range: bytes */<total>` and the JSON `invalid_request` envelope.
+- For suffix ranges with unknown length, first try upstream HEAD or a
+  `bytes=0-0` probe. If length remains unknown, a full `200` is allowed.
 - proxy upstream Range when available; if upstream ignores Range and returns
   `200`, slice it into `206` when the total length is known;
 - if the upstream needs extra resolution to support Range, a short-lived,
   droppable in-memory cache of the resolved upstream URL is optional (not a
-  protocol requirement): avoid re-running yt-dlp or starting a full download
+  protocol requirement): avoid repeating resolution or starting a full download
   for every probe/range request, and always be able to re-resolve when the
   cache is missing or expired; never persist it to disk or rely on it for
   correctness;
@@ -401,6 +434,8 @@ behavior and stops reading when the download is aborted.
 
 ### 5.5 source.lyrics
 
+Return authoritative lyrics for the recording identified by this source’s canonical `id`. The text must match that recording. With `synced: true`, timestamps must align with the playback timeline of the audio served for that ID. The core treats normalized content as an exact match and may cache it without matching again. Return `404 not_found` if uncertain; never guess.
+
 ```http
 GET /v1/source/lyrics?id=track-123
 ```
@@ -417,7 +452,15 @@ GET /v1/source/thumbnail?id=track-123
 
 Returns image bytes (`image/jpeg`, `image/png` or `image/webp`).
 
+For thumbnail requests the core calls `source.thumbnail` when declared. Failure
+does not trigger a `cover_url` retry on that plugin. Without this capability the
+core can fetch `Track.cover_url` from cached metadata or `source.meta`.
+Library downloads try `cover_url` first, then request a thumbnail if still missing
+artwork. Ordinary online track results omit the raw URL; never embed secrets in it.
+
 ### 5.7 lyrics.search
+
+Search by title across sources and return candidates in relevance order. Artist and album refine the query; `duration` is a hint in seconds. Use this role for external catalogs and fuzzy matching. The core handles matching, deduplication, cooldowns and persistence.
 
 ```http
 GET /v1/lyrics/search?title=Song&artist=Artist&album=Album&duration=226&limit=6
@@ -478,8 +521,7 @@ GET /v1/artist/avatar?name=Artist%20Name&aliases=Alias1,Alias2
 
 - `capabilities` drives routing and admin display; the core still handles
   `unsupported` / `not_found` at runtime and degrades gracefully.
-- Plugin errors, rate limits and offline states are mapped to hints and
-  cooldowns, never a 500 response.
+- Failure handling varies by capability; see §3.1 for retry and cooldown rules.
 - Multi-backend fallback is a core concern; plugins do not know about each
   other.
 - Artist portraits come from plugins declaring `artist.avatar`: the core owns

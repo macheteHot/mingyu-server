@@ -6,8 +6,27 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
+
+func TestProtocolErrorFallback(t *testing.T) {
+	for _, tc := range []struct {
+		status     int
+		body, want string
+	}{
+		{403, "", CodeInvalidToken},
+		{401, "", CodeAuthRequired},
+		{403, `{"error":{"code":"auth_required"}}`, CodeAuthRequired},
+		{401, `{"error":{"code":"invalid_token"}}`, CodeInvalidToken},
+		{416, "", CodeInvalidRequest},
+	} {
+		err := decodeError(&http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))})
+		if pe, ok := AsError(err); !ok || pe.Code != tc.want {
+			t.Errorf("HTTP %d %s: got %v, want %s", tc.status, tc.body, err, tc.want)
+		}
+	}
+}
 
 func TestArtistAvatarRequest(t *testing.T) {
 	var gotName, gotAliases, gotAuth, gotAccept string

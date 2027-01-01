@@ -35,7 +35,7 @@ func testPNG(t *testing.T, size int) []byte {
 	return buf.Bytes()
 }
 
-func goodPluginServer(t *testing.T) *httptest.Server {
+func goodPluginServer(t *testing.T, keyDefault any) *httptest.Server {
 	t.Helper()
 	thumb := testPNG(t, 32)
 	avatar := testPNG(t, 128)
@@ -55,7 +55,7 @@ func goodPluginServer(t *testing.T) *httptest.Server {
 		},
 		URLPatterns: []string{"example.com"},
 		ConfigSchema: []plugin.ConfigField{
-			{Key: "api_key", Label: "API Key", Type: plugin.ConfigTypePassword, Required: true},
+			{Key: "api_key", Label: "API Key", Type: plugin.ConfigTypePassword, Required: true, Default: keyDefault},
 			{Key: "region", Label: "Region", Type: plugin.ConfigTypeSelect, Default: "cn", Options: []plugin.ConfigOption{
 				{Value: "cn", Label: "China"}, {Value: "overseas", Label: "Overseas"},
 			}},
@@ -65,8 +65,8 @@ func goodPluginServer(t *testing.T) *httptest.Server {
 	mux := http.NewServeMux()
 	requireAuth := func(w http.ResponseWriter, r *http.Request) bool {
 		if r.Header.Get("Authorization") != "Bearer tok" {
-			w.WriteHeader(http.StatusUnauthorized)
-			_, _ = io.WriteString(w, `{"error":{"code":"auth_required","message":"bad token"}}`)
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, `{"error":{"code":"invalid_token","message":"bad token"}}`)
 			return false
 		}
 		return true
@@ -204,7 +204,7 @@ func goodPluginServer(t *testing.T) *httptest.Server {
 }
 
 func TestRunGoodPlugin(t *testing.T) {
-	srv := goodPluginServer(t)
+	srv := goodPluginServer(t, nil)
 	defer srv.Close()
 	audio := filepath.Join(t.TempDir(), "sample.wav")
 	if err := os.WriteFile(audio, []byte("RIFF....WAVE"), 0o600); err != nil {
@@ -224,7 +224,7 @@ func TestRunGoodPlugin(t *testing.T) {
 		t.Fatalf("unexpected report:\n%s", report.String())
 	}
 	for _, name := range []string{
-		"manifest", "health", "health_probe", "config", "init", "init_idempotent",
+		"manifest", "auth", "health", "health_probe", "source.search_uninitialized", "lyrics.generate_uninitialized", "config", "init", "init_idempotent",
 		"health_after_init", "source.search", "source.resolve", "source.meta",
 		"source.stream", "source.thumbnail", "source.lyrics", "lyrics.search",
 		"lyrics.generate", "metadata.search", "artist.avatar",
@@ -245,8 +245,28 @@ func TestRunGoodPlugin(t *testing.T) {
 	}
 }
 
+func TestProbeBeforeDefaultInit(t *testing.T) {
+	srv := goodPluginServer(t, "test-default")
+	defer srv.Close()
+	for _, expected := range []struct{ name, status string }{
+		{"source.search_uninitialized", "pass"},
+		{"uninitialized_contract", "skip"},
+	} {
+		report := Run(context.Background(), Options{BaseURL: srv.URL, Token: "tok", Query: "song"})
+		found := false
+		for _, c := range report.Checks {
+			if c.Name == expected.name && c.Status == expected.status {
+				found = true
+			}
+		}
+		if !found || report.Summary.Fail != 0 {
+			t.Fatalf("expected %s=%s:\n%s", expected.name, expected.status, report.String())
+		}
+	}
+}
+
 func TestRunUninitializedContract(t *testing.T) {
-	srv := goodPluginServer(t)
+	srv := goodPluginServer(t, nil)
 	defer srv.Close()
 	report := Run(context.Background(), Options{
 		BaseURL: srv.URL,

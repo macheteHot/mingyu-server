@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Mingyu plugin v1 (Manifest by default)",
+  "$ref": "#/$defs/Manifest",
+  "$defs": {
+    "Capability": {
+      "enum": ["source.search", "source.meta", "source.resolve", "source.stream", "source.lyrics", "source.thumbnail", "lyrics.search", "lyrics.generate", "metadata.search", "artist.avatar"]
+    },
+    "ErrorCode": {
+      "enum": ["invalid_request", "invalid_token", "auth_required", "not_found", "not_initialized", "rate_limited", "unavailable", "unsupported", "internal"]
+    },
+    "ConfigType": {
+      "enum": ["text", "textarea", "password", "number", "select", "boolean"]
+    },
+    "Manifest": {
+      "type": "object",
+      "required": ["api_version", "id", "label", "prefix", "capabilities"],
+      "properties": {
+        "api_version": {"const": 1},
+        "id": {"type": "string", "pattern": "\\S"},
+        "label": {"type": "string", "minLength": 1},
+        "prefix": {"type": "string", "pattern": "^[a-z0-9]+$"},
+        "aliases": {"type": "array", "items": {"type": "string"}},
+        "capabilities": {"type": "array", "items": {"$ref": "#/$defs/Capability"}},
+        "url_patterns": {"type": "array", "items": {"type": "string"}},
+        "settings_url": {"type": "string"},
+        "config_schema": {"type": "array", "items": {"$ref": "#/$defs/ConfigField"}}
+      }
+    },
+    "ConfigField": {
+      "type": "object",
+      "required": ["key", "label", "type"],
+      "properties": {
+        "key": {"type": "string", "pattern": "^[a-z0-9_]+$"},
+        "label": {"type": "string", "pattern": "\\S"},
+        "type": {"$ref": "#/$defs/ConfigType"},
+        "required": {"type": "boolean"},
+        "default": {"type": ["string", "number", "boolean"]},
+        "options": {"type": "array", "items": {"$ref": "#/$defs/ConfigOption"}},
+        "min": {"type": "number"}, "max": {"type": "number"},
+        "placeholder": {"type": "string"}, "help": {"type": "string"}
+      },
+      "if": {"properties": {"type": {"const": "select"}}},
+      "then": {"required": ["options"], "properties": {"options": {"minItems": 1}}}
+    },
+    "ConfigOption": {
+      "type": "object", "required": ["value"],
+      "properties": {"value": {"type": "string", "pattern": "\\S"}, "label": {"type": "string"}}
+    },
+    "Track": {
+      "type": "object", "required": ["id", "title"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[^\\x00-\\x1f\\x7f]+$", "maxLength": 4096, "description": "Core also enforces a 4096-byte UTF-8 limit."},
+        "title": {"type": "string", "minLength": 1},
+        "artist": {"type": "string"}, "album": {"type": "string"},
+        "duration": {"type": "integer"}, "cover_url": {"type": "string"},
+        "page_url": {"type": "string"}, "description": {"type": "string"}
+      }
+    },
+    "LyricsResult": {
+      "type": "object", "required": ["content", "format", "synced"],
+      "properties": {
+        "id": {"type": "string"}, "title": {"type": "string"},
+        "artist": {"type": "string"}, "album": {"type": "string"},
+        "duration": {"type": "integer"}, "synced": {"type": "boolean"},
+        "format": {"enum": ["lrc", "text"]}, "content": {"type": "string", "minLength": 1}
+      }
+    },
+    "MetadataResult": {
+      "type": "object", "required": ["title", "artist"],
+      "properties": {
+        "id": {"type": "string"}, "title": {"type": "string", "minLength": 1},
+        "artist": {"type": "string", "minLength": 1}, "album": {"type": "string"},
+        "album_artist": {"type": "string"}, "year": {"type": "integer", "minimum": 1000, "maximum": 9999},
+        "track_number": {"type": "integer", "minimum": 1}, "disc_number": {"type": "integer", "minimum": 1},
+        "duration": {"type": "integer"}, "genre": {"type": "string"}, "label": {"type": "string"},
+        "isrc": {"type": "string"}, "upc": {"type": "string"}, "language": {"type": "string"},
+        "page_url": {"type": "string"}, "cover_url": {"type": "string"}, "lyrics": {"type": "string"}
+      }
+    },
+    "Error": {
+      "type": "object", "required": ["code", "message"],
+      "properties": {
+        "code": {"$ref": "#/$defs/ErrorCode"}, "message": {"type": "string"},
+        "retry_after": {"type": "integer", "minimum": 0},
+        "fields": {"type": "object", "additionalProperties": {"type": "string"}}
+      }
+    },
+    "ErrorEnvelope": {
+      "type": "object", "required": ["error"], "properties": {"error": {"$ref": "#/$defs/Error"}}
+    },
+    "HealthResult": {
+      "type": "object", "required": ["ok"],
+      "properties": {
+        "ok": {"type": "boolean"}, "reason": {"type": "string"},
+        "message": {"type": "string"}, "version": {"type": "string"}
+      }
+    }
+  }
+}

@@ -693,6 +693,10 @@ func (c *checker) probeUninitialized(ctx context.Context) {
 		probes = append(probes, uninitProbe{plugin.CapArtistAvatar, http.MethodGet, "/v1/artist/avatar",
 			url.Values{"name": {"test"}}, false})
 	}
+	if c.manifest.Has(plugin.CapLyricsGenerate) {
+		// Check initialization before parsing or uploading any audio.
+		probes = append(probes, uninitProbe{plugin.CapLyricsGenerate, http.MethodPost, "/v1/lyrics/generate", nil, false})
+	}
 	if len(probes) == 0 {
 		c.skip("uninitialized_contract", "没有可探测的能力端点")
 		return

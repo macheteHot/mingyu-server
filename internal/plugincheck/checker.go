@@ -174,10 +174,13 @@ func Run(ctx context.Context, opts Options) *Report {
 		return rep
 	}
 	c.checkHealth(ctx)
-	c.prepareConfig(ctx)
-	if c.healthUninit && !c.initSucceeded {
+	if c.healthUninit {
 		c.probeUninitialized(ctx)
-	} else {
+	} else if c.manifest.HasConfigSchema() {
+		c.skip("uninitialized_contract", "未观察到 uninitialized；请使用刚启动的实例检查 428")
+	}
+	c.prepareConfig(ctx)
+	if !c.healthUninit || c.initSucceeded {
 		c.checkCapabilities(ctx)
 	}
 	return rep
@@ -371,10 +374,13 @@ func (c *checker) checkManifest(ctx context.Context) bool {
 			c.warn("auth", "未携带 token 请求 /v1/manifest 失败："+err.Error(), "")
 		} else if unauth.Status >= 200 && unauth.Status < 300 {
 			c.warn("auth", "未携带 token 也能访问 /v1/manifest；配置 token 时 /v1/* 应校验 Authorization: Bearer <token>", "")
-		} else if unauth.Status == http.StatusUnauthorized || unauth.Status == http.StatusForbidden {
-			c.pass("auth", "未携带 token 访问 /v1/manifest 被拒绝（HTTP "+fmt.Sprint(unauth.Status)+"）", "")
 		} else {
-			c.pass("auth", fmt.Sprintf("未携带 token 访问 /v1/manifest 返回 HTTP %d", unauth.Status), "")
+			code, _, ok := parseProtocolError(unauth.Body)
+			if unauth.Status == http.StatusForbidden && ok && code == plugin.CodeInvalidToken {
+				c.pass("auth", "未携带 token 时返回 403 invalid_token", "")
+			} else {
+				c.warn("auth", fmt.Sprintf("未携带 token 时建议返回 403 invalid_token，实际 HTTP %d %s", unauth.Status, code), "")
+			}
 		}
 	}
 	return true

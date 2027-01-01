@@ -32,8 +32,14 @@ const (
 	CapMetadataSearch  = "metadata.search"
 	CapArtistAvatar    = "artist.avatar"
 
-	// CodeNotInitialized is the protocol error code returned with HTTP 428
-	// when a plugin lacks the configuration injected by POST /v1/init.
+	CodeInvalidRequest = "invalid_request"
+	CodeInvalidToken   = "invalid_token"
+	CodeAuthRequired   = "auth_required"
+	CodeNotFound       = "not_found"
+	CodeRateLimited    = "rate_limited"
+	CodeUnavailable    = "unavailable"
+	CodeUnsupported    = "unsupported"
+	CodeInternal       = "internal"
 	CodeNotInitialized = "not_initialized"
 	// HealthReasonUninitialized is the /v1/health reason for a plugin that is
 	// running but has no configuration in memory yet.
@@ -122,7 +128,7 @@ type Error struct {
 func (e *Error) Error() string {
 	code := e.Code
 	if code == "" {
-		code = "internal"
+		code = CodeInternal
 	}
 	msg := e.Message
 	if msg == "" {
@@ -202,22 +208,24 @@ func decodeError(resp *http.Response) error {
 
 func codeForStatus(status int) string {
 	switch status {
-	case http.StatusBadRequest:
-		return "invalid_request"
-	case http.StatusUnauthorized, http.StatusForbidden:
-		return "auth_required"
+	case http.StatusBadRequest, http.StatusRequestedRangeNotSatisfiable:
+		return CodeInvalidRequest
+	case http.StatusForbidden:
+		return CodeInvalidToken
+	case http.StatusUnauthorized:
+		return CodeAuthRequired
 	case http.StatusNotFound:
-		return "not_found"
+		return CodeNotFound
 	case http.StatusTooManyRequests:
-		return "rate_limited"
+		return CodeRateLimited
 	case http.StatusPreconditionRequired:
 		return CodeNotInitialized
 	case http.StatusNotImplemented:
-		return "unsupported"
+		return CodeUnsupported
 	case http.StatusServiceUnavailable, http.StatusBadGateway:
-		return "unavailable"
+		return CodeUnavailable
 	default:
-		return "internal"
+		return CodeInternal
 	}
 }
 

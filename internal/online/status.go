@@ -33,6 +33,8 @@ func failureCode(msg string) string {
 		return false
 	}
 	switch {
+	case has("invalid_token"):
+		return unavailable
 	case limitCode.MatchString(msg) || has("rate_limited", "rate limit", "too many requests", "请求过于频繁"):
 		return limited
 	case has("auth_required", "login_required", "credential_expired", "unauthorized", "forbidden", "authentication required", "http 401", "http 403"):

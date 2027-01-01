@@ -18,7 +18,7 @@ AI 不属于插件协议：它是核心内置能力，由部署者配置 OpenAI 
 | `source.meta` | `GET /v1/source/meta` | 可选 | 按 id 获取元数据 |
 | `source.resolve` | `GET /v1/source/resolve` | 可选（URL 路由推荐） | 将外部 URL 解析为稳定唯一 ID，不获取元数据 |
 | `source.stream` | `GET /v1/source/stream` | 可播放音源必需 | 回传完整原始音频字节 |
-| `source.lyrics` | `GET /v1/source/lyrics` | 可选 | 音源自带歌词 |
+| `source.lyrics` | `GET /v1/source/lyrics` | 可选 | 按本音源的规范 `id` 返回权威歌词。正文必须匹配该录音；`synced: true` 承诺时间戳与该 ID 对应音频的播放时间轴对齐。核心将规范化后的内容视为精确匹配，可直接缓存，无需重新匹配。无法可靠确认时返回 `404 not_found`，禁止猜测。 |
 | `source.thumbnail` | `GET /v1/source/thumbnail` | 可选 | 封面图片字节 |
 
 未声明 `source.search` 的插件是仅链接音源：核心只会在粘贴 URL 或显式 `前缀:id` 引用时
@@ -28,7 +28,7 @@ AI 不属于插件协议：它是核心内置能力，由部署者配置 OpenAI 
 
 | 能力 | 端点 | 是否必需 | 说明 |
 |---|---|---|---|
-| `lyrics.search` | `GET /v1/lyrics/search` | 歌词插件必需 | 返回候选歌词 |
+| `lyrics.search` | `GET /v1/lyrics/search` | 歌词插件必需 | 按标题跨音源查询，按相关性从高到低返回候选。歌手和专辑可辅助筛选，`duration` 仅为时长提示（秒）。第三方通用歌词库及模糊匹配使用此能力。匹配、去重、冷却与持久化由核心负责。 |
 | `lyrics.generate` | `POST /v1/lyrics/generate` | 可选 | 根据上传的音频生成歌词 |
 
 ### 1.3 元数据 `metadata.search`
@@ -51,8 +51,10 @@ AI 不属于插件协议：它是核心内置能力，由部署者配置 OpenAI 
   `https://example.com/mingyu/v1/manifest`。
 - **鉴权**：每个插件有 `base_url` 与可选 `token`；所有 `/v1/*` 请求携带
   `Authorization: Bearer <token>`。探活请求可不带 token 调用 `/v1/health`。
-- **ID**：`id` 是不透明字符串。核心存储 `前缀:id`；查询参数会做 URL 编码，因此 id 可以
-  是 URL 或任意字符串。
+- **ID**：`prefix:id` 按第一个冒号切分，曲目 ID 可含冒号，也可为 URL。查询参数须做 URL 编码。
+  曲目 ID 去除首尾空白后须为 1–4096 个 UTF-8 字节，不含 ASCII 控制字符或 DEL。
+  Manifest 的 `id` 不能为空或全为空白，`prefix` 匹配 `[a-z0-9]+`。别名去首尾空白并转小写后检查冲突。
+  核心未单独限制别名字符集，也未对插件 ID、前缀或别名设置显式长度上限。
 - **错误响应**：非 2xx 响应使用：
 
 ```json
@@ -61,8 +63,9 @@ AI 不属于插件协议：它是核心内置能力，由部署者配置 OpenAI 
 
 | code | 建议 HTTP 状态码 | 含义 |
 |---|---|---|
-| `invalid_request` | 400 | 参数无效 |
-| `auth_required` | 401 / 403 | 需要授权或 token 无效 |
+| `invalid_request` | 400 / 416 | 参数无效或字节范围无法满足 |
+| `invalid_token` | 403 | 插件 Bearer Token 缺失或不匹配，请检查连接设置 |
+| `auth_required` | 401 | 上游需要登录或更新凭据 |
 | `not_found` | 404 | 资源不存在 |
 | `not_initialized` | 428 | 尚未通过 `/v1/init` 注入配置 |
 | `rate_limited` | 429 | 限流；可选 `retry_after` 秒数 |
@@ -70,22 +73,24 @@ AI 不属于插件协议：它是核心内置能力，由部署者配置 OpenAI 
 | `unsupported` | 501 | 不支持的操作 |
 | `internal` | 500 | 其他错误 |
 
-- **超时与取消**：核心按能力设置超时（search/meta/lyrics 约 15 秒，
-  metadata 约 10 秒，artist.avatar 约 10 秒，generate 最长 10 分钟，stream 可运行到下载超时）。
-  插件必须响应请求取消，请求取消后停止上游工作。
-- **插件保持无状态，但应优先支持 Range**：持久化状态、限流、冷却、代理、面向客户端的
-  Range/Seek/ETag、临时播放缓存、格式探测、faststart 重封装、转码与入库持久化由核心负责。
-  **强烈建议** `source.stream` 支持 `Range` / `Accept-Ranges`（对范围请求返回 `206` +
-  `Content-Range`），核心会用轻量的 `Range: bytes=0-0` 探测插件能力。不支持 Range 的插件
-  仍可工作，但核心只能回退为完整下载，首次播放会明显变慢。
-  插件不得依赖持久化的磁盘状态；允许在进程内保留可随时丢弃的上游授权/已解析地址临时
-  缓存（重启、过期或丢失后必须能自动重新解析，不能把它作为协议正确性条件）。
-  插件仍不需要 ffmpeg、转码、缓存过期清理或任何核心回调通知。
+- **兼容性**：以响应体中的错误码为准。缺少错误码时核心将 403 解释为 `invalid_token`，401 解释为 `auth_required`。
+- **超时**：运行时超时取决于调用路径，例如音源搜索、元数据及精确歌词为 15 秒，链接解析为 10 秒，
+  通用歌词搜索客户端为 20 秒。完整流下载受核心下载超时控制。请求取消或连接断开时须停止上游工作。
+- **存储**：曲库下载落盘、播放与转码缓存及其清理由核心负责，插件不得重复维护这些存储。
+  插件可以在自己的目录中写入日志、部署配置和运行所需的工作文件。日志须隐去凭据、Cookie、
+  注入的配置值和签名地址。解析后的地址可短暂缓存在内存中。
 - **字段兼容**：客户端忽略未知字段；新增字段不属于破坏性变更。
 
 ## 3. 发现与生命周期
 
 ### 3.1 Manifest
+
+核心在启动、重载插件及添加或编辑连接时拉取 Manifest。升级后重载插件或重启核心以发现新增能力。
+手动健康检查沿用已缓存的 Manifest。健康检查在发现、配置和手动检查时触发，无固定轮询周期保证。
+HTTPS 校验证书和主机名。私有 CA 的根证书须加入核心运行环境的信任库，不支持按插件单独设置 CA。
+
+插件客户端不会自动重试 503 或 429。冷却策略取决于调用方，例如通用歌词搜索使用正数 `retry_after`
+（秒），缺省为 10 分钟。遇到 `428 not_initialized` 且配置完整时，客户端重新初始化并重试一次。
 
 ```http
 GET /v1/manifest
@@ -144,6 +149,8 @@ GET /v1/manifest
 
 ### 3.2 健康检查（强制）
 
+`HealthResult.message` 是可选的诊断字符串，检查工具会在健康检查失败时展示，请勿包含敏感信息。
+
 每个插件必须实现 `GET /v1/health`，没有自定义健康检查 URL：
 
 ```http
@@ -166,7 +173,11 @@ GET /v1/health
 
 ### 3.3 配置注入（`/v1/init`）
 
-声明了 `config_schema` 的插件通过一次 `POST /v1/init` 接收配置，并只保存在内存中：
+核心发送 `EffectiveConfig`：仅包含声明的字段，值已规范化并应用默认值。空的可选字段可能缺席，
+插件须容忍缺键，不得持久化注入配置。子进程确需文件时，可在插件私有临时目录（`0700`）创建
+`0600` 临时文件。使用完毕、替换配置或退出时清理，启动时清除异常退出的残留，不得依赖文件跨重启存在。
+
+声明 `config_schema` 时的请求示例：
 
 ```http
 POST /v1/init
@@ -188,6 +199,12 @@ Content-Type: application/json
   必填项不完整，则不调用 init，而在管理后台显示提醒。
 - `password` 字段由核心静态加密保存，管理接口不回传明文；提交空值表示保留原值。
 
+配置校验失败示例（HTTP 400）：
+
+```json
+{"error":{"code":"invalid_request","message":"Invalid configuration","fields":{"region":"Unsupported region","cookie":"Required"}}}
+```
+
 ### 3.4 插件设置页
 
 - `settings_url` 可选，相对于插件 `base_url`；保留给未声明 `config_schema` 的复杂插件。
@@ -196,6 +213,8 @@ Content-Type: application/json
 - 设置页对自身 API 使用相对路径，不能访问核心会话 cookie，配置保存在插件自己的目录中。
 
 ## 4. 数据结构
+
+[JSON Schema](schema/plugin-v1.schema.json) 默认校验 `Manifest`。其他结构可引用 `#/$defs/Track`、`#/$defs/ErrorEnvelope` 等。枚举列出 v1 已知值，核心会忽略未知能力。
 
 ### Track
 
@@ -231,7 +250,7 @@ Content-Type: application/json
 ```
 
 - `format` 为 `lrc` 或 `text`；`synced` 表示是否带时间轴。
-- 匹配、去重、冷却与持久化由核心处理。
+- 对于 `source.lyrics`，`synced: true` 承诺时间戳与该规范 ID 对应音频的播放时间轴对齐。
 
 ### MetadataResult
 
@@ -267,6 +286,9 @@ Content-Type: application/json
 
 ## 5. 端点
 
+`song_id` 是可选的核心曲库 ID，与音源 `id` 分开处理，缺省时仍须支持查询或生成。
+`source.lyrics`、`lyrics.search` 和 `metadata.search` 通过查询参数传入，`lyrics.generate` 通过 multipart 表单字段传入。
+
 ### 5.1 source.search
 
 ```http
@@ -284,6 +306,7 @@ GET /v1/source/meta?id=track-123
 ```
 
 返回单个 `Track`。当由 `url_patterns` 路由时，`id` 可能为原始 URL。
+对于 `source.lyrics`，`synced: true` 承诺时间戳与该规范 ID 对应音频的播放时间轴对齐。
 
 ### 5.3 source.resolve
 
@@ -327,13 +350,16 @@ Content-Type: audio/mp4
 
 要求：
 
-- 支持任意单段 `Range: bytes=start-end`、后缀范围，以及 `HEAD` 请求返回与对应 `GET` 一致的
-  头信息；
-- 无法满足的范围返回 `416`，能确定总长度时带 `Content-Range: bytes */<total>`；
+- GET 单段范围（`bytes=start-end`、`bytes=start-`、`bytes=-count`）可满足时返回 `206`、
+  `Accept-Ranges: bytes`、`Content-Range` 和实际 `Content-Length`。结束位置越界时截到最后一字节。
+- 语法非法或多段范围忽略 Range，返回完整 `200`。HEAD 按 RFC 9110 §14.2 忽略 Range，返回完整 GET 的头，无响应体。
+- 范围无法满足（如起点超过最后一字节或 `bytes=-0`）时返回 `416`、`Content-Range: bytes */<total>`
+  和统一的 `invalid_request` JSON 错误信封。
+- 后缀范围的总长未知时，先通过上游 HEAD 或 `bytes=0-0` 探测总长；仍无法确定时允许返回完整 `200`。
 - 能透传上游 Range 时优先透传；上游忽略 Range 返回 `200` 时，插件可根据总长度切片返回
   `206`；
 - 若上游需要额外解析才能支持 Range，可在进程内做短暂、可丢弃的上游地址缓存（可选，
-  非协议要求），避免每个探测/Range 请求都重复调用 yt-dlp 或启动完整下载；缓存丢失或
+  非协议要求），避免每个探测/Range 请求都重复解析或启动完整下载；缓存丢失或
   过期时必须能自动重新解析，不得持久化到磁盘或作为正确性前提；
 - 不带 Range 的完整 GET 仍可流式代理或走原有完整流实现。
 
@@ -343,6 +369,8 @@ Content-Type: audio/mp4
 `ETag`/`Seek` 语义；`Content-Length` 在 200 响应中可选。取消/超时和中断读取由核心控制。
 
 ### 5.5 source.lyrics
+
+按本音源的规范 `id` 返回权威歌词。正文必须匹配该录音；`synced: true` 承诺时间戳与该 ID 对应音频的播放时间轴对齐。核心将规范化后的内容视为精确匹配，可直接缓存，无需重新匹配。无法可靠确认时返回 `404 not_found`，禁止猜测。
 
 ```http
 GET /v1/source/lyrics?id=track-123
@@ -360,7 +388,13 @@ GET /v1/source/thumbnail?id=track-123
 
 返回图片字节（`image/jpeg`、`image/png` 或 `image/webp`）。
 
+请求缩略图时，核心优先调用已声明的 `source.thumbnail`，失败后不会在同一插件上再尝试 `cover_url`。
+未声明该能力时，核心可从缓存或 `source.meta` 获取 `Track.cover_url` 并下载。入库下载则先尝试
+`cover_url`，仍缺封面时才请求缩略图。普通在线曲目结果不透传原始封面地址，请勿在地址中嵌入密钥。
+
 ### 5.7 lyrics.search
+
+按标题跨音源查询，按相关性从高到低返回候选。歌手和专辑可辅助筛选，`duration` 仅为时长提示（秒）。第三方通用歌词库及模糊匹配使用此能力。匹配、去重、冷却与持久化由核心负责。
 
 ```http
 GET /v1/lyrics/search?title=Song&artist=Artist&album=Album&duration=226&limit=6
@@ -415,7 +449,7 @@ GET /v1/artist/avatar?name=Artist%20Name&aliases=Alias1,Alias2
 
 - `capabilities` 决定路由与管理后台展示；运行时核心仍会优雅处理 `unsupported` /
   `not_found`。
-- 插件错误、限流和离线状态会转换为提示与冷却，不会返回 500。
+- 各能力的失败处理不同，重试与冷却规则见 §3.1。
 - 多后端回退由核心负责；插件之间互不感知。
 - 歌手头像由声明 `artist.avatar` 的插件提供：核心负责并发查询、候选预览、冷却、JPEG 转换与写入，
   自动回填不会覆盖管理员手动上传的头像，也不会对找不到的歌手频繁重试。

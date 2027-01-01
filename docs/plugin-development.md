@@ -18,9 +18,10 @@ deployed separately from the core. The core:
   limiting, cooldowns, download persistence, library indexing, Range/Seek
   serving, proxy settings, deletion, and the admin UI
 
-Plugins only handle source I/O and map source data into the protocol shapes.
-They are stateless adapters: no ffmpeg, no cache cleanup, no notifications or
-callbacks. Plugins never share a database or filesystem with the core.
+The core owns library downloads, playback and transcode caches, and their cleanup.
+Do not duplicate these stores. Plugins may write logs, deployment files and runtime
+working files in their own directories. Redact credentials, cookies, injected
+values and signed URLs. Resolved URLs may be cached briefly in memory.
 
 ## 2. Minimal checklist
 
@@ -32,11 +33,12 @@ callbacks. Plugins never share a database or filesystem with the core.
    without credentials by probes, so `/v1/health` may be public.
 5. Implement the endpoints for the capabilities you declare.
 6. Declare `url_patterns` if the plugin accepts pasted URLs.
+   Also declare `source.resolve` to map links to canonical IDs cheaply.
 7. Return protocol errors as JSON with correct HTTP status codes.
 8. If you declare `config_schema`, implement `POST /v1/init`, return HTTP 428
    `not_initialized` on capability calls before init, and report
    `{"ok": false, "reason": "uninitialized"}` from `/v1/health` until
-   initialized. Store the config in memory only.
+   initialized. Never persist injected configuration (see §6 for temporary files).
 9. Optionally serve a settings page and declare `settings_url` (not needed when
    using `config_schema`).
 
@@ -49,7 +51,7 @@ callbacks. Plugins never share a database or filesystem with the core.
   "label": "My Source",
   "prefix": "ms",
   "aliases": ["mysrc"],
-  "capabilities": ["source.search", "source.meta", "source.stream", "source.thumbnail"],
+  "capabilities": ["source.search", "source.meta", "source.resolve", "source.stream", "source.thumbnail"],
   "url_patterns": ["example.com", "*.example.net"],
   "settings_url": "/ui",
   "config_schema": [
@@ -80,7 +82,8 @@ Rules:
 | Capability | Method & path | Required | Notes |
 |---|---|---|---|
 | `source.search` | `GET /v1/source/search?q=&limit=` | for searchable sources | returns `{"tracks":[...]}` |
-| `source.meta` | `GET /v1/source/meta?id=` | for playback/refs | returns one `Track` |
+| `source.meta` | `GET /v1/source/meta?id=` | optional | returns one `Track` |
+| `source.resolve` | `GET /v1/source/resolve?url=` | recommended for links | returns `{"id":"track-123"}` without fetching metadata |
 | `source.stream` | `GET /v1/source/stream?id=` | for playable sources | returns the complete original audio bytes |
 | `source.thumbnail` | `GET /v1/source/thumbnail?id=` | optional | image bytes |
 | `source.lyrics` | `GET /v1/source/lyrics?id=` | optional | `{content, format, synced}` |
@@ -89,9 +92,25 @@ Rules:
 | `metadata.search` | `GET /v1/metadata/search?title=&artist=&album=&duration=&limit=` | metadata plugin | returns `{"results":[MetadataResult]}` |
 | `artist.avatar` | `GET /v1/artist/avatar?name=&aliases=` | optional | returns artist portrait image bytes |
 
-A plugin can combine multiple capabilities in one service (for example a source
-that also returns its own lyrics). The UI lists available sources for each role
-based on capabilities.
+### Choosing between `source.lyrics` and `lyrics.search`
+
+One service may provide audio and general lyrics. Use `source.lyrics` only if
+the canonical ID uniquely identifies a recording. A video ID associated with
+a song title alone cannot establish that mapping. If you infer a match from
+title, artist or duration in an external catalog, declare only `lyrics.search`
+for that lookup.
+
+- `source.lyrics`: the text must match the recording. With `synced: true`,
+  timestamps must align with the playback timeline of the audio served for that
+  ID. The core treats normalized content as an exact match and may cache it
+  without matching again. Return `404 not_found` if uncertain; never guess.
+- `lyrics.search`: search by title across sources and rank candidates by relevance.
+  Artist and album refine the query; `duration` is a hint in seconds. The core
+  handles matching, deduplication, cooldowns and persistence.
+
+`song_id` is an optional opaque core library ID. Accept its absence and keep it
+distinct from the source `id`. It is a query parameter on `source.lyrics`,
+`lyrics.search` and `metadata.search`, and a multipart field on `lyrics.generate`.
 
 ### Track
 
@@ -152,11 +171,15 @@ Range the core falls back to a complete download.
 
 Implementation notes:
 
-- support `Range: bytes=start-end` (including suffix ranges) with `206` +
-  `Content-Range` + `Accept-Ranges: bytes`;
-- `HEAD` returns the same headers as the corresponding `GET`;
-- unsatisfiable ranges return `416` (with `Content-Range: bytes */<total>` when
-  total length is known);
+- For a single satisfiable GET range (`bytes=start-end`, `bytes=start-` or
+  `bytes=-count`), return `206`, `Accept-Ranges: bytes`, `Content-Range` and
+  the actual `Content-Length`. Clamp the end to the last byte.
+- Ignore malformed or multiple ranges and return the full `200` response.
+  For HEAD ignore Range (RFC 9110 §14.2); send full GET headers and no body.
+- For an unsatisfiable range (start beyond the last byte or `bytes=-0`), return
+  `416`, `Content-Range: bytes */<total>` and the JSON `invalid_request` envelope.
+- For suffix ranges with unknown length, first try upstream HEAD or a
+  `bytes=0-0` probe. If length remains unknown, a full `200` is allowed.
 - if the upstream needs extra resolution, a short-lived in-memory cache of the
   resolved URL is optional (not a protocol requirement; must auto re-resolve
   when missing/expired and never be persisted to disk); do not re-resolve or
@@ -173,6 +196,12 @@ upstream state, but must not rely on core callbacks or cache notifications.
 
 Return image bytes (`image/jpeg`, `image/png` or `image/webp`).
 
+For thumbnail requests the core calls `source.thumbnail` when declared. Failure
+does not trigger a `cover_url` retry on that plugin. Without this capability the
+core can fetch `Track.cover_url` from cached metadata or `source.meta`.
+Library downloads try `cover_url` first, then request a thumbnail if still missing
+artwork. Ordinary online track results omit the raw URL; never embed secrets in it.
+
 ### artist.avatar
 
 ```http
@@ -184,6 +213,8 @@ GET /v1/artist/avatar?name=Artist%20Name&aliases=Alias1,Alias2
 - Fetch the image from upstream yourself; do not return an image URL
 - Return `404` + `not_found` when there is no confident match
 - The core queries all plugins declaring this capability concurrently, previews candidates, converts to JPEG and writes the chosen portrait
+
+## 5. Authentication, errors and timeouts
 
 ### Authentication
 
@@ -205,8 +236,9 @@ Non-2xx responses use:
 
 | code | Recommended HTTP status | Core behavior |
 |---|---|---|
-| `invalid_request` | 400 | surface error |
-| `auth_required` | 401/403 | hint: login required |
+| `invalid_request` | 400 / 416 | invalid input or unsatisfiable range |
+| `invalid_token` | 403 | missing or incorrect plugin Bearer token; check the connection settings |
+| `auth_required` | 401 | upstream login or credentials required |
 | `not_found` | 404 | hint / fallback |
 | `not_initialized` | 428 | core runs `/v1/init` and retries once when config is complete |
 | `rate_limited` | 429 | cooldown, optional `retry_after` seconds |
@@ -220,10 +252,11 @@ diagnostics on the plugin side.
 
 ### Timeouts and cancellation
 
-The core passes a request context and applies per-capability timeouts (search /
-meta / lyrics ~15s, metadata ~10s, artist.avatar ~10s, lyrics generation up to
-10 minutes; stream can run until the download timeout). Respect cancellation of
-the incoming request and stop upstream work when the client disconnects.
+Runtime deadlines depend on the caller (e.g. source search/meta/lyrics 15s,
+resolve 10s, lyrics search client 20s). Full streams follow the core download
+deadline. Stop upstream work on cancellation or disconnect.
+
+## 6. Configuration and health
 
 ### Configuration injection (`/v1/init`)
 
@@ -234,6 +267,19 @@ The call is idempotent and replaces the in-memory config; the plugin must not
 persist it. Before init, capability endpoints return HTTP 428 with
 `{"error": {"code": "not_initialized", "message": "..."}}`.
 
+The core sends `EffectiveConfig`: declared keys only, normalized values and
+defaults applied. Empty optional keys may be absent. Accept missing keys and
+never persist injected config. If a subprocess requires a file, use a private
+temporary directory (`0700`) and a `0600` file. Remove it after use, on config
+replacement and at shutdown; clean up crash leftovers on startup. Never depend
+on the file surviving a restart.
+
+Example HTTP 400 response:
+
+```json
+{"error":{"code":"invalid_request","message":"Invalid configuration","fields":{"region":"Unsupported region","cookie":"Required"}}}
+```
+
 ### Health check
 
 `GET /v1/health` must return `200` with `{"ok": true}` (and optionally a
@@ -241,6 +287,8 @@ persist it. Before init, capability endpoints return HTTP 428 with
 `{"ok": false, "reason": "uninitialized"}`. Any failure, non-200, or other
 `{"ok": false}` marks the plugin unavailable and excludes its capabilities; no
 custom health URL is supported.
+
+`HealthResult.message` is an optional diagnostic string shown on failures by the checker. Omit secrets.
 
 ## 7. Settings page (optional)
 
@@ -313,7 +361,7 @@ const server = createServer(async (req, res) => {
     return json(res, 200, { ok: true })
   }
   if (!authorized(req)) {
-    return fail(res, 401, 'auth_required', 'invalid token')
+    return fail(res, 403, 'invalid_token', 'invalid token')
   }
   if (method === 'GET' && pathname === '/v1/manifest') {
     return json(res, 200, manifest)
@@ -382,10 +430,27 @@ curl -s -H "Authorization: Bearer test-token" \
 
 Run the protocol checker before adding the plugin to the core. It validates the
 manifest, checks auth and health (with and without token), exercises
-`config_schema` + `/v1/init` (including idempotency and the pre-init `428
-not_initialized` contract), and calls every declared capability with sample
-parameters while verifying JSON shapes, error envelopes and stream `Range`
-support:
+`config_schema` and init idempotency, then checks capabilities with sample
+inputs, including stream Range support.
+
+When initial health reports `uninitialized`, the checker probes capabilities for
+`428 not_initialized` **before init**, even with complete defaults. Check init
+state before parsing inputs (the generation probe sends no audio). If already
+initialized this check is skipped; use a fresh instance to exercise it.
+Normal capability tests resume after successful init. Default checker timeouts:
+
+| Request | Timeout |
+|---|---|
+| health | 5s |
+| manifest, init, 428 probes | 10s |
+| source.search, source.resolve, source.meta, source.lyrics, source.thumbnail, lyrics.search | 15s |
+| metadata.search, artist.avatar | 10s |
+| source.stream (Range) | 20s |
+| lyrics.generate | 10min |
+
+`-timeout` overrides normal capability checks only. Full downloads use the core download timeout.
+With a configured token, the checker warns if an unauthenticated manifest request
+does not return `403 invalid_token`; `-strict` treats this as a failure.
 
 ```bash
 # basic check (token defaults to $PLUGIN_TOKEN)
@@ -417,11 +482,20 @@ it is a source plugin, enable it and set its order in Sources.
 
 ## 10. Deployment notes
 
-- One process serves one manifest (one `id`/`prefix`). Run multiple services or
-  separate ports for multiple plugin kinds.
-- Keep the service stateless for audio, covers, lyrics and link metadata; the
-  core retries, caches and cleans up playback/transcode files. Do not install
-  ffmpeg in the plugin or depend on core callbacks/notifications.
+One process serves one manifest (one `id`/`prefix`). Run multiple services or
+separate ports for multiple plugin kinds.
+
+The core fetches manifests at startup, on plugin reload and when adding or editing
+a connection. After an upgrade, reload plugins or restart the core to discover new
+capabilities. A manual health check uses the cached manifest. Health checks run
+on discovery/configuration and on demand; there is no guaranteed polling interval.
+HTTPS uses normal certificate and hostname verification. For a private CA, install
+its root in the core runtime’s trust store. There is no per-plugin CA setting.
+
+The plugin client does not automatically retry 503 or 429. Cooldowns depend on
+the caller: lyrics search honors positive `retry_after` seconds (default 10 min).
+For `428 not_initialized` with complete config, the client initializes and retries once.
+
 - Bind the plugin to loopback/private network; do not expose it publicly. Use a
   long random bearer token shared with the admin UI.
 - Every service should log enough context for debugging but never log tokens or
