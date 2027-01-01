@@ -202,6 +202,7 @@ function taskStageBreakdown(task: LyricTask): string[] {
 
 const issueStatusColor: Record<string, string> = {
   open: 'gold',
+  in_progress: 'blue',
   pending: 'gold',
   resolved: '#52d6c7',
   dismissed: 'default',
@@ -228,8 +229,15 @@ function OriginTag({ origin, authoritative }: { origin?: string; authoritative?:
   return <Tag color={origin === 'generated' ? 'blue' : undefined}>{originLabel[origin] ?? origin}</Tag>
 }
 
-export default function HighPrecisionLyrics({ onChanged }: { onChanged?: () => void }) {
+export default function HighPrecisionLyrics({
+  onChanged,
+  section = 'all',
+}: {
+  onChanged?: () => void
+  section?: 'all' | 'issues'
+}) {
   const t = useT()
+  const issuesOnly = section === 'issues'
   const { message } = App.useApp()
   const taskStatusLabel: Record<string, string> = {
     waiting_approval: t('等待审批'),
@@ -255,6 +263,7 @@ export default function HighPrecisionLyrics({ onChanged }: { onChanged?: () => v
   }
   const issueStatusLabel: Record<string, string> = {
     open: t('待处理'),
+    in_progress: t('处理中'),
     pending: t('待处理'),
     resolved: t('已解决'),
     dismissed: t('已忽略'),
@@ -341,44 +350,46 @@ export default function HighPrecisionLyrics({ onChanged }: { onChanged?: () => v
   }, [issueStatus])
 
   useEffect(() => {
-    void loadQueue()
-  }, [loadQueue])
+    if (!issuesOnly) void loadQueue()
+  }, [loadQueue, issuesOnly])
 
   useEffect(() => {
-    void loadTranslationQueue()
-  }, [loadTranslationQueue])
+    if (!issuesOnly) void loadTranslationQueue()
+  }, [loadTranslationQueue, issuesOnly])
 
   const hasActiveTranslationTasks = translationTasks.some(
     (task) => task.status === 'processing' || task.status === 'queued' || task.status === 'waiting_approval',
   )
 
   useEffect(() => {
-    if (!hasActiveTranslationTasks) return
+    if (issuesOnly || !hasActiveTranslationTasks) return
     const timer = window.setInterval(() => {
       void loadTranslationQueue(true)
     }, 3000)
     return () => window.clearInterval(timer)
-  }, [hasActiveTranslationTasks, loadTranslationQueue])
+  }, [hasActiveTranslationTasks, loadTranslationQueue, issuesOnly])
 
   const hasActiveTasks = tasks.some(
     (task) => task.status === 'processing' || task.status === 'queued' || task.status === 'waiting_approval',
   )
 
   useEffect(() => {
-    if (!hasActiveTasks) return
+    if (issuesOnly || !hasActiveTasks) return
     const timer = window.setInterval(() => {
       void loadQueue(true)
     }, 3000)
     return () => window.clearInterval(timer)
-  }, [hasActiveTasks, loadQueue])
+  }, [hasActiveTasks, loadQueue, issuesOnly])
 
   useEffect(() => {
     void loadIssues()
   }, [loadIssues])
 
   const refreshAll = () => {
-    void loadQueue()
-    void loadTranslationQueue()
+    if (!issuesOnly) {
+      void loadQueue()
+      void loadTranslationQueue()
+    }
     void loadIssues()
     onChanged?.()
   }
@@ -1098,19 +1109,21 @@ export default function HighPrecisionLyrics({ onChanged }: { onChanged?: () => v
 
   return (
     <Card
-      title={t('高精度歌词')}
+      title={issuesOnly ? t('错误歌词处理') : t('高精度歌词')}
       style={{ marginTop: 16 }}
       extra={
         <Button
           size="small"
           icon={<ReloadOutlined />}
-          loading={queueLoading || translationLoading || issuesLoading}
+          loading={issuesOnly ? issuesLoading : queueLoading || translationLoading || issuesLoading}
           onClick={refreshAll}
         >
           {t('刷新')}
         </Button>
       }
     >
+      {!issuesOnly ? (
+      <>
       <Flex vertical gap={10}>
         <Flex justify="space-between" align="center" wrap gap={8}>
           <Space wrap>
@@ -1237,8 +1250,10 @@ export default function HighPrecisionLyrics({ onChanged }: { onChanged?: () => v
           scroll={{ x: 1200 }}
         />
       </Flex>
+      </>
+      ) : null}
 
-      <Divider style={{ margin: '16px 0' }} />
+      <Divider style={{ margin: issuesOnly ? '0 0 16px' : '16px 0' }} />
 
       <Flex vertical gap={10}>
         <Flex justify="space-between" align="center" wrap gap={8}>
@@ -1252,7 +1267,7 @@ export default function HighPrecisionLyrics({ onChanged }: { onChanged?: () => v
               options={[
                 { value: '', label: t('全部状态') },
                 { value: 'open', label: t('待处理') },
-                { value: 'pending', label: t('待审核') },
+                { value: 'in_progress', label: t('处理中') },
                 { value: 'resolved', label: t('已解决') },
                 { value: 'dismissed', label: t('已忽略') },
               ]}

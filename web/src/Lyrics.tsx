@@ -181,7 +181,7 @@ type MatchRecord = {
 }
 
 type Tab = '' | 'pending' | 'none' | 'missing' | 'done' | 'failed'
-type LyricView = 'library' | 'sources' | 'tasks' | 'generate'
+type LyricView = 'library' | 'sources' | 'tasks' | 'generate' | 'issues'
 
 const stateColor: Record<string, string> = {
   done: '#52d6c7',
@@ -286,7 +286,9 @@ export default function Lyrics() {
         : 'pending'
   const [viewParam] = useQueryParam('view', 'library')
   const view: LyricView =
-    viewParam === 'sources' || viewParam === 'tasks' || viewParam === 'generate' ? viewParam : 'library'
+    viewParam === 'sources' || viewParam === 'tasks' || viewParam === 'generate' || viewParam === 'issues'
+      ? viewParam
+      : 'library'
   const [page, setPage] = useQueryNumber('page', 1)
   const [pageSize] = useQueryNumber('pageSize', 20)
   const [filters, setFilters] = useState<LyricFilters>(emptyFilters)
@@ -982,6 +984,7 @@ export default function Lyrics() {
             { key: 'sources', label: t('歌词来源与设置') },
             { key: 'tasks', label: t('补全任务') },
             { key: 'generate', label: t('高精度歌词') },
+            { key: 'issues', label: t('错误歌词处理') },
           ]}
           tabBarStyle={{ marginBottom: 0 }}
         />
@@ -1407,6 +1410,10 @@ export default function Lyrics() {
         <Card title={t('高精度歌词')}>
               <HighPrecisionLyrics onChanged={() => void loadList()} />
         </Card>
+      ) : null}
+
+      {view === 'issues' ? (
+        <HighPrecisionLyrics section="issues" onChanged={() => void loadList()} />
       ) : null}
 
       <Drawer
