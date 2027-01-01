@@ -324,6 +324,37 @@ curl -s -H "Authorization: Bearer test-token" \
   "http://127.0.0.1:9100/v1/source/stream?id=track-123"
 ```
 
+### 一致性检查 CLI
+
+把插件接入核心前，先跑一遍协议一致性检查工具。它会校验 manifest、带/不带
+token 的鉴权与健康检查、`config_schema` + `/v1/init`（含幂等性、未初始化时的
+`428 not_initialized` 约定），并用样例参数调用每个已声明能力，检查 JSON 结构、
+错误格式与 `source.stream` 的 `Range` 支持：
+
+```bash
+# 基础检查（token 默认读取 PLUGIN_TOKEN）
+go run ./cmd/plugin-check -token test-token http://127.0.0.1:9100
+# 或使用包装脚本
+./scripts/plugin-check.sh -token test-token http://127.0.0.1:9100
+
+# 声明了 config_schema 的插件
+go run ./cmd/plugin-check -token test-token \
+  -config '{"cookie":"...","region":"cn"}' http://127.0.0.1:9100
+go run ./cmd/plugin-check -token test-token \
+  -set cookie=... -set concurrency=2 http://127.0.0.1:9100
+go run ./cmd/plugin-check -token test-token -config @config.json http://127.0.0.1:9100
+
+# 指定能力检查所需的样例参数
+go run ./cmd/plugin-check -token test-token \
+  -query '夜曲' -link 'https://example.com/watch?v=123' \
+  -title '夜曲' -artist '周杰伦' -audio ./sample.wav \
+  http://127.0.0.1:9100
+```
+
+常用参数：`-track-id`、`-album`、`-duration`、`-aliases`、`-limit`、`-timeout`、
+`-json`（输出机器可读报告）、`-strict`（把 warning 也视为失败）。无失败时退出码为
+`0`，否则为 `1`。
+
 然后打开管理后台 → 系统 → 插件，填写 `http://127.0.0.1:9100` 和 token，确认插件卡片显示正常并展示预期能力标签。如果是音源插件，到「音源」页启用并调整顺序。
 
 ## 10. 部署建议

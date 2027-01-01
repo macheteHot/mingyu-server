@@ -378,6 +378,39 @@ curl -s -H "Authorization: Bearer test-token" \
   "http://127.0.0.1:9100/v1/source/stream?id=track-123"
 ```
 
+### Consistency checker CLI
+
+Run the protocol checker before adding the plugin to the core. It validates the
+manifest, checks auth and health (with and without token), exercises
+`config_schema` + `/v1/init` (including idempotency and the pre-init `428
+not_initialized` contract), and calls every declared capability with sample
+parameters while verifying JSON shapes, error envelopes and stream `Range`
+support:
+
+```bash
+# basic check (token defaults to $PLUGIN_TOKEN)
+go run ./cmd/plugin-check -token test-token http://127.0.0.1:9100
+# or via the wrapper script
+./scripts/plugin-check.sh -token test-token http://127.0.0.1:9100
+
+# plugins with config_schema
+go run ./cmd/plugin-check -token test-token \
+  -config '{"cookie":"...","region":"cn"}' http://127.0.0.1:9100
+go run ./cmd/plugin-check -token test-token \
+  -set cookie=... -set concurrency=2 http://127.0.0.1:9100
+go run ./cmd/plugin-check -token test-token -config @config.json http://127.0.0.1:9100
+
+# provide sample inputs for capability checks
+go run ./cmd/plugin-check -token test-token \
+  -query '夜曲' -link 'https://example.com/watch?v=123' \
+  -title '夜曲' -artist '周杰伦' -audio ./sample.wav \
+  http://127.0.0.1:9100
+```
+
+Useful flags: `-track-id`, `-album`, `-duration`, `-aliases`, `-limit`,
+`-timeout`, `-json` (machine-readable report), `-strict` (treat warnings as
+failure). Exit code is `0` when there are no failures, `1` otherwise.
+
 Then open Mingyu admin → System → Plugins, add `http://127.0.0.1:9100` and the token,
 and verify the plugin card shows healthy with the expected capability tags. If
 it is a source plugin, enable it and set its order in Sources.
