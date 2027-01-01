@@ -49,6 +49,7 @@ import PlayerLyricsPanel from './PlayerLyrics'
 import SpectrogramModal, { type SpectrogramSong } from './SpectrogramModal'
 import { api } from './api'
 import { useT } from './i18n'
+import { ResponsiveImg } from './ResponsiveImg'
 import { coverUrl, toPlayerSongs, type V1LyricRequestResponse, type V1LyricsResponse, type V1Page, type V1Song } from './v1'
 
 export type { PlayerSong } from './queue'
@@ -387,7 +388,7 @@ function QueuePanel({ p, close }: { p: Playback; close?: () => void }) {
                     <span className="mini-cover">
                       <CustomerServiceOutlined />
                       {song.cover && (
-                        <img
+                        <ResponsiveImg
                           loading="lazy"
                           src={coverUrl(song.cover)}
                           alt=""
@@ -657,7 +658,7 @@ export function PlayerProvider({
       if (!img) continue
       if (id !== cover) {
         img.fetchPriority = 'low'
-        img.src = coverUrl(id)
+        img.src = coverUrl(id, undefined, 64, 64)
       }
       if (img.complete && img.naturalWidth) sample(img, id)
       else {
@@ -911,7 +912,7 @@ export function PlayerProvider({
           aria-label={t('正在播放')}
         >
           {current.cover && (
-            <img
+            <ResponsiveImg
               key={current.cover}
               className="immersive-bg"
               src={coverUrl(current.cover)}
@@ -986,7 +987,7 @@ export function PlayerProvider({
             <div className="immersive-info">
               <div className="big-art">
                 {current.cover ? (
-                  <img
+                  <ResponsiveImg
                     src={coverUrl(current.cover)}
                     alt={current.album}
                   />
@@ -1134,7 +1135,7 @@ export function PlayerProvider({
             <span className="mini-cover">
               <CustomerServiceOutlined />
               {current?.cover && (
-                <img
+                <ResponsiveImg
                   key={current.cover}
                   src={coverUrl(current.cover)}
                   alt=""

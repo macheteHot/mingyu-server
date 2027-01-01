@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Alert, App, Button, Flex, Modal, Spin, Tag, Typography } from 'antd'
 import { CheckCircleFilled, PictureOutlined, SearchOutlined } from '@ant-design/icons'
 import { api } from './api'
-import { withImageFormat } from './imageFormat'
+import { ResponsiveImg } from './ResponsiveImg'
 import { useT } from './i18n'
 
 type Candidate = {
@@ -23,9 +23,7 @@ type Preview = {
 }
 
 function candidateUrl(token: string, index: number) {
-  return withImageFormat(
-    `/api/admin/library/album/cover/candidate?token=${encodeURIComponent(token)}&index=${index}`,
-  )
+  return `/api/admin/library/album/cover/candidate?token=${encodeURIComponent(token)}&index=${index}`
 }
 
 function CoverCard({
@@ -66,7 +64,7 @@ function CoverCard({
             <PictureOutlined />
           </span>
         ) : (
-          <img
+          <ResponsiveImg
             src={candidateUrl(token, index)}
             alt=""
             loading="lazy"

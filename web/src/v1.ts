@@ -1,6 +1,6 @@
 // Shared typed helpers for the self-developed /api/v1 client API.
 import { api } from './api'
-import { preferredImageFormat } from './imageFormat'
+import { withImageSize } from './imageFormat'
 import type { PlayerSong } from './queue'
 import type { ArtistRef, Playlist } from './types'
 
@@ -369,20 +369,34 @@ export type V1SongProcessing = {
   lyrics?: { state?: string }
 }
 
-export function coverUrl(id?: string | null, version?: string | number) {
+export function coverUrl(
+  id?: string | null,
+  version?: string | number,
+  width?: number,
+  height?: number,
+) {
   if (!id) return ''
   const params = new URLSearchParams()
   if (version !== undefined && version !== '') params.set('v', String(version))
-  params.set('format', preferredImageFormat())
-  return `/api/v1/covers/${encodeURIComponent(id)}?${params.toString()}`
+  const query = params.toString()
+  return withImageSize(
+    `/api/v1/covers/${encodeURIComponent(id)}${query ? `?${query}` : ''}`,
+    width,
+    height,
+  )
 }
 
 export function coverBaseID(id?: string | null) {
   return (id ?? '').split('~')[0]
 }
 
-export function playlistCoverUrl(id: string, version?: string | number) {
-  return coverUrl('pl-' + id, version)
+export function playlistCoverUrl(
+  id: string,
+  version?: string | number,
+  width?: number,
+  height?: number,
+) {
+  return coverUrl('pl-' + id, version, width, height)
 }
 
 export function toPlayerSong(s: V1Song): PlayerSong {

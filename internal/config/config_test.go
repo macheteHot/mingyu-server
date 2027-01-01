@@ -46,6 +46,34 @@ func TestLoadEmptyConfigDefaults(t *testing.T) {
 	}
 }
 
+func TestImageCacheConfig(t *testing.T) {
+	clearEnv(t)
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ImageCache.MaxSize != "5GB" || cfg.ImageCacheMaxBytes() != 5<<30 {
+		t.Fatalf("default image cache = %q (%d bytes)", cfg.ImageCache.MaxSize, cfg.ImageCacheMaxBytes())
+	}
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte("[ImageCache]\nMaxSize = \"10GB\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ImageCacheMaxBytes() != 10<<30 {
+		t.Fatalf("override image cache = %q (%d bytes)", cfg.ImageCache.MaxSize, cfg.ImageCacheMaxBytes())
+	}
+	if err := os.WriteFile(path, []byte("[ImageCache]\nMaxSize = \"lots\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "ImageCache.MaxSize") {
+		t.Fatalf("invalid image cache error = %v", err)
+	}
+}
+
 func TestLoadDevModeAndPort(t *testing.T) {
 	clearEnv(t)
 	t.Setenv("ND_TOKENKEY", validKey())

@@ -119,6 +119,16 @@
 # DisableCache = false
 
 # ---------------------------------------------------------------------------
+# Image variant cache
+# ---------------------------------------------------------------------------
+
+# Disk budget for resized/re-encoded covers, avatars, spectrograms and other
+# image responses under AppDataPath/cache/images. Accepts sizes like 5GB, 10GB
+# or 500MB (1024-based). Default 5GB; 0 disables the cache.
+# [ImageCache]
+# MaxSize = "10GB"
+
+# ---------------------------------------------------------------------------
 # HTTP API
 # ---------------------------------------------------------------------------
 

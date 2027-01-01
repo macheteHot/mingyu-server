@@ -478,7 +478,7 @@ export function usePlayback(username: string) {
           title: current.title,
           artist: current.artist,
           album: current.album,
-          artwork: current.cover ? [{ src: coverUrl(current.cover) }] : [],
+          artwork: current.cover ? [{ src: coverUrl(current.cover, undefined, 512, 512) }] : [],
         })
       : null
     const handlers: Partial<Record<MediaSessionAction, MediaSessionActionHandler>> = {

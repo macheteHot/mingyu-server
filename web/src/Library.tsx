@@ -38,6 +38,7 @@ import { setQueryParams, useLocation, useQueryNumber, useQueryParam } from './ro
 import { SaveFilter } from './SmartPlaylists'
 import SongQualityTag from './SongQualityTag'
 import { coverUrl, type ArtistRef } from './v1'
+import { ResponsiveImg } from './ResponsiveImg'
 import { ArtistLinks as ArtistCreditLinks } from './ArtistLinks'
 import { t, useT } from './i18n'
 
@@ -988,7 +989,7 @@ function Cover({
     return <div className={`${classes} cover-placeholder`}>{letter}</div>
   }
   return (
-    <img
+    <ResponsiveImg
       className={classes}
       src={coverUrl(id, version)}
       alt=""

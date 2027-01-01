@@ -714,10 +714,15 @@ func responseBodyLabel(r responseInfo, components map[string]any) string {
 	if r.Schema == nil {
 		return "—"
 	}
-	media := r.MediaType
-	if media == "" {
-		media = "application/json"
+	mediaTypes := r.MediaTypes
+	if len(mediaTypes) == 0 {
+		media := r.MediaType
+		if media == "" {
+			media = "application/json"
+		}
+		mediaTypes = []string{media}
 	}
+	media := strings.Join(mediaTypes, "`, `")
 	if format, _ := r.Schema["format"].(string); format == "binary" {
 		return fmt.Sprintf("binary (`%s`)", media)
 	}

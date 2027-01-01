@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/macheteHot/mingyu-server/internal/libraryfs"
@@ -55,6 +56,32 @@ func TestCoverImageQueryTransform(t *testing.T) {
 	}
 	if rec.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" {
 		t.Fatalf("cache-control = %q", rec.Header().Get("Cache-Control"))
+	}
+	cacheEntries, err := os.ReadDir(filepath.Join(env.cfg.AppDataPath(), "cache", "images"))
+	if err != nil || len(cacheEntries) == 0 {
+		t.Fatalf("variant cache entries = %v err=%v", cacheEntries, err)
+	}
+
+	// Accept header negotiates WebP when no explicit format query is present.
+	rec = env.request(t, http.MethodGet, "/api/v1/covers/"+coverID, nil,
+		http.Header{"Accept": {"image/webp,image/*,*/*;q=0.8"}})
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/webp" ||
+		!bytes.Contains([]byte(rec.Header().Get("Vary")), []byte("Accept")) {
+		t.Fatalf("Accept cover = %d ct=%q vary=%q", rec.Code, rec.Header().Get("Content-Type"),
+			rec.Header().Get("Vary"))
+	}
+	if _, err := xwebp.Decode(bytes.NewReader(rec.Body.Bytes())); err != nil {
+		t.Fatalf("decode negotiated cover: %v", err)
+	}
+
+	// AVIF output is supported as well.
+	rec = env.request(t, http.MethodGet, "/api/v1/covers/"+coverID+"?width=16&format=avif", nil, nil)
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/avif" {
+		t.Fatalf("avif cover = %d ct=%q body=%s", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
+	}
+	img, _, err = image.Decode(bytes.NewReader(rec.Body.Bytes()))
+	if err != nil || img.Bounds().Dx() != 16 || img.Bounds().Dy() != 8 {
+		t.Fatalf("avif cover size=%v err=%v", img.Bounds().Size(), err)
 	}
 
 	// Height only, keeping JPEG.
@@ -105,6 +132,21 @@ func TestCoverImageQueryTransform(t *testing.T) {
 	img, err = xwebp.Decode(bytes.NewReader(srec.Body.Bytes()))
 	if err != nil || img.Bounds().Dx() != 24 || img.Bounds().Dy() != 12 {
 		t.Fatalf("signed cover size=%v err=%v", img.Bounds().Size(), err)
+	}
+
+	rec = env.request(t, http.MethodPost, "/api/v1/media-url", MediaURLRequest{
+		Kind: "cover", ID: coverID, Width: 16, Format: "avif",
+	}, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("mint avif cover = %d %s", rec.Code, rec.Body.String())
+	}
+	mediaTestDecodeJSON(t, rec, &minted)
+	parsed, err = url.Parse(minted.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Query().Get("format") != "avif" || parsed.Query().Get("width") != "16" {
+		t.Fatalf("signed avif query = %v", parsed.Query())
 	}
 
 	for _, body := range []MediaURLRequest{

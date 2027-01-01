@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { coverUrl } from './v1'
+import { ResponsiveImg } from './ResponsiveImg'
 
 export function AdminCover({
   id,
@@ -17,7 +18,7 @@ export function AdminCover({
     return <div className="cover cover-placeholder">{letter}</div>
   }
   return (
-    <img
+    <ResponsiveImg
       className="cover"
       src={coverUrl(id, version)}
       alt=""

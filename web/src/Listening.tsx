@@ -15,6 +15,7 @@ import { CaretRightOutlined, ReloadOutlined } from '@ant-design/icons'
 import { api } from './api'
 import AppHandoffCard, { useIsMobile } from './AppHandoff'
 import { useT } from './i18n'
+import { ResponsiveImg } from './ResponsiveImg'
 import { Credits, Like, entityPath, useMusic } from './Music'
 import { artistText } from './ArtistLinks'
 import { BatchPlay, QueueActions, usePlayer, type PlayerSong } from './player'
@@ -41,7 +42,7 @@ export function Artwork({ id, name, src }: { id?: string; name: string; src?: st
     <span className="mini-cover">
       {name.slice(0, 1)}
       {url && url !== failed && (
-        <img src={url} loading="lazy" alt="" onError={() => setFailed(url)} />
+        <ResponsiveImg src={url} loading="lazy" alt="" onError={() => setFailed(url)} />
       )}
     </span>
   )

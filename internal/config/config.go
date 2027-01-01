@@ -31,8 +31,16 @@ type Config struct {
 	External     External     `toml:"External"`
 	API          API          `toml:"API"`
 	Transcode    Transcode    `toml:"Transcode"`
+	ImageCache   ImageCache   `toml:"ImageCache"`
 	AudioQuality AudioQuality `toml:"AudioQuality"`
 	LibraryWatch LibraryWatch `toml:"LibraryWatch"`
+}
+
+// ImageCache controls the on-disk cache for transformed image variants.
+type ImageCache struct {
+	// MaxSize is the disk budget for AppDataPath/cache/images. Accepts sizes
+	// like 5GB, 10GB or 500MB (1024-based); default 5GB, 0 disables the cache.
+	MaxSize string `toml:"MaxSize"`
 }
 
 // LibraryWatch controls the filesystem watcher that triggers incremental
@@ -168,6 +176,9 @@ func defaults() Config {
 		Transcode: Transcode{
 			MaxConcurrent: 5,
 		},
+		ImageCache: ImageCache{
+			MaxSize: "5GB",
+		},
 		AudioQuality: AudioQuality{
 			Workers: 4,
 		},
@@ -252,6 +263,10 @@ func (c *Config) normalize() {
 	c.Auth.RPName = strings.TrimSpace(c.Auth.RPName)
 	if c.Auth.RPName == "" {
 		c.Auth.RPName = "Mingyu"
+	}
+	c.ImageCache.MaxSize = strings.TrimSpace(c.ImageCache.MaxSize)
+	if c.ImageCache.MaxSize == "" {
+		c.ImageCache.MaxSize = "5GB"
 	}
 	if len(c.Auth.AppleAppIDs) > 0 {
 		ids := make([]string, 0, len(c.Auth.AppleAppIDs))
@@ -359,12 +374,26 @@ func (c *Config) validate() error {
 	if _, err := disk.ParseSize(c.External.MinFreeSpace); err != nil {
 		return fmt.Errorf("External.MinFreeSpace: %w", err)
 	}
+	if _, err := disk.ParseSize(c.ImageCache.MaxSize); err != nil {
+		return fmt.Errorf("ImageCache.MaxSize: %w", err)
+	}
 	return nil
 }
 
 // MinFreeBytes is the parsed MinFreeSpace limit; 0 disables the check.
 func (c Config) MinFreeBytes() int64 {
 	n, _ := disk.ParseSize(c.External.MinFreeSpace)
+	return n
+}
+
+// ImageCacheMaxBytes is the parsed ImageCache.MaxSize limit; 0 disables the
+// cache and an empty value uses the 5GB default.
+func (c Config) ImageCacheMaxBytes() int64 {
+	raw := strings.TrimSpace(c.ImageCache.MaxSize)
+	if raw == "" {
+		raw = "5GB"
+	}
+	n, _ := disk.ParseSize(raw)
 	return n
 }
 

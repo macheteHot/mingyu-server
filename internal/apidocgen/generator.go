@@ -474,6 +474,7 @@ type responseInfo struct {
 	Description string
 	Schema      map[string]any
 	MediaType   string
+	MediaTypes  []string
 	Headers     map[string]any
 	HeaderNames []string
 }
@@ -504,13 +505,21 @@ type docModel struct {
 }
 
 func resolveParam(p apiv1.ParamSpec, in string, required bool) resolvedParam {
+	schema := paramSchema(p.Type)
+	if len(p.Enum) > 0 {
+		values := make([]any, 0, len(p.Enum))
+		for _, v := range p.Enum {
+			values = append(values, v)
+		}
+		schema["enum"] = values
+	}
 	return resolvedParam{
 		Name:        strings.TrimSpace(p.Name),
 		In:          in,
 		Required:    required,
 		Type:        strings.TrimSpace(p.Type),
 		Description: strings.TrimSpace(p.Description),
-		Schema:      paramSchema(p.Type),
+		Schema:      schema,
 	}
 }
 
@@ -751,6 +760,9 @@ func generateValid(routes []apiv1.RouteSpec, warnings []string) (*Result, error)
 				}
 				info.Schema = map[string]any{"oneOf": options}
 				info.MediaType = "application/json"
+			} else if len(rr.MediaTypes) > 0 {
+				info.Schema = map[string]any{"type": "string", "format": "binary"}
+				info.MediaTypes = append([]string(nil), rr.MediaTypes...)
 			} else if media := binaryMediaType(rs, path, rr.Status, desc); media != "" {
 				info.Schema = map[string]any{"type": "string", "format": "binary"}
 				info.MediaType = media
@@ -929,13 +941,19 @@ func buildResponsesObject(responses []responseInfo) map[string]any {
 	for _, r := range responses {
 		obj := map[string]any{"description": r.Description}
 		if r.Schema != nil {
-			media := r.MediaType
-			if media == "" {
-				media = "application/json"
+			mediaTypes := r.MediaTypes
+			if len(mediaTypes) == 0 {
+				media := r.MediaType
+				if media == "" {
+					media = "application/json"
+				}
+				mediaTypes = []string{media}
 			}
-			obj["content"] = map[string]any{
-				media: map[string]any{"schema": r.Schema},
+			content := make(map[string]any, len(mediaTypes))
+			for _, media := range mediaTypes {
+				content[media] = map[string]any{"schema": r.Schema}
 			}
+			obj["content"] = content
 		}
 		if len(r.Headers) > 0 {
 			obj["headers"] = r.Headers

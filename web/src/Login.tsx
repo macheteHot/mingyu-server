@@ -14,7 +14,7 @@ type Props = {
   hint?: string
 }
 
-type LoginMethod = 'passkey' | 'totp' | 'recovery' | 'qr'
+type LoginMethod = 'totp' | 'recovery' | 'qr'
 
 export default function Login({ boot, onDone, hint }: Props) {
   const t = useT()
@@ -27,11 +27,7 @@ export default function Login({ boot, onDone, hint }: Props) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
   const [qrMode, setQrMode] = useState(false)
-  const [method, setMethod] = useState<LoginMethod>(() => {
-    if (boot.passkeyEnabled) return 'passkey'
-    if (boot.totpEnabled) return 'totp'
-    return 'recovery'
-  })
+  const [method, setMethod] = useState<LoginMethod>('qr')
 
 
   const finishLogin = async () => {
@@ -39,7 +35,6 @@ export default function Login({ boot, onDone, hint }: Props) {
   }
 
   const displayName = (name: string) => {
-    if (name === 'passkey') return t('Passkey 登录')
     if (name === 'totp') return t('TOTP 登录')
     if (name === 'qr') return t('扫码登录')
     return t('恢复码登录')
@@ -300,7 +295,6 @@ export default function Login({ boot, onDone, hint }: Props) {
 
   const enabledMethods = [
     'qr' as const,
-    boot.passkeyEnabled ? ('passkey' as const) : null,
     boot.totpEnabled ? ('totp' as const) : null,
     boot.recoveryEnabled ? ('recovery' as const) : null,
   ].filter(Boolean) as LoginMethod[]
@@ -311,27 +305,19 @@ export default function Login({ boot, onDone, hint }: Props) {
       return {
         key: 'qr',
         label: displayName('qr'),
-        children: <QRLoginPanel onDone={onDone} />,
-      }
-    }
-    if (key === 'passkey') {
-      return {
-        key: 'passkey',
-        label: displayName('passkey'),
         children: (
           <Flex vertical gap={12}>
-            <Typography.Text type="secondary">
-              {t('使用此设备上已绑定的通行密钥（Touch ID、Windows Hello、安全密钥等）登录。')}
-            </Typography.Text>
-            <Button
-              type="primary"
-              size="large"
-              block
-              loading={busy === 'passkey'}
-              onClick={() => void passkeyLogin()}
-            >
-              {t('使用 Passkey 登录')}
-            </Button>
+            <QRLoginPanel onDone={onDone} />
+            {boot.passkeyEnabled ? (
+              <Button
+                size="large"
+                block
+                loading={busy === 'passkey'}
+                onClick={() => void passkeyLogin()}
+              >
+                {t('使用 Passkey 登录')}
+              </Button>
+            ) : null}
           </Flex>
         ),
       }

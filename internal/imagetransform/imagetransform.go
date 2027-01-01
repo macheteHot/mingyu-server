@@ -6,6 +6,7 @@ package imagetransform
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -20,10 +21,13 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/gen2brain/avif"
 	"github.com/gen2brain/webp"
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
@@ -43,7 +47,7 @@ const (
 type Options struct {
 	Width  int
 	Height int
-	Format string // "", "jpeg", "png" or "webp"
+	Format string // "", "jpeg", "png", "webp" or "avif"
 }
 
 // IsZero reports whether the request asks for no transformation.
@@ -73,6 +77,161 @@ func firstQueryValue(q url.Values, keys ...string) (string, bool) {
 	return "", false
 }
 
+type acceptRange struct {
+	typ   string
+	sub   string
+	q     float64
+	spec  int
+	order int
+}
+
+func parseAcceptHeader(header string) []acceptRange {
+	if strings.TrimSpace(header) == "" {
+		return nil
+	}
+	var out []acceptRange
+	order := 0
+	for _, part := range strings.Split(header, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		segments := strings.Split(part, ";")
+		mediaType := strings.ToLower(strings.TrimSpace(segments[0]))
+		typ, sub, ok := strings.Cut(mediaType, "/")
+		if !ok || strings.TrimSpace(typ) == "" || strings.TrimSpace(sub) == "" {
+			continue
+		}
+		typ = strings.TrimSpace(typ)
+		sub = strings.TrimSpace(sub)
+		q := 1.0
+		for _, param := range segments[1:] {
+			key, value, ok := strings.Cut(param, "=")
+			if !ok || !strings.EqualFold(strings.TrimSpace(key), "q") {
+				continue
+			}
+			if parsed, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err == nil && parsed >= 0 && parsed <= 1 {
+				q = parsed
+			} else {
+				q = 0
+			}
+		}
+		if q <= 0 {
+			continue
+		}
+		spec := 0
+		if typ == "image" && sub != "*" {
+			spec = 2
+		} else if typ == "image" && sub == "*" {
+			spec = 1
+		} else if typ == "*" && sub == "*" {
+			spec = 0
+		} else {
+			continue
+		}
+		out = append(out, acceptRange{typ: typ, sub: sub, q: q, spec: spec, order: order})
+		order++
+	}
+	return out
+}
+
+// AcceptWantsNegotiation reports whether an Accept header explicitly asks for
+// AVIF or WebP, i.e. whether the middleware should inspect the response even
+// without an explicit width/height/format query.
+func AcceptWantsNegotiation(header string) bool {
+	for _, r := range parseAcceptHeader(header) {
+		if r.typ == "image" && (r.sub == "avif" || r.sub == "webp") && r.q > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func matchAccept(ranges []acceptRange, format string) (q float64, spec int, order int, found bool) {
+	sub := format
+	if format == "jpeg" {
+		sub = "jpeg"
+	}
+	bestSpec := -1
+	for _, r := range ranges {
+		matchSpec := -1
+		if r.typ == "image" && (r.sub == sub || (format == "jpeg" && r.sub == "jpg")) {
+			matchSpec = 2
+		} else if r.typ == "image" && r.sub == "*" {
+			matchSpec = 1
+		} else if r.typ == "*" && r.sub == "*" {
+			matchSpec = 0
+		}
+		if matchSpec < 0 {
+			continue
+		}
+		if matchSpec > bestSpec {
+			bestSpec = matchSpec
+			q, spec, order, found = r.q, r.spec, r.order, true
+		}
+	}
+	return q, spec, order, found
+}
+
+// negotiateAcceptFormat picks the best accepted output format among the source
+// format and the modern formats we can encode. It returns "" when the source
+// format remains the best/only choice or nothing matches, so no conversion is
+// needed.
+func negotiateAcceptFormat(header, srcFormat string) string {
+	if srcFormat == "" {
+		return ""
+	}
+	ranges := parseAcceptHeader(header)
+	if len(ranges) == 0 {
+		return ""
+	}
+	candidates := []string{srcFormat}
+	for _, candidate := range []string{"avif", "webp"} {
+		if candidate != srcFormat {
+			candidates = append(candidates, candidate)
+		}
+	}
+	bestFormat := ""
+	bestQ := 0.0
+	bestSpec := -1
+	bestOrder := int(^uint(0) >> 1)
+	for _, candidate := range candidates {
+		q, spec, order, found := matchAccept(ranges, candidate)
+		if !found || q <= 0 {
+			continue
+		}
+		better := false
+		switch {
+		case bestFormat == "":
+			better = true
+		case q > bestQ:
+			better = true
+		case q == bestQ && spec > bestSpec:
+			better = true
+		case q == bestQ && spec == bestSpec && order < bestOrder:
+			better = true
+		}
+		if better {
+			bestFormat, bestQ, bestSpec, bestOrder = candidate, q, spec, order
+		}
+	}
+	if bestFormat == "" || bestFormat == srcFormat {
+		return ""
+	}
+	return bestFormat
+}
+
+func appendVary(h http.Header, token string) {
+	for _, value := range h.Values("Vary") {
+		for _, part := range strings.Split(value, ",") {
+			if strings.EqualFold(strings.TrimSpace(part), token) {
+				return
+			}
+		}
+	}
+	h.Add("Vary", token)
+}
+
 func parseDimension(q url.Values, keys ...string) (int, error) {
 	raw, ok := firstQueryValue(q, keys...)
 	if !ok || raw == "" {
@@ -99,7 +258,7 @@ func ParseOptions(q url.Values) (Options, error) {
 	if ok && rawFormat != "" {
 		format, ok := normalizeFormat(rawFormat)
 		if !ok {
-			return Options{}, errors.New("format must be jpeg, jpg, png or webp")
+			return Options{}, errors.New("format must be jpeg, jpg, png, webp or avif")
 		}
 		opts.Format = format
 	}
@@ -133,6 +292,8 @@ func normalizeFormat(raw string) (string, bool) {
 		return "png", true
 	case "webp":
 		return "webp", true
+	case "avif":
+		return "avif", true
 	default:
 		return "", false
 	}
@@ -150,6 +311,8 @@ func sourceFormat(contentType string) string {
 		return "png"
 	case "image/webp":
 		return "webp"
+	case "image/avif":
+		return "avif"
 	default:
 		return ""
 	}
@@ -256,6 +419,12 @@ func Transform(data []byte, contentType string, opts Options) (Result, error) {
 		if err := webp.Encode(&out, img, webp.Options{Quality: webpQuality, Method: 4}); err != nil {
 			return Result{}, err
 		}
+	case "avif":
+		encoded, err := encodeAVIF(img)
+		if err != nil {
+			return Result{}, err
+		}
+		out.Write(encoded)
 	default:
 		return Result{}, errors.New("unsupported output image type")
 	}
@@ -267,6 +436,64 @@ func Transform(data []byte, contentType string, opts Options) (Result, error) {
 		Height:      targetH,
 		Changed:     true,
 	}, nil
+}
+
+// encodeAVIF prefers ffmpeg's libsvtav1 encoder when available because it is
+// much faster than the pure-Go WASM fallback for large covers. Images with
+// alpha use the pure-Go libavif encoder so transparency is preserved.
+func encodeAVIF(img image.Image) ([]byte, error) {
+	if !hasAlpha(img) {
+		if data, err := encodeAVIFFFmpeg(img); err == nil && len(data) > 0 {
+			return data, nil
+		}
+	}
+	var out bytes.Buffer
+	if err := avif.Encode(&out, img, avif.Options{
+		Quality:           55,
+		QualityAlpha:      55,
+		Speed:             10,
+		ChromaSubsampling: image.YCbCrSubsampleRatio420,
+	}); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+func encodeAVIFFFmpeg(img image.Image) ([]byte, error) {
+	path, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		return nil, err
+	}
+	b := img.Bounds()
+	rgba := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+	draw.Draw(rgba, rgba.Bounds(), img, b.Min, draw.Src)
+
+	tmp, err := os.CreateTemp("", "mingyu-avif-*.avif")
+	if err != nil {
+		return nil, err
+	}
+	tmpPath := tmp.Name()
+	_ = tmp.Close()
+	defer os.Remove(tmpPath)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path,
+		"-hide_banner", "-loglevel", "error", "-y",
+		"-f", "rawvideo", "-pix_fmt", "rgba",
+		"-s", fmt.Sprintf("%dx%d", b.Dx(), b.Dy()),
+		"-i", "pipe:0",
+		"-frames:v", "1",
+		"-c:v", "libsvtav1", "-preset", "11", "-crf", "40",
+		"-f", "avif", tmpPath,
+	)
+	cmd.Stdin = bytes.NewReader(rgba.Pix)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("ffmpeg avif: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return os.ReadFile(tmpPath)
 }
 
 func hasAlpha(img image.Image) bool {
@@ -320,9 +547,27 @@ func flattenOntoWhite(img image.Image) image.Image {
 // to successful raster image responses. Non-image responses, error responses
 // and requests without transform parameters pass through unchanged.
 func Middleware(next http.Handler) http.Handler {
+	return MiddlewareWithCache(next, "")
+}
+
+// MiddlewareWithCache is Middleware with a persistent on-disk variant cache
+// using DefaultCacheMaxBytes.
+func MiddlewareWithCache(next http.Handler, cacheDir string) http.Handler {
+	return MiddlewareWithCacheLimit(next, cacheDir, DefaultCacheMaxBytes)
+}
+
+// MiddlewareWithCacheLimit is Middleware with a persistent on-disk variant
+// cache capped at maxBytes. Transformed outputs are keyed by source bytes and
+// normalized options, so a changed source image or different size/format
+// produces a new entry while repeat requests are served without decoding or
+// re-encoding. A non-positive maxBytes disables the cache.
+func MiddlewareWithCacheLimit(next http.Handler, cacheDir string, maxBytes int64) http.Handler {
+	cacheEnabled := cacheDir != "" && maxBytes > 0
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		if (r.Method != http.MethodGet && r.Method != http.MethodHead) || !HasTransformQuery(q) {
+		acceptHeader := strings.Join(r.Header.Values("Accept"), ",")
+		if (r.Method != http.MethodGet && r.Method != http.MethodHead) ||
+			(!HasTransformQuery(q) && !AcceptWantsNegotiation(acceptHeader)) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -354,21 +599,61 @@ func Middleware(next http.Handler) http.Handler {
 			writeInvalidQuery(w, originalMethod == http.MethodHead, err.Error())
 			return
 		}
-		if opts.IsZero() {
+		explicitFormat := opts.Format != ""
+		srcFormat := sourceFormat(contentType)
+		if !explicitFormat {
+			if chosen := negotiateAcceptFormat(acceptHeader, srcFormat); chosen != "" {
+				opts.Format = chosen
+			}
+		}
+		varyAccept := !explicitFormat
+		pass := func() {
+			if varyAccept {
+				appendVary(cw.Header(), "Accept")
+			}
 			cw.copyTo(w, originalMethod == http.MethodHead)
+		}
+		if opts.IsZero() {
+			pass()
 			return
 		}
 
-		result, err := Transform(cw.body.Bytes(), contentType, opts)
-		if err != nil {
-			// Corrupt/unsupported source: keep the original image rather than
-			// breaking covers or avatars that were displayable before.
-			cw.copyTo(w, originalMethod == http.MethodHead)
-			return
+		targetFormat := opts.Format
+		if targetFormat == "" {
+			targetFormat = srcFormat
 		}
-		if !result.Changed {
-			cw.copyTo(w, originalMethod == http.MethodHead)
-			return
+		body := cw.body.Bytes()
+		key := variantKey(body, srcFormat, opts)
+		ext := formatExtension(targetFormat)
+		var result Result
+		cached := false
+		if cacheEnabled {
+			if data, ok := cacheGet(cacheDir, key, ext); ok {
+				result = Result{
+					Data:        data,
+					ContentType: "image/" + targetFormat,
+					Format:      targetFormat,
+					Changed:     true,
+				}
+				cached = true
+			}
+		}
+		if !cached {
+			var err error
+			result, err = Transform(body, contentType, opts)
+			if err != nil {
+				// Corrupt/unsupported source: keep the original image rather
+				// than breaking covers or avatars that were displayable before.
+				pass()
+				return
+			}
+			if !result.Changed {
+				pass()
+				return
+			}
+			if cacheEnabled {
+				cachePut(cacheDir, key, formatExtension(result.Format), result.Data, maxBytes)
+			}
 		}
 
 		header := w.Header()
@@ -377,6 +662,9 @@ func Middleware(next http.Handler) http.Handler {
 			"Content-Length", "Content-Range", "Accept-Ranges", "ETag", "Last-Modified",
 		} {
 			header.Del(key)
+		}
+		if varyAccept {
+			appendVary(header, "Accept")
 		}
 		header.Set("Content-Type", result.ContentType)
 		header.Set("Accept-Ranges", "bytes")
@@ -401,6 +689,8 @@ func formatExtension(format string) string {
 		return "png"
 	case "webp":
 		return "webp"
+	case "avif":
+		return "avif"
 	default:
 		return "img"
 	}

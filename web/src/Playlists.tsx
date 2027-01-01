@@ -45,6 +45,7 @@ import {
   type PlaylistSummaryView,
 } from './v1-playlists'
 import { useT } from './i18n'
+import { ResponsiveImg } from './ResponsiveImg'
 
 // Playlist covers are shown small in the grid and medium in the detail header,
 // so 512px is plenty and keeps the uploaded JPEG tiny.
@@ -694,7 +695,13 @@ function PlaylistCover({
     return <div className={`${className} cover-placeholder`}>{letter}</div>
   }
   return (
-    <img className={className} src={src} alt="" loading="lazy" onError={() => setFailed(true)} />
+    <ResponsiveImg
+      className={className}
+      src={src}
+      alt=""
+      loading="lazy"
+      onError={() => setFailed(true)}
+    />
   )
 }
 

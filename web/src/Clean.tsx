@@ -38,7 +38,7 @@ import { AdminCover } from './AdminCover'
 import { AlbumCoverLookup } from './AlbumCoverLookup'
 import { ArtistAvatarLookup } from './ArtistAvatarLookup'
 import { ArtistLinks } from './ArtistLinks'
-import { withImageFormat } from './imageFormat'
+import { ResponsiveImg } from './ResponsiveImg'
 import { BatchPlay, localSong, usePlayer } from './player'
 import { setQueryParams, useQueryNumber, useQueryParam } from './router'
 import type { ArtistRef } from './v1'
@@ -278,7 +278,7 @@ function formatDuration(seconds?: number) {
 function previewCoverSrc(candidate: ForceMetadataCandidate) {
   if (!candidate.coverUrl) return ''
   const params = new URLSearchParams({ source: candidate.source, url: candidate.coverUrl })
-  return withImageFormat(`/api/admin/ai/clean/cover?${params.toString()}`)
+  return `/api/admin/ai/clean/cover?${params.toString()}`
 }
 
 function PreviewCover({ src, fallback }: { src?: string; fallback: ReactNode }) {
@@ -287,7 +287,7 @@ function PreviewCover({ src, fallback }: { src?: string; fallback: ReactNode }) 
   return (
     <span className="clean-preview-cover">
       {src && !failed ? (
-        <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} />
+        <ResponsiveImg src={src} alt="" loading="lazy" onError={() => setFailed(true)} />
       ) : (
         <span className="clean-preview-cover-fallback">{fallback}</span>
       )}

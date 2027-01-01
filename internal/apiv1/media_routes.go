@@ -187,7 +187,7 @@ func mediaRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/covers/{id}",
 			Summary:     "Cover image",
-			Description: "Returns a cover image for an album, artist, playlist (pl-<id>) or FM cover id with ETag, Last-Modified, conditional requests and Range support. Album/artist cover ids from API objects include a content-hash suffix (<id>~<hash>); matching versioned URLs are cached for one year with immutable, while unversioned ids keep max-age=86400. Supports global image query parameters width, height and format (jpeg, png, webp) for on-the-fly resizing and conversion.",
+			Description: "Returns a cover image for an album, artist, playlist (pl-<id>) or FM cover id with ETag, Last-Modified, conditional requests and Range support. Album/artist cover ids from API objects include a content-hash suffix (<id>~<hash>); matching versioned URLs are cached for one year with immutable, while unversioned ids keep max-age=86400. Supports global image query parameters width, height and format (jpeg, png, webp, avif) for on-the-fly resizing and conversion. When format is omitted, the Accept header is used as a fallback to choose AVIF or WebP when preferred.",
 			Tag:         TagMedia,
 			Auth:        AuthUserOrSigned,
 			Handler:     (*Server).handleCover,
@@ -198,14 +198,14 @@ func mediaRoutes() []RouteSpec {
 				{Name: "size", Type: "integer", Description: "Optional size hint in pixels (server may return the original)"},
 				{Name: "width", Type: "integer", Description: "Optional output width in pixels (1-4096; alias w). Height scales proportionally when only width is set"},
 				{Name: "height", Type: "integer", Description: "Optional output height in pixels (1-4096; alias h). Width scales proportionally when only height is set; with both width and height the image is fitted inside the box preserving aspect ratio"},
-				{Name: "format", Type: "string", Description: "Optional output format: jpeg, jpg, png or webp (alias fmt). Omitted keeps the source format"},
+				{Name: "format", Type: "string", Description: "Optional output format: jpeg, jpg, png, webp or avif (alias fmt). Omitted keeps the source format", Enum: []string{"jpeg", "jpg", "png", "webp", "avif"}},
 				{Name: "uid", Type: "string", Description: "Signed media user id"},
 				{Name: "exp", Type: "integer", Description: "Signed media expiry (Unix seconds)"},
 				{Name: "sig", Type: "string", Description: "Signed media HMAC signature"},
 			},
 			ResponseTypes: []ResponseSpec{
-				{Status: http.StatusOK, Type: nil, Description: "JPEG cover image"},
-				{Status: http.StatusPartialContent, Type: nil, Description: "Partial JPEG cover image"},
+				{Status: http.StatusOK, Type: nil, Description: "Cover image (JPEG by default; width/height/format may convert it)", MediaTypes: []string{"image/jpeg", "image/png", "image/webp", "image/avif"}},
+				{Status: http.StatusPartialContent, Type: nil, Description: "Partial cover image", MediaTypes: []string{"image/jpeg", "image/png", "image/webp", "image/avif"}},
 				{Status: http.StatusNotModified, Type: nil, Description: "Cover unchanged"},
 				{Status: http.StatusRequestedRangeNotSatisfiable, Type: nil, Description: "Range not satisfiable (Content-Range: bytes */total)"},
 				{Status: http.StatusUnauthorized, Type: ErrorResponse{}, Description: "Missing or invalid authentication/signature"},
@@ -591,7 +591,7 @@ func mediaAddImageParams(params url.Values, req MediaURLRequest, w http.Response
 		format, _, ok := imagetransform.NormalizeFormat(raw)
 		if !ok || format == "" {
 			writeError(w, status, CodeValidationFailed,
-				"format must be jpeg, jpg, png or webp", nil)
+				"format must be jpeg, jpg, png, webp or avif", nil)
 			return false
 		}
 		params.Set("format", format)

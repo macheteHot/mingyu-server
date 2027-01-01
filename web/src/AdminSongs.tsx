@@ -35,6 +35,7 @@ import SpectrogramModal from './SpectrogramModal'
 import SongQualityTag from './SongQualityTag'
 import { localSong, type PlayerSong } from './player'
 import { coverUrl, type ArtistRef } from './v1'
+import { ResponsiveImg } from './ResponsiveImg'
 import { ArtistLinks } from './ArtistLinks'
 import { useT } from './i18n'
 
@@ -97,7 +98,7 @@ function SongCoverImage({ song, version }: { song: AdminSong; version: number })
     return <span className="admin-artist-avatar placeholder">{letter}</span>
   }
   return (
-    <img
+    <ResponsiveImg
       className="admin-artist-avatar"
       src={coverUrl(song.cover, version)}
       alt=""

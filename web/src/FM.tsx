@@ -16,7 +16,7 @@ import {
   Typography,
 } from 'antd'
 import { api } from './api'
-import { withImageFormat } from './imageFormat'
+import { ResponsiveImg } from './ResponsiveImg'
 import { useT } from './i18n'
 import { artistText } from './ArtistLinks'
 import { BatchPlay, QueueActions, usePlayer, type PlayerSong } from './player'
@@ -144,8 +144,8 @@ export default function FM() {
       {error && <Alert showIcon type="error" message={error} />}
       <Card>
         <Flex align="center" gap={16} wrap="wrap" justify="space-between">
-          <img
-            src={withImageFormat(`${path}?cover=1`)}
+          <ResponsiveImg
+            src={`${path}?cover=1`}
             width={86}
             height={86}
             alt={t('AI推荐')}

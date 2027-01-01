@@ -163,18 +163,21 @@ export default function QRLoginPanel({ onDone }: { onDone: () => Promise<void> }
 
   return (
     <Flex vertical align="center" gap={10}>
-      <div className="qr-image" style={{ padding: 12 }}>
+      <div
+        className="qr-image"
+        style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}
+      >
         {expired ? (
-          <Flex align="center" justify="center" style={{ width: 200, height: 200 }}>
+          <Flex align="center" justify="center" style={{ width: 160, height: 160 }}>
             <Typography.Text type="secondary" style={{ textAlign: 'center', padding: 12 }}>
               {t('二维码已过期\n请刷新')}
             </Typography.Text>
           </Flex>
         ) : (
-          <div style={{ position: 'relative', width: 200, height: 200 }}>
+          <div style={{ position: 'relative', width: 160, height: 160 }}>
             <QRCode
               value={session.qrUrl}
-              size={200}
+              size={160}
               errorLevel="H"
               bordered={false}
               color="#000000"
@@ -187,8 +190,8 @@ export default function QRLoginPanel({ onDone }: { onDone: () => Promise<void> }
                 position: 'absolute',
                 top: '50%',
                 left: '50%',
-                width: 48,
-                height: 48,
+                width: 40,
+                height: 40,
                 transform: 'translate(-50%, -50%)',
                 pointerEvents: 'none',
               }}

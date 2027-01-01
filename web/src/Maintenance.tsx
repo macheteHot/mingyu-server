@@ -20,6 +20,7 @@ import {navigate} from './router'
 import { libraryQueue, type PlayerSong } from './player'
 import { squareJpeg } from './image'
 import { coverUrl } from './v1'
+import { ResponsiveImg } from './ResponsiveImg'
 import { useT } from './i18n'
 
 export function ArtistProfile({
@@ -117,7 +118,7 @@ export function ArtistProfile({
         <Flex vertical gap={12}>
           <Flex align="center" gap={14}>
             {preview || artist.cover ? (
-              <img
+              <ResponsiveImg
                 className="cover cover-md"
                 style={{ borderRadius: '50%' }}
                 src={preview || coverUrl(artist.cover)}

@@ -3643,7 +3643,7 @@ paths:
         - Auth
   /api/v1/covers/{id}:
     get:
-      description: Returns a cover image for an album, artist, playlist (pl-<id>) or FM cover id with ETag, Last-Modified, conditional requests and Range support. Album/artist cover ids from API objects include a content-hash suffix (<id>~<hash>); matching versioned URLs are cached for one year with immutable, while unversioned ids keep max-age=86400. Supports global image query parameters width, height and format (jpeg, png, webp) for on-the-fly resizing and conversion.
+      description: Returns a cover image for an album, artist, playlist (pl-<id>) or FM cover id with ETag, Last-Modified, conditional requests and Range support. Album/artist cover ids from API objects include a content-hash suffix (<id>~<hash>); matching versioned URLs are cached for one year with immutable, while unversioned ids keep max-age=86400. Supports global image query parameters width, height and format (jpeg, png, webp, avif) for on-the-fly resizing and conversion. When format is omitted, the Accept header is used as a fallback to choose AVIF or WebP when preferred.
       operationId: getCover
       parameters:
         - description: Cover art id from a song/album/artist/playlist object (album/artist ids may include a ~<hash> suffix)
@@ -3670,11 +3670,17 @@ paths:
           required: false
           schema:
             type: integer
-        - description: 'Optional output format: jpeg, jpg, png or webp (alias fmt). Omitted keeps the source format'
+        - description: 'Optional output format: jpeg, jpg, png, webp or avif (alias fmt). Omitted keeps the source format'
           in: query
           name: format
           required: false
           schema:
+            enum:
+              - jpeg
+              - jpg
+              - png
+              - webp
+              - avif
             type: string
         - description: Signed media user id
           in: query
@@ -3697,11 +3703,23 @@ paths:
       responses:
         "200":
           content:
+            image/avif:
+              schema:
+                format: binary
+                type: string
             image/jpeg:
               schema:
                 format: binary
                 type: string
-          description: JPEG cover image
+            image/png:
+              schema:
+                format: binary
+                type: string
+            image/webp:
+              schema:
+                format: binary
+                type: string
+          description: Cover image (JPEG by default; width/height/format may convert it)
           headers:
             Accept-Ranges:
               description: Advertises byte range support (bytes)
@@ -3721,11 +3739,23 @@ paths:
                 type: string
         "206":
           content:
+            image/avif:
+              schema:
+                format: binary
+                type: string
             image/jpeg:
               schema:
                 format: binary
                 type: string
-          description: Partial JPEG cover image
+            image/png:
+              schema:
+                format: binary
+                type: string
+            image/webp:
+              schema:
+                format: binary
+                type: string
+          description: Partial cover image
           headers:
             Accept-Ranges:
               description: Advertises byte range support (bytes)
@@ -4017,7 +4047,7 @@ paths:
         - Favorites
   /api/v1/fm:
     get:
-      description: Returns the caller's FM mix with batches, running/starred maps and local-library enrichment; missing local tracks are omitted. With query cover=1 returns the FM JPEG cover image instead (also supports global image query parameters width, height and format). With query log=<changed> returns that batch's private recommendation log (404 when missing or expired). Responses are private and not cached; POST /api/v1/fm is used for actions.
+      description: Returns the caller's FM mix with batches, running/starred maps and local-library enrichment; missing local tracks are omitted. With query cover=1 returns the FM JPEG cover image instead (also supports global image query parameters width, height and format; Accept negotiates AVIF/WebP when format is omitted). With query log=<changed> returns that batch's private recommendation log (404 when missing or expired). Responses are private and not cached; POST /api/v1/fm is used for actions.
       operationId: getGetFM
       parameters:
         - description: Set to 1 to return the FM JPEG cover image
@@ -4044,11 +4074,17 @@ paths:
           required: false
           schema:
             type: integer
-        - description: 'Image only (cover=1): optional output format: jpeg, jpg, png or webp (alias fmt)'
+        - description: 'Image only (cover=1): optional output format: jpeg, jpg, png, webp or avif (alias fmt)'
           in: query
           name: format
           required: false
           schema:
+            enum:
+              - jpeg
+              - jpg
+              - png
+              - webp
+              - avif
             type: string
       responses:
         "200":
@@ -4442,7 +4478,7 @@ paths:
       tags:
         - Me
     get:
-      description: Returns the current user's JPEG avatar with ETag, Last-Modified, conditional requests and Range support. Supports global image query parameters width, height and format (jpeg, png, webp).
+      description: Returns the current user's JPEG avatar with ETag, Last-Modified, conditional requests and Range support. Supports global image query parameters width, height and format (jpeg, png, webp, avif). When format is omitted, the Accept header is used as a fallback to choose AVIF or WebP when preferred.
       operationId: getMeAvatar
       parameters:
         - description: Optional output width in pixels (1-4096; alias w)
@@ -4457,11 +4493,17 @@ paths:
           required: false
           schema:
             type: integer
-        - description: 'Optional output format: jpeg, jpg, png or webp (alias fmt)'
+        - description: 'Optional output format: jpeg, jpg, png, webp or avif (alias fmt)'
           in: query
           name: format
           required: false
           schema:
+            enum:
+              - jpeg
+              - jpg
+              - png
+              - webp
+              - avif
             type: string
         - description: Signed media user id
           in: query
@@ -4484,11 +4526,23 @@ paths:
       responses:
         "200":
           content:
+            image/avif:
+              schema:
+                format: binary
+                type: string
             image/jpeg:
               schema:
                 format: binary
                 type: string
-          description: JPEG avatar image
+            image/png:
+              schema:
+                format: binary
+                type: string
+            image/webp:
+              schema:
+                format: binary
+                type: string
+          description: Avatar image (JPEG by default; width/height/format may convert it)
           headers:
             Accept-Ranges:
               description: Advertises byte range support (bytes)
@@ -7747,7 +7801,7 @@ paths:
         - Library
   /api/v1/songs/{id}/spectrogram:
     get:
-      description: Returns a log-frequency spectrogram image (PNG by default) for a local library song, generated with ffmpeg and cached by track ID, file mtime, song metadata, cover version and audio quality verdict. The rendered card contains a header with the song title, artist, album and album cover on the left, audio specs plus quality verdict/duration/year/genre in the center, and the Mingyu logo/name on the right; the spectrogram is shown inside a rounded framed panel with inner padding and transparent rounded outer corners when a CJK-capable system font is available (the cover is skipped if missing). Supports global image query parameters width, height and format (jpeg, png, webp). Metadata, cover or quality changes invalidate the cached image. Available to any authenticated user (including administrators). The cache expires after 24 hours, is capped at 512 MB, and is cleared when the song is replaced or deleted.
+      description: Returns a log-frequency spectrogram image (PNG by default) for a local library song, generated with ffmpeg and cached by track ID, file mtime, song metadata, cover version and audio quality verdict. The rendered card contains a header with the song title, artist, album and album cover on the left, audio specs plus quality verdict/duration/year/genre in the center, and the Mingyu logo/name on the right; the spectrogram is shown inside a rounded framed panel with inner padding and transparent rounded outer corners when a CJK-capable system font is available (the cover is skipped if missing). Supports global image query parameters width, height and format (jpeg, png, webp, avif). When format is omitted, the Accept header is used as a fallback to choose AVIF or WebP when preferred. Metadata, cover or quality changes invalidate the cached image. Available to any authenticated user (including administrators). The cache expires after 24 hours, is capped at 512 MB, and is cleared when the song is replaced or deleted.
       operationId: getSongSpectrogram
       parameters:
         - description: Song id (local or virtual online ref with a local library file)
@@ -7774,20 +7828,38 @@ paths:
           required: false
           schema:
             type: integer
-        - description: 'Optional output format: jpeg, jpg, png or webp (alias fmt)'
+        - description: 'Optional output format: jpeg, jpg, png, webp or avif (alias fmt)'
           in: query
           name: format
           required: false
           schema:
+            enum:
+              - jpeg
+              - jpg
+              - png
+              - webp
+              - avif
             type: string
       responses:
         "200":
           content:
+            image/avif:
+              schema:
+                format: binary
+                type: string
             image/jpeg:
               schema:
                 format: binary
                 type: string
-          description: Spectrogram PNG image
+            image/png:
+              schema:
+                format: binary
+                type: string
+            image/webp:
+              schema:
+                format: binary
+                type: string
+          description: Spectrogram image (PNG by default; width/height/format may convert it)
         "400":
           content:
             application/json:

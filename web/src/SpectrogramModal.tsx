@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Alert, Button, Flex, Modal, Spin, Typography } from 'antd'
-import { withImageFormat } from './imageFormat'
+import { responsiveImageSize, withImageSize } from './imageFormat'
 import { useT } from './i18n'
 
 export type SpectrogramSong = {
@@ -31,8 +31,18 @@ export default function SpectrogramModal({
     let objectURL = ''
     setState({ status: 'loading' })
     const version = song.fileMTime ? `?v=${song.fileMTime}` : ''
-    const url = withImageFormat(`/api/v1/songs/${encodeURIComponent(song.id)}/spectrogram${version}`)
-    fetch(url, { credentials: 'same-origin', signal: controller.signal })
+    const displayWidth = Math.min(900, Math.max(240, window.innerWidth - 48))
+    const size = responsiveImageSize(displayWidth, (displayWidth * 13) / 28)
+    const url = withImageSize(
+      `/api/v1/songs/${encodeURIComponent(song.id)}/spectrogram${version}`,
+      size.width,
+      size.height,
+    )
+    fetch(url, {
+      credentials: 'same-origin',
+      signal: controller.signal,
+      headers: { Accept: 'image/avif,image/webp,image/png,image/*,*/*;q=0.8' },
+    })
       .then(async (res) => {
         if (!res.ok) {
           let message = `HTTP ${res.status}`

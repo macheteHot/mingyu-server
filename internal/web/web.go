@@ -85,7 +85,11 @@ func (s *Server) SetAudioQuality(q audioQualityController) {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	imagetransform.Middleware(http.HandlerFunc(s.serveHTTP)).ServeHTTP(w, r)
+	imagetransform.MiddlewareWithCacheLimit(
+		http.HandlerFunc(s.serveHTTP),
+		imagetransform.CacheDir(s.cfg.AppDataPath()),
+		s.cfg.ImageCacheMaxBytes(),
+	).ServeHTTP(w, r)
 }
 
 func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {

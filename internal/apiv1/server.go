@@ -102,7 +102,7 @@ func (s *Server) Handler() http.Handler {
 		})
 	}
 	mux.HandleFunc("/", s.handleNotFound)
-	return imagetransform.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return imagetransform.MiddlewareWithCacheLimit(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet || r.Method == http.MethodHead {
 			p := r.URL.Path
 			if strings.HasPrefix(p, "/api/v1/songs") || strings.HasPrefix(p, "/api/v1/albums") ||
@@ -111,7 +111,7 @@ func (s *Server) Handler() http.Handler {
 			}
 		}
 		mux.ServeHTTP(withErrorLanguage(w, r), r)
-	}))
+	}), imagetransform.CacheDir(s.cfg.AppDataPath()), s.cfg.ImageCacheMaxBytes())
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {

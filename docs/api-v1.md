@@ -1041,7 +1041,7 @@ Returns the authenticated user's profile and avatar version.
 
 **Summary:** Current user's avatar JPEG
 
-Returns the current user's JPEG avatar with ETag, Last-Modified, conditional requests and Range support. Supports global image query parameters width, height and format (jpeg, png, webp).
+Returns the current user's JPEG avatar with ETag, Last-Modified, conditional requests and Range support. Supports global image query parameters width, height and format (jpeg, png, webp, avif). When format is omitted, the Accept header is used as a fallback to choose AVIF or WebP when preferred.
 
 **Query parameters**
 
@@ -1049,7 +1049,7 @@ Returns the current user's JPEG avatar with ETag, Last-Modified, conditional req
 |---|---|---|---|
 | `width` | `integer` | no | Optional output width in pixels (1-4096; alias w) |
 | `height` | `integer` | no | Optional output height in pixels (1-4096; alias h) |
-| `format` | `string` | no | Optional output format: jpeg, jpg, png or webp (alias fmt) |
+| `format` | `string` | no | Optional output format: jpeg, jpg, png, webp or avif (alias fmt) |
 | `uid` | `string` | no | Signed media user id |
 | `exp` | `integer` | no | Signed media expiry (Unix seconds) |
 | `sig` | `string` | no | Signed media HMAC signature |
@@ -1058,7 +1058,7 @@ Returns the current user's JPEG avatar with ETag, Last-Modified, conditional req
 
 | Status | Description | Body | Headers |
 |---|---|---|---|
-| 200 | JPEG avatar image | binary (`image/jpeg`) | `Accept-Ranges`, `Content-Length`, `ETag`, `Last-Modified` |
+| 200 | Avatar image (JPEG by default; width/height/format may convert it) | binary (`image/jpeg`, `image/png`, `image/webp`, `image/avif`) | `Accept-Ranges`, `Content-Length`, `ETag`, `Last-Modified` |
 | 304 | Avatar unchanged | — | `ETag`, `Last-Modified` |
 | 401 | Missing or invalid authentication/signature | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 404 | Avatar not found | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
@@ -1364,7 +1364,7 @@ Playback decisions, signed URLs and media bytes.
 
 **Summary:** Cover image
 
-Returns a cover image for an album, artist, playlist (pl-<id>) or FM cover id with ETag, Last-Modified, conditional requests and Range support. Album/artist cover ids from API objects include a content-hash suffix (<id>~<hash>); matching versioned URLs are cached for one year with immutable, while unversioned ids keep max-age=86400. Supports global image query parameters width, height and format (jpeg, png, webp) for on-the-fly resizing and conversion.
+Returns a cover image for an album, artist, playlist (pl-<id>) or FM cover id with ETag, Last-Modified, conditional requests and Range support. Album/artist cover ids from API objects include a content-hash suffix (<id>~<hash>); matching versioned URLs are cached for one year with immutable, while unversioned ids keep max-age=86400. Supports global image query parameters width, height and format (jpeg, png, webp, avif) for on-the-fly resizing and conversion. When format is omitted, the Accept header is used as a fallback to choose AVIF or WebP when preferred.
 
 **Path parameters**
 
@@ -1379,7 +1379,7 @@ Returns a cover image for an album, artist, playlist (pl-<id>) or FM cover id wi
 | `size` | `integer` | no | Optional size hint in pixels (server may return the original) |
 | `width` | `integer` | no | Optional output width in pixels (1-4096; alias w). Height scales proportionally when only width is set |
 | `height` | `integer` | no | Optional output height in pixels (1-4096; alias h). Width scales proportionally when only height is set; with both width and height the image is fitted inside the box preserving aspect ratio |
-| `format` | `string` | no | Optional output format: jpeg, jpg, png or webp (alias fmt). Omitted keeps the source format |
+| `format` | `string` | no | Optional output format: jpeg, jpg, png, webp or avif (alias fmt). Omitted keeps the source format |
 | `uid` | `string` | no | Signed media user id |
 | `exp` | `integer` | no | Signed media expiry (Unix seconds) |
 | `sig` | `string` | no | Signed media HMAC signature |
@@ -1388,8 +1388,8 @@ Returns a cover image for an album, artist, playlist (pl-<id>) or FM cover id wi
 
 | Status | Description | Body | Headers |
 |---|---|---|---|
-| 200 | JPEG cover image | binary (`image/jpeg`) | `Accept-Ranges`, `Content-Length`, `ETag`, `Last-Modified` |
-| 206 | Partial JPEG cover image | binary (`image/jpeg`) | `Accept-Ranges`, `Content-Length`, `Content-Range`, `ETag`, `Last-Modified` |
+| 200 | Cover image (JPEG by default; width/height/format may convert it) | binary (`image/jpeg`, `image/png`, `image/webp`, `image/avif`) | `Accept-Ranges`, `Content-Length`, `ETag`, `Last-Modified` |
+| 206 | Partial cover image | binary (`image/jpeg`, `image/png`, `image/webp`, `image/avif`) | `Accept-Ranges`, `Content-Length`, `Content-Range`, `ETag`, `Last-Modified` |
 | 304 | Cover unchanged | — | `ETag`, `Last-Modified` |
 | 401 | Missing or invalid authentication/signature | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
@@ -1551,7 +1551,7 @@ Schema: [`PrewarmRequest`](#prewarmrequest)
 
 **Summary:** Song spectrogram PNG
 
-Returns a log-frequency spectrogram image (PNG by default) for a local library song, generated with ffmpeg and cached by track ID, file mtime, song metadata, cover version and audio quality verdict. The rendered card contains a header with the song title, artist, album and album cover on the left, audio specs plus quality verdict/duration/year/genre in the center, and the Mingyu logo/name on the right; the spectrogram is shown inside a rounded framed panel with inner padding and transparent rounded outer corners when a CJK-capable system font is available (the cover is skipped if missing). Supports global image query parameters width, height and format (jpeg, png, webp). Metadata, cover or quality changes invalidate the cached image. Available to any authenticated user (including administrators). The cache expires after 24 hours, is capped at 512 MB, and is cleared when the song is replaced or deleted.
+Returns a log-frequency spectrogram image (PNG by default) for a local library song, generated with ffmpeg and cached by track ID, file mtime, song metadata, cover version and audio quality verdict. The rendered card contains a header with the song title, artist, album and album cover on the left, audio specs plus quality verdict/duration/year/genre in the center, and the Mingyu logo/name on the right; the spectrogram is shown inside a rounded framed panel with inner padding and transparent rounded outer corners when a CJK-capable system font is available (the cover is skipped if missing). Supports global image query parameters width, height and format (jpeg, png, webp, avif). When format is omitted, the Accept header is used as a fallback to choose AVIF or WebP when preferred. Metadata, cover or quality changes invalidate the cached image. Available to any authenticated user (including administrators). The cache expires after 24 hours, is capped at 512 MB, and is cleared when the song is replaced or deleted.
 
 **Path parameters**
 
@@ -1566,13 +1566,13 @@ Returns a log-frequency spectrogram image (PNG by default) for a local library s
 | `v` | `string` | no | Optional cache-busting version (file mtime) |
 | `width` | `integer` | no | Optional output width in pixels (1-4096; alias w) |
 | `height` | `integer` | no | Optional output height in pixels (1-4096; alias h) |
-| `format` | `string` | no | Optional output format: jpeg, jpg, png or webp (alias fmt) |
+| `format` | `string` | no | Optional output format: jpeg, jpg, png, webp or avif (alias fmt) |
 
 **Responses**
 
 | Status | Description | Body | Headers |
 |---|---|---|---|
-| 200 | Spectrogram PNG image | binary (`image/jpeg`) | — |
+| 200 | Spectrogram image (PNG by default; width/height/format may convert it) | binary (`image/png`, `image/jpeg`, `image/webp`, `image/avif`) | — |
 | 400 | Missing song id | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 401 | Missing or invalid authentication | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
@@ -3159,7 +3159,7 @@ Mirrors /api/admin/player/queue for the Web SPA: returns local playable tracks (
 
 **Summary:** Get private FM recommendation mix
 
-Returns the caller's FM mix with batches, running/starred maps and local-library enrichment; missing local tracks are omitted. With query cover=1 returns the FM JPEG cover image instead (also supports global image query parameters width, height and format). With query log=<changed> returns that batch's private recommendation log (404 when missing or expired). Responses are private and not cached; POST /api/v1/fm is used for actions.
+Returns the caller's FM mix with batches, running/starred maps and local-library enrichment; missing local tracks are omitted. With query cover=1 returns the FM JPEG cover image instead (also supports global image query parameters width, height and format; Accept negotiates AVIF/WebP when format is omitted). With query log=<changed> returns that batch's private recommendation log (404 when missing or expired). Responses are private and not cached; POST /api/v1/fm is used for actions.
 
 **Query parameters**
 
@@ -3169,7 +3169,7 @@ Returns the caller's FM mix with batches, running/starred maps and local-library
 | `log` | `string` | no | Batch changed timestamp whose private recommendation log to return |
 | `width` | `integer` | no | Image only (cover=1): optional output width in pixels (1-4096; alias w) |
 | `height` | `integer` | no | Image only (cover=1): optional output height in pixels (1-4096; alias h) |
-| `format` | `string` | no | Image only (cover=1): optional output format: jpeg, jpg, png or webp (alias fmt) |
+| `format` | `string` | no | Image only (cover=1): optional output format: jpeg, jpg, png, webp or avif (alias fmt) |
 
 **Responses**
 

@@ -110,7 +110,7 @@ func webFMRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/fm",
 			Summary:     "Get private FM recommendation mix",
-			Description: "Returns the caller's FM mix with batches, running/starred maps and local-library enrichment; missing local tracks are omitted. With query cover=1 returns the FM JPEG cover image instead (also supports global image query parameters width, height and format). With query log=<changed> returns that batch's private recommendation log (404 when missing or expired). Responses are private and not cached; POST /api/v1/fm is used for actions.",
+			Description: "Returns the caller's FM mix with batches, running/starred maps and local-library enrichment; missing local tracks are omitted. With query cover=1 returns the FM JPEG cover image instead (also supports global image query parameters width, height and format; Accept negotiates AVIF/WebP when format is omitted). With query log=<changed> returns that batch's private recommendation log (404 when missing or expired). Responses are private and not cached; POST /api/v1/fm is used for actions.",
 			Tag:         tagFM,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleGetFM,
@@ -119,7 +119,7 @@ func webFMRoutes() []RouteSpec {
 				{Name: "log", Type: "string", Description: "Batch changed timestamp whose private recommendation log to return"},
 				{Name: "width", Type: "integer", Description: "Image only (cover=1): optional output width in pixels (1-4096; alias w)"},
 				{Name: "height", Type: "integer", Description: "Image only (cover=1): optional output height in pixels (1-4096; alias h)"},
-				{Name: "format", Type: "string", Description: "Image only (cover=1): optional output format: jpeg, jpg, png or webp (alias fmt)"},
+				{Name: "format", Type: "string", Description: "Image only (cover=1): optional output format: jpeg, jpg, png, webp or avif (alias fmt)", Enum: []string{"jpeg", "jpg", "png", "webp", "avif"}},
 			},
 			ResponseTypes: []ResponseSpec{
 				{Status: http.StatusOK, Type: FMMixResponse{}, Description: "Private FM mix (or JPEG cover when cover=1, or FMLogDTO when log is set)"},

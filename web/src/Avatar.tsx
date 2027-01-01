@@ -1,5 +1,5 @@
 import { Avatar as AntAvatar } from 'antd'
-import { withImageFormat } from './imageFormat'
+import { responsiveImageSize, withImageSize } from './imageFormat'
 import { palette } from './theme'
 import type { Me } from './types'
 
@@ -10,10 +10,11 @@ type Props = {
 
 export default function Avatar({ me, size = 36 }: Props) {
   if (me.hasAvatar) {
+    const pixels = responsiveImageSize(size, size)
     return (
       <AntAvatar
         size={size}
-        src={withImageFormat(`/api/v1/me/avatar?v=${me.avatarVersion}`)}
+        src={withImageSize(`/api/v1/me/avatar?v=${me.avatarVersion}`, pixels.width, pixels.height)}
         alt={me.username}
       />
     )

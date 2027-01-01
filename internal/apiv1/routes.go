@@ -33,10 +33,11 @@ const (
 
 // ParamSpec describes one path or query parameter for generated docs.
 type ParamSpec struct {
-	Name        string `json:"name"`
-	Type        string `json:"type,omitempty"`
-	Description string `json:"description,omitempty"`
-	Required    bool   `json:"required,omitempty"`
+	Name        string   `json:"name"`
+	Type        string   `json:"type,omitempty"`
+	Description string   `json:"description,omitempty"`
+	Required    bool     `json:"required,omitempty"`
+	Enum        []string `json:"enum,omitempty"`
 }
 
 // ResponseSpec documents one response status. Type is a zero Go DTO value (for
@@ -46,6 +47,8 @@ type ResponseSpec struct {
 	Type        any
 	OneOf       []any
 	Description string
+	// MediaTypes optionally overrides binary response Content-Types for docs.
+	MediaTypes []string
 }
 
 // RouteSpec is the single source of truth for one /api/v1 endpoint. The runtime
@@ -116,20 +119,20 @@ func coreRoutes() []RouteSpec {
 			Method:      http.MethodGet,
 			Pattern:     "/api/v1/me/avatar",
 			Summary:     "Current user's avatar JPEG",
-			Description: "Returns the current user's JPEG avatar with ETag, Last-Modified, conditional requests and Range support. Supports global image query parameters width, height and format (jpeg, png, webp).",
+			Description: "Returns the current user's JPEG avatar with ETag, Last-Modified, conditional requests and Range support. Supports global image query parameters width, height and format (jpeg, png, webp, avif). When format is omitted, the Accept header is used as a fallback to choose AVIF or WebP when preferred.",
 			Tag:         TagMe,
 			Auth:        AuthUserOrSigned,
 			Handler:     (*Server).handleMeAvatar,
 			QueryParams: []ParamSpec{
 				{Name: "width", Type: "integer", Description: "Optional output width in pixels (1-4096; alias w)"},
 				{Name: "height", Type: "integer", Description: "Optional output height in pixels (1-4096; alias h)"},
-				{Name: "format", Type: "string", Description: "Optional output format: jpeg, jpg, png or webp (alias fmt)"},
+				{Name: "format", Type: "string", Description: "Optional output format: jpeg, jpg, png, webp or avif (alias fmt)", Enum: []string{"jpeg", "jpg", "png", "webp", "avif"}},
 				{Name: "uid", Type: "string", Description: "Signed media user id"},
 				{Name: "exp", Type: "integer", Description: "Signed media expiry (Unix seconds)"},
 				{Name: "sig", Type: "string", Description: "Signed media HMAC signature"},
 			},
 			ResponseTypes: []ResponseSpec{
-				{Status: http.StatusOK, Type: nil, Description: "JPEG avatar image"},
+				{Status: http.StatusOK, Type: nil, Description: "Avatar image (JPEG by default; width/height/format may convert it)", MediaTypes: []string{"image/jpeg", "image/png", "image/webp", "image/avif"}},
 				{Status: http.StatusNotModified, Type: nil, Description: "Avatar unchanged"},
 				{Status: http.StatusUnauthorized, Type: ErrorResponse{}, Description: "Missing or invalid authentication/signature"},
 				{Status: http.StatusNotFound, Type: ErrorResponse{}, Description: "Avatar not found"},
