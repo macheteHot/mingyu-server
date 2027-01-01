@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -367,6 +368,291 @@ func TestLowBitrateListSettingsAndReplace(t *testing.T) {
 	}
 	if got := list(t, ""); got.Total != 0 || len(got.Songs) != 0 {
 		t.Fatalf("replaced track still listed = %+v", got)
+	}
+}
+
+func TestLowBitrateReplaceFromLibraryMergesRecords(t *testing.T) {
+	ctx := context.Background()
+	rig := newPlaylistTestRig(t)
+	root := filepath.Join(rig.data, "music")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.store.SyncLibraries(ctx, []store.LibrarySpec{{Name: "music", Path: root}}); err != nil {
+		t.Fatal(err)
+	}
+	libs, err := rig.store.Libraries(ctx)
+	if err != nil || len(libs) != 1 {
+		t.Fatalf("libraries = %v, %v", libs, err)
+	}
+	libID := int(libs[0].ID)
+	rig.srv.libraryPath = root
+	rig.srv.scanner = scanner.New(rig.store, rig.data, rig.srv.log, nil)
+	rig.srv.lyrics = lyric.New(rig.store, root, rig.srv.log)
+	cacheDir := filepath.Join(rig.data, "transcode")
+	rig.srv.transcoder = transcode.New(cacheDir, rig.srv.log)
+
+	if err := rig.store.UpsertArtist(ctx, store.Artist{ID: "ar-a", Name: "Artist", SortName: "Artist"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.store.UpsertAlbum(ctx, store.Album{
+		ID: "al-a", Name: "Album", ArtistID: "ar-a", ArtistName: "Artist",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	oldRel := "Old/Album/01 Low.mp3"
+	oldAbs := filepath.Join(root, filepath.FromSlash(oldRel))
+	srcRel := "New/Album/01 High.flac"
+	srcAbs := filepath.Join(root, filepath.FromSlash(srcRel))
+	for _, p := range []string{oldAbs, srcAbs} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldData := []byte("old-low-audio")
+	srcData := []byte("new-lossless-audio")
+	if err := os.WriteFile(oldAbs, oldData, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(srcAbs, srcData, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oldInfo, err := os.Stat(oldAbs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srcInfo, err := os.Stat(srcAbs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracks := []store.Track{
+		{
+			ID: "so-low", LibraryID: libID, ArtistID: "ar-a", AlbumID: "al-a",
+			Title: "Low", SortTitle: "Low", Duration: 180, Size: int64(len(oldData)),
+			FileMTime: oldInfo.ModTime().UnixNano(), Suffix: "mp3", ContentType: "audio/mpeg",
+			BitRate: 128, Codec: "mp3", FilePath: oldRel,
+			OriginType: "example", OriginID: "vid-low", DownloadState: "done",
+		},
+		{
+			ID: "so-high", LibraryID: libID, ArtistID: "ar-a", AlbumID: "al-a",
+			Title: "High", SortTitle: "High", Duration: 182, Size: int64(len(srcData)),
+			FileMTime: srcInfo.ModTime().UnixNano(), Suffix: "flac", ContentType: "audio/flac",
+			BitRate: 900, Codec: "flac", FilePath: srcRel, DownloadState: "done",
+		},
+	}
+	for _, tr := range tracks {
+		if _, err := rig.store.UpsertTrack(ctx, tr); err != nil {
+			t.Fatalf("track %s: %v", tr.ID, err)
+		}
+	}
+
+	if err := rig.store.SetStar(ctx, rig.user.ID, "track", "so-low", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.store.SetRating(ctx, rig.user.ID, "so-low", 4); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := rig.store.RecordPlay(ctx, rig.user.ID, "so-low", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := rig.store.RecordPlay(ctx, rig.user.ID, "so-high", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	playlist, err := rig.store.CreatePlaylist(ctx, rig.user.ID, "mix", []string{"so-low", "so-high"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.store.SaveQueueByIndex(ctx, rig.user.ID, []string{"so-high", "so-low"}, 1, 1200, ""); err != nil {
+		t.Fatal(err)
+	}
+	playedAt := time.Now().UTC()
+	if _, err := rig.store.RecordPlaybackEvent(ctx, rig.user.ID, "ev-old", "so-low", true, playedAt, 1000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rig.store.RecordPlaybackEvent(ctx, rig.user.ID, "ev-high", "so-high", true, playedAt, 500); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rig.store.ReportSongIssue(ctx, "so-low", rig.user.ID, "bad audio"); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.srv.lyrics.ApplyText(ctx, "so-low", "[00:01.00]old lyric", "lrclib", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rig.srv.lyrics.SetUserOffset(ctx, "so-low", rig.user.ID, 250); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.srv.lyrics.ApplyText(ctx, "so-high", "[00:02.00]new lyric", "lrclib", "2"); err != nil {
+		t.Fatal(err)
+	}
+	oldSidecar := filepath.Join(root, "Old/Album/01 Low.lrc")
+	srcSidecar := filepath.Join(root, "New/Album/01 High.lrc")
+	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cacheFile := filepath.Join(cacheDir, "so-low.123.mp3.192.mp3")
+	if err := os.WriteFile(cacheFile, []byte("cache"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Validation rejects unusable selections without touching either track.
+	for _, body := range []string{
+		`{"sourceId":""}`,
+		`{"sourceId":"so-low"}`,
+		`{"sourceId":"so-missing"}`,
+	} {
+		rec := rig.do(t, http.MethodPost, "/api/admin/library/low-bitrate/replace-from-library?id=so-low",
+			bytes.NewBufferString(body), "application/json")
+		if rec.Code != http.StatusBadRequest && rec.Code != http.StatusNotFound {
+			t.Fatalf("invalid merge %s = %d %s", body, rec.Code, rec.Body.String())
+		}
+	}
+
+	rec := rig.do(t, http.MethodPost, "/api/admin/library/low-bitrate/replace-from-library?id=so-low",
+		bytes.NewBufferString(`{"sourceId":"so-high"}`), "application/json")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("merge = %d %s", rec.Code, rec.Body.String())
+	}
+	var result lowBitrateMergeResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Song.ID != "so-high" || result.OldTrackID != "so-low" ||
+		result.OldBitRate != 128 || result.Song.BitRate != 900 ||
+		result.ClearedTranscode != 1 || result.LyricsQueued {
+		t.Fatalf("merge result = %+v", result)
+	}
+
+	if _, err := rig.store.Track(ctx, "so-low"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("old track still exists: %v", err)
+	}
+	if _, err := os.Stat(oldAbs); !os.IsNotExist(err) {
+		t.Fatalf("old low-bitrate file still exists: %v", err)
+	}
+	if _, err := os.Stat(oldSidecar); !os.IsNotExist(err) {
+		t.Fatalf("old lyric sidecar still exists: %v", err)
+	}
+	if _, err := os.Stat(cacheFile); !os.IsNotExist(err) {
+		t.Fatalf("old transcode cache still exists: %v", err)
+	}
+	if data, err := os.ReadFile(srcAbs); err != nil || !bytes.Equal(data, srcData) {
+		t.Fatalf("selected file changed: %q %v", data, err)
+	}
+	if data, err := os.ReadFile(srcSidecar); err != nil || !strings.Contains(string(data), "new lyric") ||
+		strings.Contains(string(data), "old lyric") || strings.Contains(string(data), "[offset") {
+		t.Fatalf("selected lyric sidecar = %q, %v", data, err)
+	}
+	storedLyric, err := rig.store.Lyric(ctx, "so-high")
+	if err != nil || storedLyric == nil || !strings.Contains(storedLyric.Content, "new lyric") ||
+		strings.Contains(storedLyric.Content, "old lyric") {
+		t.Fatalf("selected lyric = %+v, %v", storedLyric, err)
+	}
+	if offset, err := rig.store.LyricOffsetForUser(ctx, "so-high", rig.user.ID); err != nil || offset != nil {
+		t.Fatalf("old offset migrated unexpectedly: %+v, %v", offset, err)
+	}
+
+	ann, err := rig.store.Annotations(ctx, rig.user.ID, "track", []string{"so-high"})
+	if err != nil || !ann["so-high"].Starred() || ann["so-high"].PlayCount != 3 || ann["so-high"].Rating != 4 {
+		t.Fatalf("merged annotation = %+v, %v", ann, err)
+	}
+	ids, err := rig.store.PlaylistTrackIDs(ctx, playlist.ID)
+	if err != nil || !slices.Equal(ids, []string{"so-high"}) {
+		t.Fatalf("merged playlist = %v, %v", ids, err)
+	}
+	queue, err := rig.store.Queue(ctx, rig.user.ID)
+	if err != nil || queue.Current != "so-high" || slices.Contains(queue.IDs, "so-low") {
+		t.Fatalf("merged queue = %+v, %v", queue, err)
+	}
+	listened, err := rig.store.PlaybackListenedTotal(ctx, rig.user.ID, "so-high", playedAt.Add(-time.Minute), playedAt.Add(time.Minute))
+	if err != nil || listened != 1500 {
+		t.Fatalf("merged playback history = %d, %v", listened, err)
+	}
+	issues, err := rig.store.ListSongIssues(ctx, store.SongIssueOpen, 10)
+	if err != nil || len(issues) != 1 || issues[0].TrackID != "so-high" {
+		t.Fatalf("merged song issue = %+v, %v", issues, err)
+	}
+	updated, err := rig.store.Track(ctx, "so-high")
+	if err != nil || updated.BitRate != 900 || updated.FilePath != srcRel {
+		t.Fatalf("selected track = %+v, %v", updated, err)
+	}
+}
+
+func TestLowBitrateReplaceFromLibraryDoesNotMigrateLyrics(t *testing.T) {
+	ctx := context.Background()
+	rig := newPlaylistTestRig(t)
+	root := filepath.Join(rig.data, "music")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.store.SyncLibraries(ctx, []store.LibrarySpec{{Name: "music", Path: root}}); err != nil {
+		t.Fatal(err)
+	}
+	libs, err := rig.store.Libraries(ctx)
+	if err != nil || len(libs) != 1 {
+		t.Fatalf("libraries = %v, %v", libs, err)
+	}
+	rig.srv.libraryPath = root
+	rig.srv.scanner = scanner.New(rig.store, rig.data, rig.srv.log, nil)
+	rig.srv.lyrics = lyric.New(rig.store, root, rig.srv.log)
+	if err := rig.store.UpsertArtist(ctx, store.Artist{ID: "ar-a", Name: "Artist", SortName: "Artist"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.store.UpsertAlbum(ctx, store.Album{ID: "al-a", Name: "Album", ArtistID: "ar-a", ArtistName: "Artist"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"Old/One.mp3", "New/One.flac"} {
+		abs := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(abs, []byte(rel), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := rig.store.UpsertTrack(ctx, store.Track{
+		ID: "so-low", LibraryID: int(libs[0].ID), ArtistID: "ar-a", AlbumID: "al-a",
+		Title: "Song", SortTitle: "Song", Duration: 120, Suffix: "mp3",
+		BitRate: 128, Codec: "mp3", FilePath: "Old/One.mp3", DownloadState: "done",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rig.store.UpsertTrack(ctx, store.Track{
+		ID: "so-high", LibraryID: int(libs[0].ID), ArtistID: "ar-a", AlbumID: "al-a",
+		Title: "Song", SortTitle: "Song", Duration: 121, Suffix: "flac",
+		BitRate: 900, Codec: "flac", FilePath: "New/One.flac", DownloadState: "done",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.srv.lyrics.ApplyText(ctx, "so-low", "[00:01.00]stale lyric", "lrclib", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rig.srv.lyrics.SetUserOffset(ctx, "so-low", rig.user.ID, 300); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := rig.do(t, http.MethodPost, "/api/admin/library/low-bitrate/replace-from-library?id=so-low",
+		bytes.NewBufferString(`{"sourceId":"so-high"}`), "application/json")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("merge = %d %s", rec.Code, rec.Body.String())
+	}
+	var result lowBitrateMergeResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if !result.LyricsQueued {
+		t.Fatalf("merge result = %+v, want lyric re-match queued", result)
+	}
+	stored, err := rig.store.Lyric(ctx, "so-high")
+	if err != nil || stored != nil {
+		t.Fatalf("old lyric migrated to selected track: %+v, %v", stored, err)
+	}
+	if offset, err := rig.store.LyricOffsetForUser(ctx, "so-high", rig.user.ID); err != nil || offset != nil {
+		t.Fatalf("old offset migrated to selected track: %+v, %v", offset, err)
+	}
+	updated, err := rig.store.Track(ctx, "so-high")
+	if err != nil || updated.LyricState != store.LyricPending {
+		t.Fatalf("selected track lyric state = %+v, %v", updated, err)
 	}
 }
 

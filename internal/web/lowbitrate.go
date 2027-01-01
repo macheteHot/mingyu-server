@@ -52,6 +52,16 @@ type lowBitrateReplaceResult struct {
 	LyricsRebuilt    bool           `json:"lyricsRebuilt"`
 }
 
+type lowBitrateMergeResult struct {
+	Song             lowBitrateSong `json:"song"`
+	OldTrackID       string         `json:"oldTrackId"`
+	OldBitRate       int            `json:"oldBitRate"`
+	Threshold        int            `json:"threshold"`
+	ClearedTranscode int            `json:"clearedTranscode"`
+	ClearedPlayback  bool           `json:"clearedPlayback"`
+	LyricsQueued     bool           `json:"lyricsQueued"`
+}
+
 func (s *Server) lowBitrateThreshold(ctx context.Context) int {
 	raw, ok, err := s.store.Setting(ctx, lowBitrateSettingKey)
 	if err != nil || !ok {
@@ -330,6 +340,198 @@ func (s *Server) handleLowBitrateReplace(w http.ResponseWriter, r *http.Request)
 		ClearedTranscode: cleared,
 		ClearedPlayback:  clearedPlayback,
 		LyricsRebuilt:    lyricsRebuilt,
+	})
+}
+
+// handleLowBitrateReplaceFromLibrary replaces one low-bitrate track with an
+// existing library track. The selected track keeps its ID, file and metadata;
+// the old low-bitrate track is removed after all user records (playlists,
+// favorites, history, queues, ratings and issues) are merged onto the selected
+// track. Lyrics are not copied because the replacement audio may not match the
+// old timing; the selected track keeps its own lyrics or is queued for fresh
+// matching when it has none.
+func (s *Server) handleLowBitrateReplaceFromLibrary(w http.ResponseWriter, r *http.Request) {
+	if s.requireAdmin(w, r) == nil {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+		return
+	}
+	ctx := r.Context()
+	id := strings.TrimSpace(r.URL.Query().Get("id"))
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "缺少歌曲 ID"})
+		return
+	}
+	var body struct {
+		SourceID string `json:"sourceId"`
+	}
+	if err := jsonDecode(w, r, 4096, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "无效的请求"})
+		return
+	}
+	sourceID := strings.TrimSpace(body.SourceID)
+	if sourceID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "请选择库内的替换曲目"})
+		return
+	}
+	if sourceID == id {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "不能选择同一首歌曲替换"})
+		return
+	}
+	if s.scanner == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "扫描服务不可用"})
+		return
+	}
+
+	rootAbs, err := filepath.Abs(s.libraryPath)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "无法读取曲库路径"})
+		return
+	}
+	oldTrack, err := s.store.Track(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "找不到这首歌"})
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "无法读取歌曲"})
+		return
+	}
+	sourceTrack, err := s.store.Track(ctx, sourceID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "找不到选中的替换曲目"})
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "无法读取选中的替换曲目"})
+		return
+	}
+	if strings.TrimSpace(oldTrack.FilePath) == "" || strings.TrimSpace(sourceTrack.FilePath) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "歌曲没有本地文件"})
+		return
+	}
+	oldAbs, err := lowBitrateLibraryPath(rootAbs, oldTrack.FilePath)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "歌曲路径无效"})
+		return
+	}
+	sourceAbs, err := lowBitrateLibraryPath(rootAbs, sourceTrack.FilePath)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "选中的曲目路径无效"})
+		return
+	}
+	if _, err := os.Stat(sourceAbs); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "选中的曲目文件不存在"})
+		return
+	}
+
+	if !s.scanner.BeginMove() {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "扫描或整理进行中，请稍后再替换"})
+		return
+	}
+	defer s.scanner.EndMove()
+
+	// Re-read after taking the library lock: the organizer may have moved the
+	// files while the request was waiting.
+	oldTrack, err = s.store.Track(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "找不到这首歌"})
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "无法读取歌曲"})
+		return
+	}
+	sourceTrack, err = s.store.Track(ctx, sourceID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "找不到选中的替换曲目"})
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "无法读取选中的替换曲目"})
+		return
+	}
+	if strings.TrimSpace(oldTrack.FilePath) == "" || strings.TrimSpace(sourceTrack.FilePath) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "歌曲没有本地文件"})
+		return
+	}
+	sourceAbs, err = lowBitrateLibraryPath(rootAbs, sourceTrack.FilePath)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "选中的曲目路径无效"})
+		return
+	}
+	if _, err := os.Stat(sourceAbs); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "选中的曲目文件不存在"})
+		return
+	}
+
+	if err := s.store.MergeTrackInto(ctx, oldTrack.ID, sourceTrack.ID); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "歌曲不存在"})
+			return
+		}
+		s.log.Warn("merge library track failed", "old", oldTrack.ID, "into", sourceTrack.ID, "err", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "无法合并歌曲记录"})
+		return
+	}
+
+	if err := s.removeLibraryFile(oldTrack.FilePath); err != nil {
+		s.log.Warn("delete replaced low-bitrate file", "id", oldTrack.ID, "file", oldTrack.FilePath, "err", err)
+	} else if dir := filepath.Dir(oldAbs); dir != rootAbs {
+		_ = os.Remove(dir) // only removes the album folder when it became empty
+	}
+	if err := s.store.RefreshAlbumStats(ctx); err != nil {
+		s.log.Warn("refresh album stats after merge", "old", oldTrack.ID, "into", sourceTrack.ID, "err", err)
+	}
+
+	spectrogram.RemoveTrack(s.cfg.AppDataPath(), oldTrack.ID)
+	cleared := 0
+	if s.transcoder != nil {
+		if n, err := s.transcoder.RemoveTrackCache(oldTrack.ID); err != nil {
+			s.log.Warn("clear transcode cache after merge", "id", oldTrack.ID, "err", err)
+		} else {
+			cleared = n
+		}
+	}
+	clearedPlayback := false
+	if s.online != nil && oldTrack.OriginType != "" && oldTrack.OriginID != "" {
+		clearedPlayback = s.online.PurgePlaybackCache(oldTrack.OriginType, oldTrack.OriginID)
+	}
+
+	lyricsQueued := false
+	if s.lyrics != nil {
+		stored, err := s.store.Lyric(ctx, sourceTrack.ID)
+		if err != nil {
+			s.log.Warn("read selected track lyric after merge", "id", sourceTrack.ID, "err", err)
+		} else if stored == nil || strings.TrimSpace(stored.Content) == "" {
+			if err := s.lyrics.Enqueue(ctx, sourceTrack.ID); err != nil {
+				s.log.Warn("queue lyric match after merge", "id", sourceTrack.ID, "err", err)
+			} else {
+				lyricsQueued = true
+			}
+		}
+	}
+
+	updated, err := s.store.Track(ctx, sourceTrack.ID)
+	if err != nil {
+		s.log.Warn("reload merged track", "id", sourceTrack.ID, "err", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "无法读取替换后的歌曲"})
+		return
+	}
+	s.log.Info("low-bitrate track merged into library track",
+		"old", oldTrack.ID, "into", sourceTrack.ID, "oldBitRate", oldTrack.BitRate,
+		"newBitRate", updated.BitRate, "clearedTranscode", cleared,
+		"clearedPlayback", clearedPlayback, "lyricsQueued", lyricsQueued)
+	writeJSON(w, http.StatusOK, lowBitrateMergeResult{
+		Song:             s.lowBitrateSong(*updated),
+		OldTrackID:       oldTrack.ID,
+		OldBitRate:       oldTrack.BitRate,
+		Threshold:        s.lowBitrateThreshold(ctx),
+		ClearedTranscode: cleared,
+		ClearedPlayback:  clearedPlayback,
+		LyricsQueued:     lyricsQueued,
 	})
 }
 

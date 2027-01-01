@@ -100,6 +100,15 @@ Admin → Content → Low Bitrate lists lossy library tracks below a configurabl
 threshold (default 320 kbps; adjustable 64–1024 kbps), showing each track's
 source, and supports uploading a replacement audio file or deleting a track:
 
+- Besides uploading a file, a library track can be selected as the replacement
+  (`POST /api/admin/library/low-bitrate/replace-from-library`): the selected
+  track keeps its ID, file and metadata, while playlists, favorites, ratings,
+  play history/counts, play queues, now-playing, issue reports and FM cache
+  references from the old low-bitrate track are merged onto it and deduplicated;
+  the old low-bitrate file, lyric sidecar and transcode/playback/spectrogram
+  caches are removed. Old lyrics, offsets, translations and lyric tasks are not
+  migrated because the audio timing may no longer match; the selected track
+  keeps its own lyrics or is queued for fresh matching when it has none.
 - Replacement re-probes the new file and updates bitrate, codec, sample rate,
   bit depth, channels, duration, size, suffix and file path. Title, artist,
   album, album artist, year, genre, track/disc numbers, cover and all other

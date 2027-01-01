@@ -144,6 +144,8 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleLowBitrateSettings(w, r)
 	case r.URL.Path == "/api/admin/library/low-bitrate/replace":
 		s.handleLowBitrateReplace(w, r)
+	case r.URL.Path == "/api/admin/library/low-bitrate/replace-from-library":
+		s.handleLowBitrateReplaceFromLibrary(w, r)
 	case r.URL.Path == "/api/admin/library/low-bitrate/export":
 		s.handleLowBitrateExport(w, r)
 	case r.URL.Path == "/api/admin/library/song-issues":

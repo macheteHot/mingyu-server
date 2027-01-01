@@ -319,6 +319,25 @@ export const en: Record<string, string> = {
 
   '上传并替换': 'Upload and replace',
   '已替换「{0}」: {1} → {2} kbps · {3}': 'Replaced "{0}": {1} → {2} kbps · {3}',
+  '库内替换': 'Replace from library',
+  '选择库内文件替换「{0}」': 'Choose a library file to replace "{0}"',
+  '选择曲库中的高码率曲目，用它替换并合并当前低码率曲目。':
+    'Choose a higher-quality library track to replace and merge this low-bitrate track.',
+  '搜索歌曲名或 ID': 'Search title or ID',
+  '当前歌曲': 'Current song',
+  '选择': 'Select',
+  '确认替换': 'Confirm replacement',
+  '用库内曲目替换「{0}」？': 'Replace "{0}" with a library track?',
+  '将使用「{0}」（{1} kbps）替换低码率曲目':
+    'Use "{0}" ({1} kbps) to replace the low-bitrate track',
+  '替换后保留选中曲目的 ID、文件与元数据；原曲目的歌单、收藏、播放历史等记录会合并到选中曲目，原低码率文件将被删除。歌词不会迁移，以选中曲目当前歌词为准，没有歌词时会重新匹配。':
+    'The selected track keeps its ID, file and metadata. Playlists, favorites, listening history and other records from the old track are merged into the selected track, and the old low-bitrate file is deleted. Lyrics are not migrated: the selected track keeps its own lyrics, or is rematched when it has none.',
+  '已用「{0}」替换「{1}」: {2} → {3} kbps · {4} · {5}':
+    'Replaced "{1}" with "{0}": {2} → {3} kbps · {4} · {5}',
+  '旧歌词未迁移，已为新曲目重新匹配':
+    'old lyrics were not migrated; rematching for the new track',
+  '保留新曲目当前歌词': 'kept the new track lyrics',
+  '无法读取曲库歌曲': 'Failed to load library songs',
   '已清理 {0} 个转码缓存': 'cleared {0} transcode cache files',
   '缓存已清理': 'caches cleared',
   '替换失败': 'Replace failed',

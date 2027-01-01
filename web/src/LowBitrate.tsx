@@ -7,13 +7,14 @@ import {
   Flex,
   Input,
   InputNumber,
+  Modal,
   Space,
   Table,
   Tag,
   Typography,
   Upload,
 } from 'antd'
-import { AudioOutlined, DeleteOutlined, DownloadOutlined, ReloadOutlined, SearchOutlined, UploadOutlined } from '@ant-design/icons'
+import { AudioOutlined, DeleteOutlined, DownloadOutlined, ReloadOutlined, SearchOutlined, SwapOutlined, UploadOutlined } from '@ant-design/icons'
 import { AdminCover } from './AdminCover'
 import { ApiError, api } from './api'
 import SpectrogramModal from './SpectrogramModal'
@@ -56,6 +57,32 @@ type ReplaceResult = {
   clearedTranscode: number
   clearedPlayback: boolean
   lyricsRebuilt: boolean
+}
+
+type MergeResult = {
+  song: LowBitrateSong
+  oldTrackId: string
+  oldBitRate: number
+  threshold: number
+  clearedTranscode: number
+  clearedPlayback: boolean
+  lyricsQueued: boolean
+}
+
+type LibrarySong = {
+  id: string
+  title: string
+  artist: string
+  album: string
+  suffix: string
+  bitRate: number
+  duration: number
+  size: number
+}
+
+type LibraryBrowse = {
+  songs: LibrarySong[]
+  total: number
 }
 
 const PAGE_SIZE = 30
@@ -107,10 +134,19 @@ export default function LowBitrate() {
   const [exporting, setExporting] = useState(false)
   const [error, setError] = useState('')
   const [replacing, setReplacing] = useState('')
+  const [merging, setMerging] = useState('')
   const [deleting, setDeleting] = useState('')
   const [spectrum, setSpectrum] = useState<LowBitrateSong | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
   const seq = useRef(0)
+  const [pickerSong, setPickerSong] = useState<LowBitrateSong | null>(null)
+  const [pickerQuery, setPickerQuery] = useState('')
+  const [pickerPage, setPickerPage] = useState(1)
+  const [pickerSongs, setPickerSongs] = useState<LibrarySong[]>([])
+  const [pickerTotal, setPickerTotal] = useState(0)
+  const [pickerLoading, setPickerLoading] = useState(false)
+  const [pickerError, setPickerError] = useState('')
+  const pickerSeq = useRef(0)
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -157,6 +193,36 @@ export default function LowBitrate() {
   useEffect(() => {
     void load()
   }, [load])
+
+  useEffect(() => {
+    if (!pickerSong) return
+    const id = ++pickerSeq.current
+    const timer = window.setTimeout(async () => {
+      setPickerLoading(true)
+      setPickerError('')
+      const params = new URLSearchParams({
+        kind: 'songs',
+        page: String(pickerPage),
+        perPage: '20',
+      })
+      if (pickerQuery.trim()) params.set('q', pickerQuery.trim())
+      try {
+        const next = await api<LibraryBrowse>(
+          `/api/admin/library/browse?${params.toString()}`,
+        )
+        if (id !== pickerSeq.current) return
+        setPickerSongs(next.songs ?? [])
+        setPickerTotal(next.total)
+      } catch (err) {
+        if (id === pickerSeq.current) {
+          setPickerError(err instanceof ApiError ? err.message : t('无法读取曲库歌曲'))
+        }
+      } finally {
+        if (id === pickerSeq.current) setPickerLoading(false)
+      }
+    }, pickerQuery.trim() ? 250 : 0)
+    return () => window.clearTimeout(timer)
+  }, [pickerSong, pickerQuery, pickerPage])
 
   const saveThreshold = async () => {
     if (!thresholdDraft || thresholdDraft < 64 || thresholdDraft > 1024) {
@@ -256,6 +322,78 @@ export default function LowBitrate() {
     } finally {
       setReplacing('')
     }
+  }
+
+  const openLibraryPicker = (song: LowBitrateSong) => {
+    pickerSeq.current++
+    setPickerSong(song)
+    setPickerQuery(song.title)
+    setPickerPage(1)
+    setPickerSongs([])
+    setPickerTotal(0)
+    setPickerError('')
+  }
+
+  const replaceFromLibrary = async (song: LowBitrateSong, source: LibrarySong) => {
+    setMerging(song.id)
+    setError('')
+    try {
+      const result = await api<MergeResult>(
+        `/api/admin/library/low-bitrate/replace-from-library?id=${encodeURIComponent(song.id)}`,
+        { method: 'POST', body: JSON.stringify({ sourceId: source.id }) },
+      )
+      const cacheText =
+        result.clearedTranscode > 0
+          ? t('已清理 {0} 个转码缓存', result.clearedTranscode)
+          : t('缓存已清理')
+      const lyricText = result.lyricsQueued
+        ? t('旧歌词未迁移，已为新曲目重新匹配')
+        : t('保留新曲目当前歌词')
+      message.success(
+        t(
+          '已用「{0}」替换「{1}」: {2} → {3} kbps · {4} · {5}',
+          source.title,
+          song.title,
+          result.oldBitRate,
+          result.song.bitRate,
+          cacheText,
+          lyricText,
+        ),
+      )
+      window.dispatchEvent(
+        new CustomEvent('mingyu-song-updated', { detail: { id: result.song.id } }),
+      )
+      setPickerSong(null)
+      setReloadToken((v) => v + 1)
+    } catch (err) {
+      const text = err instanceof ApiError ? err.message : t('替换失败')
+      setError(text)
+      message.error(text)
+      throw err
+    } finally {
+      setMerging('')
+    }
+  }
+
+  const confirmLibraryReplace = (song: LowBitrateSong, source: LibrarySong) => {
+    modal.confirm({
+      title: t('用库内曲目替换「{0}」？', song.title),
+      content: (
+        <Flex vertical gap={8}>
+          <Typography.Text>
+            {t('将使用「{0}」（{1} kbps）替换低码率曲目', source.title, source.bitRate)}
+          </Typography.Text>
+          <Typography.Text type="secondary">
+            {t(
+              '替换后保留选中曲目的 ID、文件与元数据；原曲目的歌单、收藏、播放历史等记录会合并到选中曲目，原低码率文件将被删除。歌词不会迁移，以选中曲目当前歌词为准，没有歌词时会重新匹配。',
+            )}
+          </Typography.Text>
+        </Flex>
+      ),
+      okText: t('确认替换'),
+      cancelText: t('取消'),
+      onOk: () => replaceFromLibrary(song, source),
+    })
   }
 
   const deleteSong = async (song: LowBitrateSong) => {
@@ -392,7 +530,7 @@ export default function LowBitrate() {
           loading={loading}
           dataSource={songs}
           size="small"
-          scroll={{ x: 1180 }}
+          scroll={{ x: 1300 }}
           locale={{
             emptyText: debounced
               ? t('没有匹配的歌曲。')
@@ -524,53 +662,180 @@ export default function LowBitrate() {
             {
               title: t('操作'),
               key: 'actions',
-              width: 270,
+              width: 390,
               align: 'right',
-              render: (_, song) => (
-                <Space size={6}>
-                  <Button
-                    size="small"
-                    icon={<AudioOutlined />}
-                    onClick={() => setSpectrum(song)}
-                  >
-                    {t('频谱')}
-                  </Button>
-                  <Upload
-                    accept={AUDIO_ACCEPT}
-                    showUploadList={false}
-                    disabled={Boolean(replacing) || Boolean(deleting)}
-                    beforeUpload={(file) => {
-                      if (!replacing && !deleting) confirmReplace(song, file as File)
-                      return false
-                    }}
-                  >
+              render: (_, song) => {
+                const busyOther =
+                  (Boolean(replacing) && replacing !== song.id) ||
+                  (Boolean(merging) && merging !== song.id) ||
+                  (Boolean(deleting) && deleting !== song.id)
+                const busyAny = Boolean(replacing) || Boolean(merging) || Boolean(deleting)
+                return (
+                  <Space size={6}>
                     <Button
                       size="small"
-                      icon={<UploadOutlined />}
-                      loading={replacing === song.id}
-                      disabled={
-                        (Boolean(replacing) && replacing !== song.id) || Boolean(deleting)
-                      }
+                      icon={<AudioOutlined />}
+                      onClick={() => setSpectrum(song)}
                     >
-                      {t('替换')}
+                      {t('频谱')}
                     </Button>
-                  </Upload>
-                  <Button
-                    size="small"
-                    danger
-                    icon={<DeleteOutlined />}
-                    loading={deleting === song.id}
-                    disabled={(Boolean(replacing) && replacing !== song.id) || (Boolean(deleting) && deleting !== song.id)}
-                    onClick={() => confirmDelete(song)}
-                  >
-                    {t('删除')}
-                  </Button>
-                </Space>
-              ),
+                    <Button
+                      size="small"
+                      icon={<SwapOutlined />}
+                      loading={merging === song.id}
+                      disabled={busyOther || busyAny}
+                      onClick={() => openLibraryPicker(song)}
+                    >
+                      {t('库内替换')}
+                    </Button>
+                    <Upload
+                      accept={AUDIO_ACCEPT}
+                      showUploadList={false}
+                      disabled={busyAny}
+                      beforeUpload={(file) => {
+                        if (!busyAny) confirmReplace(song, file as File)
+                        return false
+                      }}
+                    >
+                      <Button
+                        size="small"
+                        icon={<UploadOutlined />}
+                        loading={replacing === song.id}
+                        disabled={busyOther || busyAny}
+                      >
+                        {t('替换')}
+                      </Button>
+                    </Upload>
+                    <Button
+                      size="small"
+                      danger
+                      icon={<DeleteOutlined />}
+                      loading={deleting === song.id}
+                      disabled={busyOther || busyAny}
+                      onClick={() => confirmDelete(song)}
+                    >
+                      {t('删除')}
+                    </Button>
+                  </Space>
+                )
+              },
             },
           ]}
         />
       </Card>
+      <Modal
+        open={Boolean(pickerSong)}
+        title={pickerSong ? t('选择库内文件替换「{0}」', pickerSong.title) : ''}
+        width={920}
+        footer={null}
+        destroyOnHidden
+        onCancel={() => {
+          if (!merging) {
+            pickerSeq.current++
+            setPickerSong(null)
+          }
+        }}
+      >
+        <Flex vertical gap={12}>
+          <Typography.Text type="secondary">
+            {t('选择曲库中的高码率曲目，用它替换并合并当前低码率曲目。')}
+          </Typography.Text>
+          <Input
+            allowClear
+            prefix={<SearchOutlined />}
+            value={pickerQuery}
+            onChange={(event) => {
+              setPickerQuery(event.target.value)
+              setPickerPage(1)
+            }}
+            placeholder={t('搜索歌曲名或 ID')}
+          />
+          {pickerError ? <Alert type="error" showIcon message={pickerError} /> : null}
+          <Table<LibrarySong>
+            rowKey="id"
+            size="small"
+            loading={pickerLoading}
+            dataSource={pickerSongs}
+            locale={{ emptyText: t('没有匹配的歌曲。') }}
+            pagination={{
+              current: pickerPage,
+              pageSize: 20,
+              total: pickerTotal,
+              showSizeChanger: false,
+              onChange: setPickerPage,
+            }}
+            columns={[
+              {
+                title: t('标题'),
+                dataIndex: 'title',
+                key: 'title',
+                ellipsis: true,
+              },
+              {
+                title: t('歌手'),
+                dataIndex: 'artist',
+                key: 'artist',
+                width: 130,
+                ellipsis: true,
+                render: (value?: string) => value || '—',
+              },
+              {
+                title: t('专辑'),
+                dataIndex: 'album',
+                key: 'album',
+                width: 160,
+                ellipsis: true,
+                render: (value?: string) => value || '—',
+              },
+              {
+                title: t('格式'),
+                key: 'format',
+                width: 90,
+                render: (_, item) => (
+                  <Space size={4}>
+                    <Tag>{item.suffix || '—'}</Tag>
+                  </Space>
+                ),
+              },
+              {
+                title: t('码率'),
+                dataIndex: 'bitRate',
+                key: 'bitRate',
+                width: 100,
+                align: 'right',
+                render: (value: number) => <Tag>{value} kbps</Tag>,
+              },
+              {
+                title: t('时长'),
+                dataIndex: 'duration',
+                key: 'duration',
+                width: 70,
+                align: 'right',
+                render: (value: number) => formatDuration(value),
+              },
+              {
+                title: t('操作'),
+                key: 'actions',
+                width: 90,
+                align: 'right',
+                render: (_, item) =>
+                  item.id === pickerSong?.id ? (
+                    <Tag>{t('当前歌曲')}</Tag>
+                  ) : (
+                    <Button
+                      size="small"
+                      type="primary"
+                      disabled={Boolean(merging)}
+                      onClick={() => pickerSong && confirmLibraryReplace(pickerSong, item)}
+                    >
+                      {t('选择')}
+                    </Button>
+                  ),
+              },
+            ]}
+          />
+        </Flex>
+      </Modal>
       <SpectrogramModal song={spectrum} onClose={() => setSpectrum(null)} />
     </Flex>
   )
