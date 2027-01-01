@@ -2855,7 +2855,7 @@ Returns the source lyric layer and, when the requested language differs from the
 
 **Summary:** Search lyric candidates for a song
 
-Searches configured lyric providers using the stored metadata of a local or temporary online song, optionally including lyrics shipped by the owning source for a temporary song. Candidates keep their full lyric content, results whose duration differs too much are dropped, timestamped lyrics rank before plain text and then by duration proximity, and at most 5 items are returned. Nothing is stored, no lyric record or sidecar is written, and the response carries no high-precision request, translation, offset or instrumental-vote state. The client chooses a candidate and may keep the choice locally; temporary songs switch to GET /api/v1/songs/{id}/lyrics after ingestion.
+Searches configured lyric providers using the stored metadata of a local or temporary online song, optionally including lyrics shipped by the owning source for a temporary song. Candidates keep their full lyric content, results whose duration differs too much are dropped, candidates from the song's owning source (source.lyrics or the same-id lyric provider) rank first, then timestamped lyrics before plain text and by duration proximity, and at most 5 items are returned. Built-in local LRCLIB results use source lrclib-local, distinct from the lrclib plugin. Nothing is stored, no lyric record or sidecar is written, and the response carries no high-precision request, translation, offset or instrumental-vote state. The client chooses a candidate and may keep the choice locally; temporary songs switch to GET /api/v1/songs/{id}/lyrics after ingestion.
 
 **Path parameters**
 

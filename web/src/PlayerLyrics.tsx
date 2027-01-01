@@ -332,6 +332,8 @@ export default function PlayerLyricsPanel({
 }) {
   const t = useT()
   const { message } = App.useApp()
+  const formatSource = (source: string) =>
+    source === 'lrclib-local' ? t('本地数据库') : source
   const [lyrics, setLyrics] = useState<{
     lines: LyricLine[]
     synced: boolean
@@ -867,7 +869,7 @@ export default function PlayerLyricsPanel({
                   </>
                 ) : null}
                 {toggle('noBlur', t('无模糊背景'), <EyeOutlined />)}
-                <small>{t('来源：{0}', lyrics?.source || t('未知'))}</small>
+                <small>{t('来源：{0}', lyrics?.source ? formatSource(lyrics.source) : t('未知'))}</small>
               </div>
             }
           >
@@ -889,7 +891,7 @@ export default function PlayerLyricsPanel({
           </Typography.Text>
           <Typography.Text type="secondary" style={{ fontSize: 12 }} ellipsis>
             {artistText(current, '')}
-            {lyrics?.source ? ` · ${lyrics.source}` : ''}
+            {lyrics?.source ? ` · ${formatSource(lyrics.source)}` : ''}
             {currentLine ? ` · ${currentLine.words?.length ? t('逐字') : t('匀速')}` : ''}
           </Typography.Text>
         </div>
@@ -1015,7 +1017,7 @@ export default function PlayerLyricsPanel({
                           ) : null}
                         </span>
                         <span className="lyric-candidate-meta">
-                          <span>{candidate.source}</span>
+                          <span>{formatSource(candidate.source)}</span>
                           {candidate.duration > 0 ? (
                             <span>{formatCandidateDuration(candidate.duration)}</span>
                           ) : null}

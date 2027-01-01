@@ -21,6 +21,7 @@ export const en: Record<string, string> = {
   '已刷新插件': 'Plugins refreshed',
   '刷新插件失败': 'Failed to refresh plugins',
   '歌曲搜索': 'Song search',
+  '链接解析': 'Link resolution',
   '歌曲详情': 'Track details',
   '音频播放': 'Audio streaming',
   '音源自带歌词': 'Source lyrics',

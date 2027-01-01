@@ -117,7 +117,7 @@ func (p *lrclibLocal) Search(ctx context.Context, q Query, limit int) ([]Result,
 	var instrumental []Result
 	for _, item := range items {
 		base := Result{
-			Source:   "lrclib",
+			Source:   "lrclib-local",
 			RemoteID: strconv.FormatInt(item.id, 10),
 			Title:    item.title,
 			Artist:   item.artist,

@@ -80,6 +80,40 @@ func TestSearchCandidatesCapsProviderResults(t *testing.T) {
 	}
 }
 
+func TestSearchCandidatesPrefersOriginProvider(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, _ := newTestService(t)
+	local := &namedProvider{name: "lrclib-local", results: []Result{{
+		Source: "lrclib-local", RemoteID: "local", Title: "Song", Artist: "Artist",
+		Duration: 200, Synced: true, Content: "[00:01.00]local\n",
+	}}}
+	origin := &namedProvider{name: "netease", results: []Result{{
+		Source: "netease", RemoteID: "origin", Title: "Song", Artist: "Artist",
+		Duration: 201, Synced: true, Content: "[00:01.00]origin\n",
+	}}}
+	svc.providersOverride = []Provider{local, origin}
+	got, err := svc.SearchCandidates(ctx, Query{Title: "Song", Artist: "Artist", Duration: 200}, "netease", "", CandidateLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("candidates = %+v", got)
+	}
+	if got[0].Source != "netease" || got[1].Source != "lrclib-local" {
+		t.Fatalf("order = %+v, want origin provider first", got)
+	}
+}
+
+type namedProvider struct {
+	name    string
+	results []Result
+}
+
+func (p *namedProvider) Name() string { return p.name }
+func (p *namedProvider) Search(context.Context, Query, int) ([]Result, error) {
+	return p.results, nil
+}
+
 func TestSearchCandidatesWithoutDurationKeepsResults(t *testing.T) {
 	ctx := context.Background()
 	svc, _, _, _ := newTestService(t)

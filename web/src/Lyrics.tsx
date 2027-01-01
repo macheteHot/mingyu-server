@@ -264,6 +264,7 @@ export default function Lyrics() {
     tag: t('内嵌标签'),
     file: t('本地文件'),
     instrumental: t('纯音乐'),
+    'lrclib-local': t('本地数据库'),
   }
   const originTagLabel: Record<string, string> = {
     manual: t('权威'),

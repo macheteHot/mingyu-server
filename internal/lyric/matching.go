@@ -71,6 +71,7 @@ func (s *Service) Search(ctx context.Context, q Query, limit int) ([]Result, err
 				continue
 			}
 			seen[key] = true
+			r.Provider = p.Name()
 			r.Exact = durationMatches(q.Duration, r.Duration)
 			out = append(out, r)
 		}
@@ -148,8 +149,20 @@ func (s *Service) SearchCandidates(ctx context.Context, q Query, originType, ori
 		}
 		filtered = append(filtered, r)
 	}
+	origin := strings.TrimSpace(originType)
+	preferred := func(r Result) bool {
+		if origin == "" {
+			return false
+		}
+		return strings.EqualFold(r.Provider, origin) || strings.EqualFold(r.Source, origin)
+	}
 	sort.SliceStable(filtered, func(i, j int) bool {
 		a, b := filtered[i], filtered[j]
+		// Prefer lyrics from the source the song itself came from. Generic
+		// provider priority only orders the fallback candidates.
+		if pa, pb := preferred(a), preferred(b); pa != pb {
+			return pa
+		}
 		if a.Synced != b.Synced {
 			return a.Synced
 		}
@@ -243,6 +256,20 @@ func (s *Service) matchWith(ctx context.Context, t store.Track, scope matchScope
 			}
 		}
 		providers = filtered
+	}
+	// A track that originated from a plugin source should ask that plugin's
+	// own lyrics provider before falling back to generic provider order.
+	if origin := strings.TrimSpace(t.OriginType); origin != "" {
+		for i, p := range providers {
+			if strings.EqualFold(p.Name(), origin) {
+				if i > 0 {
+					preferred := providers[i]
+					copy(providers[1:i+1], providers[0:i])
+					providers[0] = preferred
+				}
+				break
+			}
+		}
 	}
 	var (
 		errs         []error

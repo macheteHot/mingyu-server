@@ -53,7 +53,7 @@ func TestLrclibLocalSearch(t *testing.T) {
 	if err != nil || len(got) == 0 {
 		t.Fatalf("search = %+v, %v", got, err)
 	}
-	if got[0].Source != "lrclib" || got[0].RemoteID != "1" || !got[0].Synced || !got[0].Local {
+	if got[0].Source != "lrclib-local" || got[0].RemoteID != "1" || !got[0].Synced || !got[0].Local {
 		t.Fatalf("best = %+v", got[0])
 	}
 	if got[0].Content != "[00:01.00]我们吻别\n" {

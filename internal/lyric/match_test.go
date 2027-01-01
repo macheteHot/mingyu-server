@@ -180,6 +180,33 @@ func TestMatchPrefersLocalProvider(t *testing.T) {
 	}
 }
 
+// A track that came from a plugin source asks that plugin's own lyrics
+// provider before generic provider order.
+func TestMatchPrefersOriginProvider(t *testing.T) {
+	ctx := context.Background()
+	svc, st, _, id := newTestService(t)
+	track := setTrackMetadata(t, st, id, "七里香", 297)
+	track.OriginType = "netease"
+
+	local := &countingProvider{name: "lrclib-local", results: []Result{{
+		Source: "lrclib-local", RemoteID: "1", Title: "七里香", Artist: "周杰伦",
+		Duration: 297, Content: "[00:01.00]local\n", Synced: true, Local: true,
+	}}}
+	origin := &countingProvider{name: "netease", results: []Result{{
+		Source: "netease", RemoteID: "2", Title: "七里香", Artist: "周杰伦",
+		Duration: 297, Content: "[00:01.00]origin\n", Synced: true,
+	}}}
+	svc.providersOverride = []Provider{local, origin}
+
+	got, err := svc.Match(ctx, track)
+	if err != nil || got == nil || got.Content != "[00:01.00]origin\n" {
+		t.Fatalf("origin match = %+v, %v", got, err)
+	}
+	if origin.calls != 1 || local.calls != 0 {
+		t.Fatalf("calls origin=%d local=%d, want 1/0", origin.calls, local.calls)
+	}
+}
+
 // The dump stores many releases under a romanised artist name. An identical
 // title plus a matching duration is enough there; other providers still need
 // the artist to agree.
