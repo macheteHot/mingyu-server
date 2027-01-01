@@ -220,6 +220,27 @@ func TestLowBitrateListSettingsAndReplace(t *testing.T) {
 		t.Fatalf("non-matching search = %+v", got)
 	}
 
+	exportRec := rig.do(t, http.MethodGet, "/api/admin/library/low-bitrate/export", nil, "")
+	if exportRec.Code != http.StatusOK {
+		t.Fatalf("export = %d %s", exportRec.Code, exportRec.Body.String())
+	}
+	if got := exportRec.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/csv") {
+		t.Fatalf("export content type = %q", got)
+	}
+	if !strings.HasPrefix(exportRec.Header().Get("Content-Disposition"), "attachment;") {
+		t.Fatalf("export disposition = %q", exportRec.Header().Get("Content-Disposition"))
+	}
+	exportBody := exportRec.Body.String()
+	if !strings.HasPrefix(exportBody, "\xEF\xBB\xBF") ||
+		!strings.Contains(exportBody, "id,title,artist,album\nso-low,Low,Artist,Album\n") ||
+		strings.Contains(exportBody, "so-high") {
+		t.Fatalf("export body = %q", exportBody)
+	}
+	exportRec = rig.do(t, http.MethodGet, "/api/admin/library/low-bitrate/export?q=zzz", nil, "")
+	if exportRec.Code != http.StatusOK || strings.Contains(exportRec.Body.String(), "so-low") {
+		t.Fatalf("filtered export = %d %q", exportRec.Code, exportRec.Body.String())
+	}
+
 	// A regular user cannot read or modify low-bitrate management.
 	if _, err := rig.store.EnsureDevUser(ctx, "viewer"); err != nil {
 		t.Fatal(err)

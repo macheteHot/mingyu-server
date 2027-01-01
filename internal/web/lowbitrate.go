@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/csv"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/macheteHot/mingyu-server/internal/media"
 	"github.com/macheteHot/mingyu-server/internal/spectrogram"
@@ -107,6 +109,35 @@ func (s *Server) handleLowBitrate(w http.ResponseWriter, r *http.Request) {
 		out.Songs = append(out.Songs, s.lowBitrateSong(t))
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// handleLowBitrateExport streams the filtered low-bitrate list as UTF-8 CSV
+// with a BOM so spreadsheet apps open Chinese titles without mojibake.
+func (s *Server) handleLowBitrateExport(w http.ResponseWriter, r *http.Request) {
+	if s.requireAdmin(w, r) == nil {
+		return
+	}
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "GET required"})
+		return
+	}
+	ctx := r.Context()
+	tracks, err := s.store.LowBitrateTracksExport(ctx, s.lowBitrateThreshold(ctx), strings.TrimSpace(r.URL.Query().Get("q")))
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "无法导出低码率歌曲"})
+		return
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition",
+		fmt.Sprintf(`attachment; filename="low-bitrate-%s.csv"`, time.Now().Format("20060102-150405")))
+	w.Header().Set("Cache-Control", "private, no-store")
+	_, _ = w.Write([]byte("\xEF\xBB\xBF"))
+	cw := csv.NewWriter(w)
+	_ = cw.Write([]string{"id", "title", "artist", "album"})
+	for _, t := range tracks {
+		_ = cw.Write([]string{t.ID, t.Title, t.ArtistName, t.AlbumName})
+	}
+	cw.Flush()
 }
 
 // handleLowBitrateSettings reads or saves the low-bitrate threshold.

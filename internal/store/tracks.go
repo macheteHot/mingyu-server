@@ -417,17 +417,9 @@ const losslessTrackSQL = `(lower(coalesce(t.codec,'')) in ('flac','alac','ape','
 	or lower(coalesce(t.codec,'')) like 'dsd_%'
 	or lower(t.suffix) in ('flac','wav','aiff','aif','ape','dsf','dff'))`
 
-// LowBitrateTracks lists visible lossy tracks whose bitrate is below threshold
-// kbps, lowest bitrate first.
-func (s *Store) LowBitrateTracks(ctx context.Context, threshold int, query string, limit, offset int) ([]Track, int, error) {
+func lowBitrateWhere(threshold int, query string) (string, []any) {
 	if threshold <= 0 {
 		threshold = 320
-	}
-	if limit <= 0 || limit > 200 {
-		limit = 30
-	}
-	if offset < 0 {
-		offset = 0
 	}
 	where := `t.missing = 0 and t.file_path <> '' and t.bit_rate > 0 and t.bit_rate < ? and not ` + losslessTrackSQL
 	args := []any{threshold}
@@ -444,6 +436,19 @@ func (s *Store) LowBitrateTracks(ctx context.Context, threshold int, query strin
 			args = append(args, like)
 		}
 	}
+	return where, args
+}
+
+// LowBitrateTracks lists visible lossy tracks whose bitrate is below threshold
+// kbps, lowest bitrate first.
+func (s *Store) LowBitrateTracks(ctx context.Context, threshold int, query string, limit, offset int) ([]Track, int, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 30
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	where, args := lowBitrateWhere(threshold, query)
 	var total int
 	if err := s.db.QueryRowContext(ctx,
 		`select count(*)`+trackJoins+` where `+where, args...).Scan(&total); err != nil {
@@ -457,6 +462,15 @@ func (s *Store) LowBitrateTracks(ctx context.Context, threshold int, query strin
 		return nil, 0, err
 	}
 	return list, total, nil
+}
+
+// LowBitrateTracksExport returns every visible lossy track below threshold so
+// administrators can export the complete list without pagination.
+func (s *Store) LowBitrateTracksExport(ctx context.Context, threshold int, query string) ([]Track, error) {
+	where, args := lowBitrateWhere(threshold, query)
+	return s.tracks(ctx, `select `+trackColumns+trackJoins+` where `+where+`
+		order by t.bit_rate asc, ar.sort_name collate nocase, al.name collate nocase,
+			t.disc_no, t.track_no, t.sort_title, t.id`, args...)
 }
 
 // TrackByOrigin finds a downloaded track by its external video id.

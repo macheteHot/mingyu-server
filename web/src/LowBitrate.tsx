@@ -13,7 +13,7 @@ import {
   Typography,
   Upload,
 } from 'antd'
-import { AudioOutlined, DeleteOutlined, ReloadOutlined, SearchOutlined, UploadOutlined } from '@ant-design/icons'
+import { AudioOutlined, DeleteOutlined, DownloadOutlined, ReloadOutlined, SearchOutlined, UploadOutlined } from '@ant-design/icons'
 import { AdminCover } from './AdminCover'
 import { ApiError, api } from './api'
 import SpectrogramModal from './SpectrogramModal'
@@ -104,6 +104,7 @@ export default function LowBitrate() {
   const [query, setQuery] = useState('')
   const [debounced, setDebounced] = useState('')
   const [loading, setLoading] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const [error, setError] = useState('')
   const [replacing, setReplacing] = useState('')
   const [deleting, setDeleting] = useState('')
@@ -180,6 +181,44 @@ export default function LowBitrate() {
       setError(err instanceof ApiError ? err.message : t('保存失败'))
     } finally {
       setSavingThreshold(false)
+    }
+  }
+
+  const exportCsv = async () => {
+    setExporting(true)
+    setError('')
+    try {
+      const params = new URLSearchParams()
+      if (debounced) params.set('q', debounced)
+      const queryString = params.toString()
+      const res = await fetch(
+        `/api/admin/library/low-bitrate/export${queryString ? `?${queryString}` : ''}`,
+        { credentials: 'same-origin' },
+      )
+      if (!res.ok) {
+        let message = `HTTP ${res.status}`
+        try {
+          const data = (await res.json()) as { error?: unknown }
+          if (typeof data?.error === 'string' && data.error) message = data.error
+        } catch {
+          // keep HTTP status fallback
+        }
+        throw new Error(message)
+      }
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `low-bitrate-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}.csv`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(url)
+      message.success(t('已导出 CSV'))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('导出失败'))
+    } finally {
+      setExporting(false)
     }
   }
 
@@ -328,13 +367,22 @@ export default function LowBitrate() {
             placeholder={t('搜索歌曲名、歌手、专辑或 ID')}
             style={{ maxWidth: 360 }}
           />
-          <Button
-            icon={<ReloadOutlined />}
-            loading={loading}
-            onClick={() => setReloadToken((v) => v + 1)}
-          >
-            {t('刷新')}
-          </Button>
+          <Space wrap>
+            <Button
+              icon={<DownloadOutlined />}
+              loading={exporting}
+              onClick={() => void exportCsv()}
+            >
+              {t('导出 CSV')}
+            </Button>
+            <Button
+              icon={<ReloadOutlined />}
+              loading={loading}
+              onClick={() => setReloadToken((v) => v + 1)}
+            >
+              {t('刷新')}
+            </Button>
+          </Space>
         </Flex>
         {error ? (
           <Alert type="error" showIcon message={error} style={{ marginBottom: 12 }} />
