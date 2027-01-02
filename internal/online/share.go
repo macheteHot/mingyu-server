@@ -305,6 +305,8 @@ func shareNeedsRedirect(raw string) bool {
 // linkOnlySource finds a plugin source without text search (usually the
 // generic pasted-URL plugin) for share-link fallback.
 func (s *Service) linkOnlySource() (string, *Chain) {
+	s.pluginMu.RLock()
+	defer s.pluginMu.RUnlock()
 	for _, chain := range s.sources {
 		if def := chain.Def(); def.LinkOnly {
 			return def.Prefix, chain

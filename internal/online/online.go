@@ -173,6 +173,7 @@ type Service struct {
 	byPrefix map[string]*Chain
 
 	pluginMu       sync.RWMutex
+	pluginReloadMu sync.Mutex
 	pluginRuntimes map[string]*pluginRuntime
 	pluginOrder    []string
 	pluginKey      []byte
@@ -311,7 +312,7 @@ func (s *Service) httpClient(timeout time.Duration) *http.Client {
 // back to configured plugin sources, so callers should treat it as a miss, not a
 // failure.
 func (s *Service) SourceLyrics(ctx context.Context, originType, originID, songID string) (string, error) {
-	chain := s.sources[originType]
+	chain := s.sourceByName(originType)
 	if chain == nil {
 		return "", fmt.Errorf("未知来源 %s", originType)
 	}

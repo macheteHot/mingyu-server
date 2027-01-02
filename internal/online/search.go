@@ -197,7 +197,7 @@ func (s *Service) searchCandidates(ctx context.Context, rest, mode, user string,
 		if !selected[def.Name] {
 			continue
 		}
-		src := s.sources[def.Name]
+		src := s.sourceByName(def.Name)
 		if src == nil {
 			continue
 		}
@@ -418,7 +418,7 @@ func (s *Service) directMatchPrefix(ctx context.Context, prefix, id string) ([]T
 	if prefix == HintPrefix {
 		return nil, false
 	}
-	src := s.byPrefix[prefix]
+	src := s.sourceByPrefix(prefix)
 	if src == nil {
 		return nil, false
 	}
@@ -543,7 +543,7 @@ func (s *Service) HintText(ctx context.Context, sourceName string) string {
 // Hint rebuilds the hint entry for a source that cannot be used right now.
 func (s *Service) Hint(ctx context.Context, sourceName string) Track {
 	if name, code, ok := strings.Cut(sourceName, ":"); ok {
-		if src := s.sources[name]; src != nil {
+		if src := s.sourceByName(name); src != nil {
 			return notice(src.Def(), code)
 		}
 	}

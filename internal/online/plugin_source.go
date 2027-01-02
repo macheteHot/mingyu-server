@@ -433,6 +433,13 @@ func pluginClientFor(ctx context.Context, s *Service, cfg plugin.Config) *plugin
 // ReloadPlugins re-reads plugin configs, fetches manifests, and rebuilds the
 // HTTP source definitions and chains. Failures are isolated per plugin.
 func (s *Service) ReloadPlugins(ctx context.Context) {
+	s.pluginReloadMu.Lock()
+	defer s.pluginReloadMu.Unlock()
+	s.reloadPluginsLocked(ctx)
+}
+
+// reloadPluginsLocked is ReloadPlugins with pluginReloadMu already held.
+func (s *Service) reloadPluginsLocked(ctx context.Context) {
 	if s.store == nil {
 		return
 	}

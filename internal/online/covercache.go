@@ -84,7 +84,7 @@ func (s *Service) CoverRef(prefix, id string) string {
 	}
 	src := s.sourceByPrefix(prefix)
 	if src == nil {
-		src = s.sources[prefix]
+		src = s.sourceByName(prefix)
 	}
 	if src == nil {
 		return ""

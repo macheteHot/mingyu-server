@@ -96,4 +96,12 @@ func TestErrorMessageLocalization(t *testing.T) {
 	if addBody.Error.Message != "歌曲已在歌单中或重复" {
 		t.Fatalf("duplicate add message = %q", addBody.Error.Message)
 	}
+
+	// Media failures follow the caller's language as well.
+	if got := localizeErrorMessage("zh", "Cannot play track"); got != "无法播放歌曲" {
+		t.Fatalf("localized media error = %q", got)
+	}
+	if got := localizeErrorMessage("en", "Cannot play track"); got != "Cannot play track" {
+		t.Fatalf("english media error = %q", got)
+	}
 }

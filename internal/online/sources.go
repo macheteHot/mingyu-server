@@ -8,12 +8,7 @@ import (
 
 // SourceByName returns the source whose Def().Name matches origin_type.
 func (s *Service) SourceByName(name string) *Chain {
-	for _, src := range s.sources {
-		if src.Def().Name == name {
-			return src
-		}
-	}
-	return nil
+	return s.sourceByName(name)
 }
 
 // PageURL rebuilds the original page URL for a stored origin. It is used to
@@ -40,7 +35,7 @@ func (s *Service) EnsureCover(ctx context.Context, sourceName, id, destBase stri
 
 // SourceName maps a virtual id prefix (yt, bili) to the stored origin type.
 func (s *Service) SourceName(prefix string) (string, bool) {
-	src := s.byPrefix[prefix]
+	src := s.sourceByPrefix(prefix)
 	if src == nil {
 		return "", false
 	}

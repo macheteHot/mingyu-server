@@ -9,7 +9,17 @@ import (
 	"github.com/macheteHot/mingyu-server/internal/sourcecfg"
 )
 
-func (s *Service) sourceByPrefix(prefix string) *Chain { return s.byPrefix[prefix] }
+func (s *Service) sourceByPrefix(prefix string) *Chain {
+	s.pluginMu.RLock()
+	defer s.pluginMu.RUnlock()
+	return s.byPrefix[prefix]
+}
+
+func (s *Service) sourceByName(name string) *Chain {
+	s.pluginMu.RLock()
+	defer s.pluginMu.RUnlock()
+	return s.sources[name]
+}
 
 // ParseRef accepts "<prefix>:<id>", a bare id for legacy sources, or a page URL.
 func (s *Service) ParseRef(ref string) (prefix, id string, ok bool) {
@@ -17,12 +27,14 @@ func (s *Service) ParseRef(ref string) (prefix, id string, ok bool) {
 	if ref == "" {
 		return "", "", false
 	}
+	s.pluginMu.RLock()
+	defer s.pluginMu.RUnlock()
 	if p, rest, found := strings.Cut(ref, ":"); found {
 		p = strings.ToLower(p)
 		if p == HintPrefix {
 			return p, rest, true
 		}
-		if src := s.sourceByPrefix(p); src != nil && src.Validate(rest) {
+		if src := s.byPrefix[p]; src != nil && src.Validate(rest) {
 			return src.Def().Prefix, rest, true
 		}
 	}
