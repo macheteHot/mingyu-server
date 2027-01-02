@@ -140,6 +140,9 @@ export const en: Record<string, string> = {
   '专辑资料': 'Album info',
   '查找封面': 'Search cover',
   '查找专辑封面: {0}': 'Search album cover: {0}',
+  '请先填写专辑名': 'Enter an album name first',
+  '可修改专辑名和专辑艺人后搜索封面。':
+    'Edit the album name and album artist, then search for covers.',
   '正在获取插件封面…': 'Fetching covers from plugins…',
   '返回了多个封面，请手动选择要写入的图片。':
     'Multiple covers were returned. Choose one image to save.',

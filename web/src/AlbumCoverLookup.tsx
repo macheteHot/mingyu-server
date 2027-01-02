@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Alert, App, Button, Flex, Modal, Spin, Tag, Typography } from 'antd'
+import { Alert, App, Button, Flex, Input, Modal, Spin, Tag, Typography } from 'antd'
 import { CheckCircleFilled, PictureOutlined, SearchOutlined } from '@ant-design/icons'
 import { api } from './api'
 import { ResponsiveImg } from './ResponsiveImg'
@@ -112,7 +112,27 @@ export function AlbumCoverLookup({
   const [preview, setPreview] = useState<Preview | null>(null)
   const [choice, setChoice] = useState<number | null>(null)
   const [error, setError] = useState('')
+  const [queryName, setQueryName] = useState('')
+  const [queryArtist, setQueryArtist] = useState('')
   const seq = useRef(0)
+
+  const defaultName = () => name?.trim() || album.name
+  const defaultArtist = () => artist?.trim() || album.artist
+
+  const resetResult = () => {
+    seq.current++
+    setLoading(false)
+    setPreview(null)
+    setChoice(null)
+    setError('')
+  }
+
+  const openLookup = () => {
+    resetResult()
+    setQueryName(defaultName())
+    setQueryArtist(defaultArtist())
+    setOpen(true)
+  }
 
   const close = () => {
     seq.current++
@@ -125,8 +145,13 @@ export function AlbumCoverLookup({
   }
 
   const lookup = async () => {
+    const nextName = queryName.trim()
+    const nextArtist = queryArtist.trim()
+    if (!nextName) {
+      setError(t('请先填写专辑名'))
+      return
+    }
     const id = ++seq.current
-    setOpen(true)
     setLoading(true)
     setPreview(null)
     setChoice(null)
@@ -136,7 +161,7 @@ export function AlbumCoverLookup({
         '/api/admin/library/album/cover/search',
         {
           method: 'POST',
-          body: JSON.stringify({ id: album.id, name: name?.trim(), artist: artist?.trim() }),
+          body: JSON.stringify({ id: album.id, name: nextName, artist: nextArtist }),
         },
       )
       if (id !== seq.current) return
@@ -194,34 +219,66 @@ export function AlbumCoverLookup({
         <button
           type="button"
           className="artist-avatar-hover-btn"
-          onClick={() => void lookup()}
+          onClick={openLookup}
           disabled={busy}
         >
           <SearchOutlined />
           <span>{t('查找')}</span>
         </button>
       ) : (
-        <Button size={size} icon={<PictureOutlined />} onClick={() => void lookup()} disabled={busy}>
+        <Button size={size} icon={<PictureOutlined />} onClick={openLookup} disabled={busy}>
           {t('查找封面')}
         </Button>
       )}
       <Modal
-        title={t('查找专辑封面: {0}', name?.trim() || album.name)}
+        title={t('查找专辑封面: {0}', queryName.trim() || defaultName())}
         open={open}
         onCancel={() => {
           if (!saving) close()
         }}
-        onOk={() => void apply()}
-        confirmLoading={saving}
-        okText={t('写入封面')}
+        onOk={() => void (preview ? apply() : lookup())}
+        confirmLoading={preview ? saving : loading}
+        okText={preview ? t('写入封面') : t('搜索')}
         cancelText={t('取消')}
         cancelButtonProps={{ disabled: saving }}
         maskClosable={!busy}
         closable={!saving}
-        okButtonProps={{ disabled: loading || saving || !preview || choice === null }}
+        okButtonProps={{
+          disabled: preview
+            ? loading || saving || choice === null
+            : saving || loading || !queryName.trim(),
+        }}
         width={760}
         destroyOnHidden
       >
+        <Flex gap={8} wrap style={{ marginBottom: 12 }}>
+          <Input
+            addonBefore={t('专辑名')}
+            value={queryName}
+            onChange={(event) => {
+              setQueryName(event.target.value)
+              resetResult()
+            }}
+            onPressEnter={() => void lookup()}
+            placeholder={t('专辑名')}
+            maxLength={200}
+            disabled={saving}
+            style={{ flex: '1 1 260px' }}
+          />
+          <Input
+            addonBefore={t('专辑艺人')}
+            value={queryArtist}
+            onChange={(event) => {
+              setQueryArtist(event.target.value)
+              resetResult()
+            }}
+            onPressEnter={() => void lookup()}
+            placeholder={t('专辑艺人')}
+            maxLength={200}
+            disabled={saving}
+            style={{ flex: '1 1 220px' }}
+          />
+        </Flex>
         {loading ? (
           <Flex vertical align="center" gap={12} style={{ padding: '28px 0' }}>
             <Spin />
@@ -251,7 +308,11 @@ export function AlbumCoverLookup({
               ))}
             </div>
           </>
-        ) : null}
+        ) : error ? null : (
+          <Typography.Text type="secondary">
+            {t('可修改专辑名和专辑艺人后搜索封面。')}
+          </Typography.Text>
+        )}
         {error ? <Alert type="error" showIcon message={error} style={{ marginTop: 12 }} /> : null}
       </Modal>
     </>
