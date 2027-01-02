@@ -251,6 +251,8 @@ var errorMessagesZH = map[string]string{
 	"Current authentication is not a revocable API token":       "当前认证方式不是可撤销的 API 令牌",
 	"Demo login is disabled":                                    "演示登录未启用",
 	"Dev login is disabled":                                     "开发模式登录未启用",
+	"Duplicate song id":                                         "歌曲重复或已在歌单中",
+	"Song is already in the playlist or duplicated":             "歌曲已在歌单中或重复",
 	"Endpoint not found":                                        "接口不存在",
 	"Failed to count albums":                                    "无法统计专辑数量",
 	"Failed to count artists":                                   "无法统计歌手数量",

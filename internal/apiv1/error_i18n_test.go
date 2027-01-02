@@ -63,4 +63,37 @@ func TestErrorMessageLocalization(t *testing.T) {
 	if body.Error.Message != "未知的搜索源: podcast" {
 		t.Fatalf("dynamic localized message = %q", body.Error.Message)
 	}
+
+	// Playlist duplicate errors follow the same Accept-Language negotiation.
+	for lang, want := range map[string]string{
+		"zh-CN": "歌曲重复或已在歌单中",
+		"en-US": "Duplicate song id",
+	} {
+		rec = env.request(t, http.MethodPost, "/api/v1/playlists",
+			CreatePlaylistRequest{Name: "dup", SongIDs: []string{"so-1", "so-1"}},
+			http.Header{"Accept-Language": {lang}})
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("duplicate create lang=%q status = %d body=%s", lang, rec.Code, rec.Body.String())
+		}
+		var dupBody ErrorResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &dupBody); err != nil {
+			t.Fatal(err)
+		}
+		if dupBody.Error.Message != want {
+			t.Fatalf("duplicate create lang=%q message = %q, want %q", lang, dupBody.Error.Message, want)
+		}
+	}
+	rec = env.request(t, http.MethodPost, "/api/v1/playlists/"+env.playlistID+"/entries",
+		AddPlaylistEntriesRequest{SongIDs: []string{"so-1"}},
+		http.Header{"Accept-Language": {"zh-CN"}})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("duplicate add status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var addBody ErrorResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &addBody); err != nil {
+		t.Fatal(err)
+	}
+	if addBody.Error.Message != "歌曲已在歌单中或重复" {
+		t.Fatalf("duplicate add message = %q", addBody.Error.Message)
+	}
 }
