@@ -37,6 +37,12 @@ func TestArtistPartsCredits(t *testing.T) {
 		{"Earth, Wind & Fire", []string{"Earth, Wind & Fire"}},
 		{"孙露 雷婷 张玮伽", []string{"孙露", "雷婷", "张玮伽"}},
 		{"周杰伦 & 周杰伦", []string{"周杰伦"}},
+		{"李宗盛 (Feat. 卢冠廷)", []string{"李宗盛", "卢冠廷"}},
+		{"李宗盛 (Feat. 李剑青 白安)", []string{"李宗盛", "李剑青", "白安"}},
+		{"罗志祥 (Feat. 黄渤 孙红雷 黄磊 王迅 张艺兴)", []string{"罗志祥", "黄渤", "孙红雷", "黄磊", "王迅", "张艺兴"}},
+		{"蔡依林（Feat. 周杰伦）", []string{"蔡依林", "周杰伦"}},
+		{"张洪量 + 莫文蔚", []string{"张洪量", "莫文蔚"}},
+		{"周杰伦 [feat. 费玉清]", []string{"周杰伦", "费玉清"}},
 	}
 	for _, tc := range cases {
 		got := ArtistParts(tc.in)

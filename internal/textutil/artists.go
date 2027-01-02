@@ -8,7 +8,8 @@ import (
 )
 
 var (
-	artistFeatDelimiters = regexp.MustCompile(`(?i)\s+(?:feat\.?|ft\.?|featuring|with|x)\s+`)
+	artistFeatDelimiters = regexp.MustCompile(`(?i)\s+(?:feat\.?|ft\.?|featuring|with|\+|x)\s+`)
+	artistFeatParen      = regexp.MustCompile(`(?i)[\(（\[【]\s*(?:feat\.?|ft\.?|featuring|with)\s+([^\)）\]】]+)[\)）\]】]`)
 	artistHardDelimiters = regexp.MustCompile(`[、，；;＆×／]`)
 )
 
@@ -21,6 +22,23 @@ func ArtistParts(name string) []string {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil
+	}
+	// "(Feat. 周杰伦)", "（feat. 郭富城 蔡依林）" and similar parenthetical
+	// credits are separate performers, not part of the primary artist name.
+	var featured []string
+	for {
+		match := artistFeatParen.FindStringSubmatch(name)
+		if match == nil {
+			break
+		}
+		if inner := strings.TrimSpace(match[1]); inner != "" {
+			featured = append(featured, inner)
+		}
+		name = strings.TrimSpace(artistFeatParen.ReplaceAllString(name, " "))
+	}
+	if name == "" && len(featured) > 0 {
+		name = strings.Join(featured, "、")
+		featured = nil
 	}
 	hasHan := strings.ContainsFunc(name, func(r rune) bool { return unicode.Is(unicode.Han, r) })
 	// Space-separated CJK names like "孙露 雷婷 张玮伽" are collaboration
@@ -35,7 +53,11 @@ func ArtistParts(name string) []string {
 			}
 		}
 		if allHan {
-			return dedupeArtistParts(fields)
+			out := dedupeArtistParts(fields)
+			for _, feat := range featured {
+				out = append(out, ArtistParts(feat)...)
+			}
+			return dedupeArtistParts(out)
 		}
 	}
 	if hasHan {
@@ -79,6 +101,9 @@ func ArtistParts(name string) []string {
 			}
 		}
 		out = expanded
+	}
+	for _, feat := range featured {
+		out = append(out, ArtistParts(feat)...)
 	}
 	return dedupeArtistParts(out)
 }
