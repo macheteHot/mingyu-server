@@ -5868,7 +5868,7 @@ paths:
       tags:
         - Playlists
     post:
-      description: Creates a private playlist owned by the caller. songIds may include virtual source ids; storing the playlist triggers their download into the library. Unknown ids fail with 422. Returns 201 with Location and ETag headers and the full PlaylistDetail.
+      description: Creates a private playlist owned by the caller. songIds may include virtual source ids; storing the playlist triggers their download into the library. Duplicate songIds fail with 409. Unknown ids fail with 422. Returns 201 with Location and ETag headers and the full PlaylistDetail.
       operationId: postCreatePlaylist
       requestBody:
         content:
@@ -5910,6 +5910,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Cross-site cookie-authenticated request rejected
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Duplicate song id
         "422":
           content:
             application/json:
@@ -6221,7 +6227,7 @@ paths:
         - Playlists
   /api/v1/playlists/{id}/entries:
     post:
-      description: Adds songIds at position top (default) or bottom of an owned playlist. Local ids are stored directly; virtual source ids are stored and trigger their download into the library. Unknown ids return 422. Accepts If-Match; returns updated full PlaylistDetail and new ETag.
+      description: Adds songIds at position top (default) or bottom of an owned playlist. Songs already in the playlist and duplicates within songIds fail with 409 without changing the playlist. Local ids are stored directly; virtual source ids are stored and trigger their download into the library. Unknown ids return 422. Accepts If-Match; returns updated full PlaylistDetail and new ETag.
       operationId: postAddPlaylistEntries
       parameters:
         - description: Playlist id
@@ -6272,6 +6278,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Playlist not found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Duplicate song id or song already in playlist
         "412":
           content:
             application/json:

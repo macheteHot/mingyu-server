@@ -2209,7 +2209,7 @@ Lists only the caller's own playlists (newest changed first). Other users' playl
 
 **Summary:** Create playlist
 
-Creates a private playlist owned by the caller. songIds may include virtual source ids; storing the playlist triggers their download into the library. Unknown ids fail with 422. Returns 201 with Location and ETag headers and the full PlaylistDetail.
+Creates a private playlist owned by the caller. songIds may include virtual source ids; storing the playlist triggers their download into the library. Duplicate songIds fail with 409. Unknown ids fail with 422. Returns 201 with Location and ETag headers and the full PlaylistDetail.
 
 **Parameters:** none.
 
@@ -2230,6 +2230,7 @@ Schema: [`CreatePlaylistRequest`](#createplaylistrequest)
 | 400 | Malformed JSON body | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 401 | Missing or invalid token | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 403 | Cross-site cookie-authenticated request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 409 | Duplicate song id | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 422 | Empty name or unknown song id | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 
 #### `GET /api/v1/playlists/{id}`
@@ -2389,7 +2390,7 @@ Removes the uploaded cover of an owned playlist (a missing file is ignored) and 
 
 **Summary:** Add entries to playlist
 
-Adds songIds at position top (default) or bottom of an owned playlist. Local ids are stored directly; virtual source ids are stored and trigger their download into the library. Unknown ids return 422. Accepts If-Match; returns updated full PlaylistDetail and new ETag.
+Adds songIds at position top (default) or bottom of an owned playlist. Songs already in the playlist and duplicates within songIds fail with 409 without changing the playlist. Local ids are stored directly; virtual source ids are stored and trigger their download into the library. Unknown ids return 422. Accepts If-Match; returns updated full PlaylistDetail and new ETag.
 
 **Path parameters**
 
@@ -2415,6 +2416,7 @@ Schema: [`AddPlaylistEntriesRequest`](#addplaylistentriesrequest)
 | 401 | Missing or invalid token | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 403 | Not the playlist owner or cross-site request rejected | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 404 | Playlist not found | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
+| 409 | Duplicate song id or song already in playlist | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 412 | Stale If-Match revision | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 | 422 | Empty songIds, unknown song id or invalid position | [`ErrorResponse`](#errorresponse) (`application/json`) | — |
 

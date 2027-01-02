@@ -42,7 +42,7 @@ func playlistRoutes() []RouteSpec {
 			Method:      http.MethodPost,
 			Pattern:     "/api/v1/playlists",
 			Summary:     "Create playlist",
-			Description: "Creates a private playlist owned by the caller. songIds may include virtual source ids; storing the playlist triggers their download into the library. Unknown ids fail with 422. Returns 201 with Location and ETag headers and the full PlaylistDetail.",
+			Description: "Creates a private playlist owned by the caller. songIds may include virtual source ids; storing the playlist triggers their download into the library. Duplicate songIds fail with 409. Unknown ids fail with 422. Returns 201 with Location and ETag headers and the full PlaylistDetail.",
 			Tag:         TagPlaylists,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleCreatePlaylist,
@@ -52,6 +52,7 @@ func playlistRoutes() []RouteSpec {
 				{Status: http.StatusBadRequest, Type: ErrorResponse{}, Description: "Malformed JSON body"},
 				{Status: http.StatusUnauthorized, Type: ErrorResponse{}, Description: "Missing or invalid token"},
 				{Status: http.StatusForbidden, Type: ErrorResponse{}, Description: "Cross-site cookie-authenticated request rejected"},
+				{Status: http.StatusConflict, Type: ErrorResponse{}, Description: "Duplicate song id"},
 				{Status: http.StatusUnprocessableEntity, Type: ErrorResponse{}, Description: "Empty name or unknown song id"},
 			},
 		},
@@ -115,7 +116,7 @@ func playlistRoutes() []RouteSpec {
 			Method:      http.MethodPost,
 			Pattern:     "/api/v1/playlists/{id}/entries",
 			Summary:     "Add entries to playlist",
-			Description: "Adds songIds at position top (default) or bottom of an owned playlist. Local ids are stored directly; virtual source ids are stored and trigger their download into the library. Unknown ids return 422. Accepts If-Match; returns updated full PlaylistDetail and new ETag.",
+			Description: "Adds songIds at position top (default) or bottom of an owned playlist. Songs already in the playlist and duplicates within songIds fail with 409 without changing the playlist. Local ids are stored directly; virtual source ids are stored and trigger their download into the library. Unknown ids return 422. Accepts If-Match; returns updated full PlaylistDetail and new ETag.",
 			Tag:         TagPlaylists,
 			Auth:        AuthUser,
 			Handler:     (*Server).handleAddPlaylistEntries,
@@ -127,6 +128,7 @@ func playlistRoutes() []RouteSpec {
 				{Status: http.StatusUnauthorized, Type: ErrorResponse{}, Description: "Missing or invalid token"},
 				{Status: http.StatusForbidden, Type: ErrorResponse{}, Description: "Not the playlist owner or cross-site request rejected"},
 				{Status: http.StatusNotFound, Type: ErrorResponse{}, Description: "Playlist not found"},
+				{Status: http.StatusConflict, Type: ErrorResponse{}, Description: "Duplicate song id or song already in playlist"},
 				{Status: http.StatusPreconditionFailed, Type: ErrorResponse{}, Description: "Stale If-Match revision"},
 				{Status: http.StatusUnprocessableEntity, Type: ErrorResponse{}, Description: "Empty songIds, unknown song id or invalid position"},
 			},
@@ -454,6 +456,13 @@ func (s *Server) writePlaylistStoreError(w http.ResponseWriter, r *http.Request,
 		s.writePlaylistPreconditionFailed(w, r, userID, id)
 	case errors.Is(err, store.ErrPlaylistEntryNotFound):
 		writeError(w, http.StatusNotFound, CodeNotFound, "Playlist entry not found", nil)
+	case errors.Is(err, store.ErrPlaylistDuplicate):
+		var dup *store.PlaylistDuplicateError
+		details := any(nil)
+		if errors.As(err, &dup) {
+			details = map[string]any{"songId": dup.SongID}
+		}
+		writeError(w, http.StatusConflict, CodeConflict, "Song is already in the playlist or duplicated", details)
 	case errors.Is(err, store.ErrPlaylistOrder):
 		if orderMessage == "" {
 			orderMessage = "Invalid playlist ordering"
@@ -598,6 +607,11 @@ func (s *Server) handleCreatePlaylist(w http.ResponseWriter, r *http.Request) {
 	}
 	p, err := s.store.CreatePlaylistV1(ctx, user.ID, name, false, songIDs)
 	if err != nil {
+		var dup *store.PlaylistDuplicateError
+		if errors.As(err, &dup) {
+			writeError(w, http.StatusConflict, CodeConflict, "Duplicate song id", map[string]any{"songId": dup.SongID})
+			return
+		}
 		if s.log != nil {
 			s.log.Warn("apiv1 create playlist", "err", err)
 		}

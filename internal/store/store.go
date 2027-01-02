@@ -47,6 +47,10 @@ func Open(path string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("migrating track artist credit: %w", err)
 	}
+	if err := migratePlaylistItemDuplicates(tx); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("deduplicating playlist items: %w", err)
+	}
 	if _, err := tx.Exec(schema); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("initializing database: %w", err)
@@ -187,6 +191,22 @@ func migrateTrackArtistCredit(tx *sql.Tx) error {
 		return nil
 	}
 	_, err = tx.Exec(`alter table track add column artist_credit text not null default ''`)
+	return err
+}
+
+// migratePlaylistItemDuplicates removes repeated songs from existing
+// playlists before the unique (playlist_id, track_id) index is created. It
+// keeps the earliest row for each pair.
+func migratePlaylistItemDuplicates(tx *sql.Tx) error {
+	var table int
+	if err := tx.QueryRow(`select count(*) from sqlite_master where type='table' and name='playlist_item'`).Scan(&table); err != nil {
+		return err
+	}
+	if table == 0 {
+		return nil
+	}
+	_, err := tx.Exec(`delete from playlist_item
+		where id not in (select min(id) from playlist_item group by playlist_id, track_id)`)
 	return err
 }
 

@@ -15,13 +15,13 @@ func TestPlaylistSummaryAndSearchMetadata(t *testing.T) {
 	seedTrack(t, st, Track{ID: "so-a", ArtistID: "ar-Artist", AlbumID: "al-1", LibraryID: int(lib), Title: "A", Duration: 42, OriginType: "example", OriginID: "video", FilePath: "a.mp3", DownloadState: "done"})
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
-	p, err := st.CreatePlaylist(ctx, "user1", "duplicates", []string{"so-a", "deleted", "so-a"})
+	p, err := st.CreatePlaylist(ctx, "user1", "duplicates", []string{"so-a", "deleted"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	st.DB().SetMaxOpenConns(1)
 	list, err := st.OwnedPlaylists(ctx, "user1")
-	if err != nil || len(list) != 1 || list[0].OwnerName != "Alice" || list[0].Duration != 84 || list[0].SongCount != 3 {
+	if err != nil || len(list) != 1 || list[0].OwnerName != "Alice" || list[0].Duration != 42 || list[0].SongCount != 2 {
 		t.Fatalf("summary %+v %v", list, err)
 	}
 	if ids, err := st.PlaylistAlbums(ctx, p.ID); err != nil || !slices.Equal(ids, []string{"al-1"}) {

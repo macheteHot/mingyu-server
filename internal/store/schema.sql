@@ -457,6 +457,9 @@ CREATE TABLE IF NOT EXISTS playlist_item (
     added_at    integer -- UTC Unix microseconds; NULL for undated legacy entries
 );
 
+-- index playlist_item_playlist_track
+CREATE UNIQUE INDEX IF NOT EXISTS playlist_item_playlist_track on playlist_item (playlist_id, track_id);
+
 -- table smart_playlist
 CREATE TABLE IF NOT EXISTS smart_playlist (
     id text primary key,

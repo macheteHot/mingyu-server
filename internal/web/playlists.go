@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -132,16 +133,13 @@ func (s *Server) handlePlaylists(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 400, map[string]string{"error": "请检查歌单名和歌曲 ID"})
 			return
 		}
-		seen := map[string]bool{}
-		ids := []string{}
-		for _, id := range body.Add {
-			if !seen[id] {
-				seen[id] = true
-				ids = append(ids, id)
-			}
-		}
+		ids := body.Add
 		p, err := s.store.CreatePlaylist(r.Context(), user.ID, strings.TrimSpace(body.Name), ids)
 		if err != nil {
+			if errors.Is(err, store.ErrPlaylistDuplicate) {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "歌曲重复或已在歌单中"})
+				return
+			}
 			writeJSON(w, 500, map[string]string{"error": "新建歌单失败"})
 			return
 		}
@@ -210,7 +208,7 @@ func (s *Server) handlePlaylist(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "请检查歌单内容"})
 				return
 			}
-			edit := store.PlaylistEdit{Comment: body.Comment, Public: body.Public, Add: body.Add, Remove: body.Remove, Revision: body.Revision, Unique: true}
+			edit := store.PlaylistEdit{Comment: body.Comment, Public: body.Public, Add: body.Add, Remove: body.Remove, Revision: body.Revision}
 			if body.Name != nil {
 				edit.Name = strings.TrimSpace(*body.Name)
 				if edit.Name == "" || len(edit.Name) > 512 {
@@ -219,6 +217,10 @@ func (s *Server) handlePlaylist(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			if err := s.store.EditPlaylist(r.Context(), user.ID, id, &edit); err != nil {
+				if errors.Is(err, store.ErrPlaylistDuplicate) {
+					writeJSON(w, http.StatusBadRequest, map[string]string{"error": "歌曲重复或已在歌单中"})
+					return
+				}
 				if err == store.ErrPlaylistChanged {
 					writeJSON(w, 409, map[string]string{"error": "歌单已变更，请刷新后重试"})
 					return

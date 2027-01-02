@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -14,29 +15,38 @@ func TestPlaylistAddedOrderSurvivesReordering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := st.CreatePlaylist(ctx, u.ID, "songs", []string{"a", "b", "a"})
+	if _, err := st.CreatePlaylist(ctx, u.ID, "bad", []string{"a", "b", "a"}); !errors.Is(err, ErrPlaylistDuplicate) {
+		t.Fatalf("duplicate create err = %v", err)
+	}
+	p, err := st.CreatePlaylist(ctx, u.ID, "songs", []string{"a", "b"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	before, err := st.PlaylistTrackIDs(ctx, p.ID)
-	if err != nil || !slices.Equal(before, []string{"a", "b", "a"}) {
+	if err != nil || !slices.Equal(before, []string{"b", "a"}) {
 		t.Fatal(before, err)
 	}
 	if err := st.EditPlaylist(ctx, u.ID, p.ID, &PlaylistEdit{Remove: []int{0}, Revision: &p.Revision}); err != nil {
 		t.Fatal(err)
 	}
+	if err := st.UpdatePlaylist(ctx, u.ID, p.ID, "renamed", "", nil, []string{"c", "c"}, nil); !errors.Is(err, ErrPlaylistDuplicate) {
+		t.Fatalf("duplicate add err = %v", err)
+	}
 	if err := st.UpdatePlaylist(ctx, u.ID, p.ID, "renamed", "", nil, []string{"c"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	after, err := st.PlaylistTrackIDs(ctx, p.ID)
-	if err != nil || !slices.Equal(after, []string{"c", "b", "a"}) {
+	if err != nil || !slices.Equal(after, []string{"c", "a"}) {
 		t.Fatal(after, err)
 	}
-	if err := st.ReplacePlaylist(ctx, u.ID, p.ID, "", []string{"c", "a", "b", "d"}); err != nil {
+	if err := st.ReplacePlaylist(ctx, u.ID, p.ID, "", []string{"c", "a", "d", "c"}); !errors.Is(err, ErrPlaylistDuplicate) {
+		t.Fatalf("duplicate replace err = %v", err)
+	}
+	if err := st.ReplacePlaylist(ctx, u.ID, p.ID, "", []string{"c", "a", "d"}); err != nil {
 		t.Fatal(err)
 	}
 	final, err := st.PlaylistTrackIDs(ctx, p.ID)
-	if err != nil || !slices.Equal(final, []string{"d", "c", "b", "a"}) {
+	if err != nil || !slices.Equal(final, []string{"d", "c", "a"}) {
 		t.Fatal(final, err)
 	}
 }

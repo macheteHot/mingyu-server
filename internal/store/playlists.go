@@ -23,7 +23,7 @@ type Playlist struct {
 
 // Aggregate in the same statement as the playlist so listing a collection
 // never holds a cursor while borrowing a second database connection. Count
-// unresolved entries too; a repeated song contributes its duration each time.
+// unresolved entries too.
 const playlistColumns = `id, owner_id, name, comment, public, created_at, changed_at, revision,
  (select username from user where id = playlist.owner_id),
  (select count(*) from playlist_item where playlist_id = playlist.id),
@@ -114,6 +114,33 @@ func (s *Store) PlaylistTrackIDs(ctx context.Context, id string) ([]string, erro
 	return ids, rows.Err()
 }
 
+// ErrPlaylistDuplicate is returned when a playlist operation would store the
+// same track twice in one playlist.
+var ErrPlaylistDuplicate = errors.New("duplicate playlist track")
+
+// PlaylistDuplicateError identifies the repeated track id.
+type PlaylistDuplicateError struct {
+	SongID string
+}
+
+func (e *PlaylistDuplicateError) Error() string {
+	return "duplicate playlist track: " + e.SongID
+}
+
+func (e *PlaylistDuplicateError) Unwrap() error { return ErrPlaylistDuplicate }
+
+// firstDuplicateTrackID reports the first repeated id in trackIDs.
+func firstDuplicateTrackID(trackIDs []string) (string, bool) {
+	seen := make(map[string]bool, len(trackIDs))
+	for _, id := range trackIDs {
+		if seen[id] {
+			return id, true
+		}
+		seen[id] = true
+	}
+	return "", false
+}
+
 type playlistItem struct {
 	rowID int64
 	ID    string
@@ -138,6 +165,9 @@ func playlistItems(ctx context.Context, db *sql.Tx, id string) ([]playlistItem, 
 }
 
 func (s *Store) CreatePlaylist(ctx context.Context, userID, name string, trackIDs []string) (*Playlist, error) {
+	if dup, ok := firstDuplicateTrackID(trackIDs); ok {
+		return nil, &PlaylistDuplicateError{SongID: dup}
+	}
 	id := NewID()
 	now := Now()
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -173,7 +203,8 @@ func (s *Store) UpdatePlaylist(ctx context.Context, userID, id, name, comment st
 
 var ErrPlaylistChanged = errors.New("playlist changed")
 
-// Remove addresses occurrences in the original list, preserving virtual IDs and duplicates.
+// Remove addresses occurrences in the original list, preserving virtual IDs.
+// Added tracks are deduplicated against the remaining entries and each other.
 type PlaylistEdit struct {
 	Name     string
 	Comment  *string
@@ -181,7 +212,6 @@ type PlaylistEdit struct {
 	Add      []string
 	Remove   []int
 	Revision *int
-	Unique   bool
 }
 
 func (s *Store) EditPlaylist(ctx context.Context, userID, id string, edit *PlaylistEdit) error {
@@ -235,19 +265,15 @@ func (s *Store) EditPlaylist(ctx context.Context, userID, id string, edit *Playl
 		}
 		ids = kept
 	}
-	if edit.Unique {
-		seen := map[string]bool{}
-		for _, item := range ids {
-			seen[item.ID] = true
+	seen := make(map[string]bool, len(ids)+len(edit.Add))
+	for _, item := range ids {
+		seen[item.ID] = true
+	}
+	for _, id := range edit.Add {
+		if seen[id] {
+			return &PlaylistDuplicateError{SongID: id}
 		}
-		unique := []string{}
-		for _, id := range edit.Add {
-			if !seen[id] {
-				unique = append(unique, id)
-				seen[id] = true
-			}
-		}
-		edit.Add = unique
+		seen[id] = true
 	}
 
 	if name != "" {
@@ -299,7 +325,10 @@ func (s *Store) ReplacePlaylist(ctx context.Context, userID, id, name string, tr
 		}
 	}
 	// A full replacement changes membership, never the date of retained
-	// occurrences. Insert new songs in request order, newest last.
+	// tracks. Insert new songs in request order, newest last.
+	if dup, ok := firstDuplicateTrackID(trackIDs); ok {
+		return &PlaylistDuplicateError{SongID: dup}
+	}
 	old, err := playlistItems(ctx, tx, id)
 	if err != nil {
 		return err

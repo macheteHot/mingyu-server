@@ -533,8 +533,15 @@ func TestPlaylistUpdateDeleteAndPreconditions(t *testing.T) {
 func TestPlaylistEntryMutations(t *testing.T) {
 	env := newTestEnv(t)
 
+	// Duplicate songIds on create fail with 409.
+	rec := env.request(t, http.MethodPost, "/api/v1/playlists",
+		CreatePlaylistRequest{Name: "Dup", SongIDs: []string{"so-1", "so-1"}}, nil)
+	if rec.Code != http.StatusConflict || env.decodeError(t, rec).Code != CodeConflict {
+		t.Fatalf("duplicate create = %d %s", rec.Code, rec.Body.String())
+	}
+
 	// Start with an empty playlist.
-	rec := env.request(t, http.MethodPost, "/api/v1/playlists", CreatePlaylistRequest{Name: "Entries"}, nil)
+	rec = env.request(t, http.MethodPost, "/api/v1/playlists", CreatePlaylistRequest{Name: "Entries"}, nil)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body.String())
 	}
@@ -568,18 +575,23 @@ func TestPlaylistEntryMutations(t *testing.T) {
 	}
 	e2, e3 := detail.Entries[0].ID, detail.Entries[1].ID
 
-	// Default position is top.
+	// Existing and repeated songs are rejected with 409 and leave the playlist
+	// unchanged.
 	rec = env.request(t, http.MethodPost, base+"/entries",
-		AddPlaylistEntriesRequest{SongIDs: []string{"so-1"}},
+		AddPlaylistEntriesRequest{SongIDs: []string{"so-1", "so-2"}},
 		http.Header{"If-Match": {etag(3)}})
-	detail = playlistTestDecodeDetail(t, rec)
-	if detail.Revision != 4 || len(detail.Entries) != 4 ||
-		detail.Entries[0].SongID != "so-1" || detail.Entries[1].ID != e2 ||
-		detail.Entries[2].ID != e3 || detail.Entries[3].ID != e1 {
-		t.Fatalf("add default top = %+v", detail)
+	if rec.Code != http.StatusConflict || env.decodeError(t, rec).Code != CodeConflict {
+		t.Fatalf("duplicate add = %d %s", rec.Code, rec.Body.String())
 	}
-	e4 := detail.Entries[0].ID
-	etag4 := rec.Header().Get("ETag")
+	rec = env.request(t, http.MethodGet, base, nil, nil)
+	detail = playlistTestDecodeDetail(t, rec)
+	if detail.Revision != 3 || rec.Header().Get("ETag") != etag(3) ||
+		len(detail.Entries) != 3 ||
+		detail.Entries[0].ID != e2 || detail.Entries[1].ID != e3 ||
+		detail.Entries[2].ID != e1 {
+		t.Fatalf("after duplicate add = %+v etag=%q", detail, rec.Header().Get("ETag"))
+	}
+	etag3 := rec.Header().Get("ETag")
 
 	// Validation and precondition failures for add.
 	rec = env.request(t, http.MethodPost, base+"/entries",
@@ -600,7 +612,7 @@ func TestPlaylistEntryMutations(t *testing.T) {
 	rec = env.request(t, http.MethodPost, base+"/entries",
 		AddPlaylistEntriesRequest{SongIDs: []string{"so-1"}}, http.Header{"If-Match": {etag(2)}})
 	currentETag, currentRev := playlistTestPreconditionDetails(t, env, rec)
-	if currentETag != etag(4) || currentRev != 4 {
+	if currentETag != etag(3) || currentRev != 3 {
 		t.Fatalf("add stale details = %q rev %d", currentETag, currentRev)
 	}
 	rec = env.request(t, http.MethodPost, base+"/entries", "{", nil)
@@ -614,12 +626,12 @@ func TestPlaylistEntryMutations(t *testing.T) {
 	}
 
 	// Reorder to a valid permutation.
-	wantOrder := []string{e1, e3, e2, e4}
+	wantOrder := []string{e1, e3, e2}
 	rec = env.request(t, http.MethodPut, base+"/entries/order",
 		ReorderPlaylistEntriesRequest{EntryIDs: wantOrder},
-		http.Header{"If-Match": {etag4}})
+		http.Header{"If-Match": {etag3}})
 	detail = playlistTestDecodeDetail(t, rec)
-	if detail.Revision != 5 || rec.Header().Get("ETag") != etag(5) || len(detail.Entries) != 4 {
+	if detail.Revision != 4 || rec.Header().Get("ETag") != etag(4) || len(detail.Entries) != 3 {
 		t.Fatalf("reorder = %+v etag=%q", detail, rec.Header().Get("ETag"))
 	}
 	for i, entry := range detail.Entries {
@@ -628,39 +640,39 @@ func TestPlaylistEntryMutations(t *testing.T) {
 		}
 	}
 	if detail.Entries[0].SongID != "so-1" || detail.Entries[1].SongID != "so-3" ||
-		detail.Entries[2].SongID != "so-2" || detail.Entries[3].SongID != "so-1" {
+		detail.Entries[2].SongID != "so-2" {
 		t.Fatalf("reordered songs = %+v", detail.Entries)
 	}
-	etag5 := rec.Header().Get("ETag")
+	etag4 := rec.Header().Get("ETag")
 
 	// Invalid reorders.
 	invalidOrders := [][]string{
-		{e1, e3, e2},
-		{e1, e1, e2, e4},
-		{e1, e2, e3, "pli-999999"},
+		{e1, e3},
+		{e1, e1, e2},
+		{e1, e2, "pli-999999"},
 		{"garbage"},
 	}
 	for _, order := range invalidOrders {
 		rec = env.request(t, http.MethodPut, base+"/entries/order",
-			ReorderPlaylistEntriesRequest{EntryIDs: order}, http.Header{"If-Match": {etag5}})
+			ReorderPlaylistEntriesRequest{EntryIDs: order}, http.Header{"If-Match": {etag4}})
 		if rec.Code != http.StatusUnprocessableEntity || env.decodeError(t, rec).Code != CodeValidationFailed {
 			t.Fatalf("invalid order %v = %d %s", order, rec.Code, rec.Body.String())
 		}
 	}
 	// Stale reorder precondition.
 	rec = env.request(t, http.MethodPut, base+"/entries/order",
-		ReorderPlaylistEntriesRequest{EntryIDs: wantOrder}, http.Header{"If-Match": {etag4}})
+		ReorderPlaylistEntriesRequest{EntryIDs: wantOrder}, http.Header{"If-Match": {etag3}})
 	currentETag, currentRev = playlistTestPreconditionDetails(t, env, rec)
-	if currentETag != etag5 || currentRev != 5 {
+	if currentETag != etag4 || currentRev != 4 {
 		t.Fatalf("reorder stale details = %q rev %d", currentETag, currentRev)
 	}
 
 	// Remove one entry by stable id.
 	rec = env.request(t, http.MethodDelete, base+"/entries/"+e2, nil,
-		http.Header{"If-Match": {etag5}})
+		http.Header{"If-Match": {etag4}})
 	detail = playlistTestDecodeDetail(t, rec)
-	if detail.Revision != 6 || rec.Header().Get("ETag") != etag(6) ||
-		detail.EntryTotal != 3 || len(detail.Entries) != 3 {
+	if detail.Revision != 5 || rec.Header().Get("ETag") != etag(5) ||
+		detail.EntryTotal != 2 || len(detail.Entries) != 2 {
 		t.Fatalf("remove = %+v etag=%q", detail, rec.Header().Get("ETag"))
 	}
 	for _, entry := range detail.Entries {
@@ -668,11 +680,11 @@ func TestPlaylistEntryMutations(t *testing.T) {
 			t.Fatalf("removed entry still present: %+v", detail.Entries)
 		}
 	}
-	etag6 := rec.Header().Get("ETag")
+	etag5 := rec.Header().Get("ETag")
 
 	// Removing the same entry again is 404.
 	rec = env.request(t, http.MethodDelete, base+"/entries/"+e2, nil,
-		http.Header{"If-Match": {etag6}})
+		http.Header{"If-Match": {etag5}})
 	if rec.Code != http.StatusNotFound || env.decodeError(t, rec).Code != CodeNotFound {
 		t.Fatalf("remove missing = %d %s", rec.Code, rec.Body.String())
 	}
@@ -689,17 +701,16 @@ func TestPlaylistEntryMutations(t *testing.T) {
 	}
 	// Stale If-Match on remove keeps the entry.
 	rec = env.request(t, http.MethodDelete, base+"/entries/"+e3, nil,
-		http.Header{"If-Match": {etag5}})
+		http.Header{"If-Match": {etag4}})
 	currentETag, currentRev = playlistTestPreconditionDetails(t, env, rec)
-	if currentETag != etag6 || currentRev != 6 {
+	if currentETag != etag5 || currentRev != 5 {
 		t.Fatalf("remove stale details = %q rev %d", currentETag, currentRev)
 	}
 	rec = env.request(t, http.MethodGet, base, nil, nil)
 	detail = playlistTestDecodeDetail(t, rec)
-	if detail.EntryTotal != 3 {
+	if detail.EntryTotal != 2 {
 		t.Fatalf("entry was removed despite stale If-Match: %+v", detail)
 	}
 }
-
 func playlistTestStrPtr(s string) *string { return &s }
 func playlistTestBoolPtr(b bool) *bool    { return &b }

@@ -80,10 +80,12 @@ func TestWebMusic(t *testing.T) {
 		}
 	}
 	var p playlistView
-	request("POST", "playlists", `{"name":"测试","add":["so-a","so-b","so-a"]}`, 201, &p)
+	request("POST", "playlists", `{"name":"测试","add":["so-a","so-b","so-a"]}`, 400, nil)
+	request("POST", "playlists", `{"name":"测试","add":["so-a","so-b"]}`, 201, &p)
 	path := "playlists/" + p.ID
 	request("PATCH", path, `{"order":[1,0],"revision":1}`, 400, nil)
-	request("PATCH", path, `{"name":"编辑","comment":"说明","revision":1,"add":["so-a","so-c"]}`, 200, &p)
+	request("PATCH", path, `{"name":"编辑","comment":"说明","revision":1,"add":["so-a","so-c"]}`, 400, nil)
+	request("PATCH", path, `{"name":"编辑","comment":"说明","revision":1,"add":["so-c"]}`, 200, &p)
 	if p.SongCount != 3 || p.Name != "编辑" || p.Comment != "说明" {
 		t.Fatalf("edit: %+v", p)
 	}

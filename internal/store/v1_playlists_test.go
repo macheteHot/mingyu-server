@@ -30,14 +30,17 @@ func TestV1PlaylistCreateOrderAndPublicFlag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := st.CreatePlaylistV1(ctx, u.ID, "road trip", true, []string{"so-1", "so-2", "so-1"})
+	if _, err := st.CreatePlaylistV1(ctx, u.ID, "bad", true, []string{"so-1", "so-2", "so-1"}); !errors.Is(err, ErrPlaylistDuplicate) {
+		t.Fatalf("duplicate create err = %v", err)
+	}
+	p, err := st.CreatePlaylistV1(ctx, u.ID, "road trip", true, []string{"so-1", "so-2"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if p.ID == "" || p.OwnerID != u.ID || p.Name != "road trip" || !p.Public {
 		t.Fatalf("created playlist = %+v", p)
 	}
-	if p.Revision != 1 || p.CreatedAt == "" || p.ChangedAt == "" || p.SongCount != 3 {
+	if p.Revision != 1 || p.CreatedAt == "" || p.ChangedAt == "" || p.SongCount != 2 {
 		t.Fatalf("created metadata = %+v", p)
 	}
 
@@ -45,7 +48,7 @@ func TestV1PlaylistCreateOrderAndPublicFlag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := v1EntryTrackIDs(entries); !slices.Equal(got, []string{"so-1", "so-2", "so-1"}) {
+	if got := v1EntryTrackIDs(entries); !slices.Equal(got, []string{"so-1", "so-2"}) {
 		t.Fatalf("entries = %v", got)
 	}
 	for _, e := range entries {
@@ -53,7 +56,7 @@ func TestV1PlaylistCreateOrderAndPublicFlag(t *testing.T) {
 			t.Fatalf("entry = %+v", e)
 		}
 	}
-	if entries[0].AddedAt <= entries[1].AddedAt || entries[1].AddedAt <= entries[2].AddedAt {
+	if entries[0].AddedAt <= entries[1].AddedAt {
 		t.Fatalf("added_at not strictly descending: %+v", entries)
 	}
 }
@@ -95,12 +98,19 @@ func TestV1PlaylistAddTopBottomAndStableEntryIDs(t *testing.T) {
 	if err := st.AddPlaylistEntries(ctx, u.ID, p.ID, nil, "top", nil); err != nil {
 		t.Fatal(err)
 	}
+	// Adding an existing or repeated id fails without changing the playlist.
+	for _, ids := range [][]string{{"a"}, {"x"}, {"z", "z"}} {
+		err := st.AddPlaylistEntries(ctx, u.ID, p.ID, ids, "top", &beforeNoop.Revision)
+		if !errors.Is(err, ErrPlaylistDuplicate) {
+			t.Fatalf("duplicate add %v err = %v", ids, err)
+		}
+	}
 	afterNoop, err := st.OwnedPlaylist(ctx, u.ID, p.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if afterNoop.Revision != beforeNoop.Revision {
-		t.Fatalf("empty add bumped revision: %d -> %d", beforeNoop.Revision, afterNoop.Revision)
+		t.Fatalf("rejected add bumped revision: %d -> %d", beforeNoop.Revision, afterNoop.Revision)
 	}
 
 	entries, err = st.PlaylistEntries(ctx, p.ID)

@@ -119,9 +119,13 @@ func (s *Store) UpdatePlaylistV1(ctx context.Context, userID, id string, name *s
 // CreatePlaylistV1 creates a playlist with an explicit public flag. It starts
 // at revision 1 with created_at/changed_at set to the current time. Entries
 // are stored with unique, descending added_at values so the requested songIds
-// order is the order returned by PlaylistEntries (newest-first). Duplicates in
-// trackIDs are preserved. Revision is not checked on creation.
+// order is the order returned by PlaylistEntries (newest-first). Duplicate
+// track ids in trackIDs return ErrPlaylistDuplicate. Revision is not checked
+// on creation.
 func (s *Store) CreatePlaylistV1(ctx context.Context, userID, name string, public bool, trackIDs []string) (*Playlist, error) {
+	if dup, ok := firstDuplicateTrackID(trackIDs); ok {
+		return nil, &PlaylistDuplicateError{SongID: dup}
+	}
 	id := NewID()
 	now := Now()
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -142,6 +146,34 @@ func (s *Store) CreatePlaylistV1(ctx context.Context, userID, name string, publi
 		return nil, err
 	}
 	return s.Playlist(ctx, userID, id)
+}
+
+// rejectPlaylistDuplicatesTx returns ErrPlaylistDuplicate when trackIDs repeats
+// an id or contains a track already present in the playlist.
+func rejectPlaylistDuplicatesTx(ctx context.Context, tx *sql.Tx, id string, trackIDs []string) error {
+	rows, err := tx.QueryContext(ctx, `select track_id from playlist_item where playlist_id = ?`, id)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	seen := map[string]bool{}
+	for rows.Next() {
+		var trackID string
+		if err := rows.Scan(&trackID); err != nil {
+			return err
+		}
+		seen[trackID] = true
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, trackID := range trackIDs {
+		if seen[trackID] {
+			return &PlaylistDuplicateError{SongID: trackID}
+		}
+		seen[trackID] = true
+	}
+	return nil
 }
 
 // insertPlaylistItemsOrderedTx inserts trackIDs so that the first id has the
@@ -166,11 +198,12 @@ func insertPlaylistItemsOrderedTx(ctx context.Context, tx *sql.Tx, id string, tr
 // "bottom" places them after all dated existing entries (legacy undated NULL
 // rows still sort last, as everywhere else).
 //
-// Duplicate track ids are allowed. Track ids are not resolved or validated
-// here; handlers may resolve/reject unknown ids before calling. An empty
-// trackIDs slice is a no-op (ownership and revision are still checked, but the
-// revision is not bumped). On success revision advances and changed_at is
-// strictly later.
+// Track ids already in the playlist and duplicates within trackIDs return
+// ErrPlaylistDuplicate without changing anything. Track ids are not resolved
+// or validated here; handlers may resolve/reject unknown ids before calling.
+// An empty trackIDs slice is a no-op (ownership and revision are still
+// checked, but the revision is not bumped). On success revision advances and
+// changed_at is strictly later.
 func (s *Store) AddPlaylistEntries(ctx context.Context, userID, id string, trackIDs []string, position string, revision *int) error {
 	if position != "" && position != "top" && position != "bottom" {
 		return ErrPlaylistOrder
@@ -190,6 +223,9 @@ func (s *Store) AddPlaylistEntries(ctx context.Context, userID, id string, track
 	}
 	if len(trackIDs) == 0 {
 		return nil
+	}
+	if err := rejectPlaylistDuplicatesTx(ctx, tx, id, trackIDs); err != nil {
+		return err
 	}
 
 	nowMicro := time.Now().UnixMicro()
