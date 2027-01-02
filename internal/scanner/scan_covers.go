@@ -97,8 +97,28 @@ func (s *Scanner) ClassifyCovers(ctx context.Context) {
 			classified++
 		}
 	}
+	repaired := 0
+	if ids, err := s.store.AlbumsWithPlaceholderCoverKinds(ctx); err == nil {
+		for _, id := range ids {
+			path := libraryfs.CoverPath(s.coversDir, id)
+			st, err := os.Stat(path)
+			if err != nil || st.Size() == 0 || isPlaceholderCover(path, id) {
+				continue
+			}
+			if err := s.store.SetAlbumCoverKind(ctx, id, store.CoverReal); err != nil {
+				s.log.Warn("cover repair", "album", id, "err", err)
+				continue
+			}
+			repaired++
+		}
+	} else {
+		s.log.Warn("cover repair", "err", err)
+	}
 	if classified > 0 {
 		s.log.Info("covers classified", "albums", classified)
+	}
+	if repaired > 0 {
+		s.log.Info("covers repaired", "albums", repaired)
 	}
 }
 

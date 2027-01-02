@@ -80,6 +80,22 @@ func TestWAVInfoTagsGBK(t *testing.T) {
 	}
 }
 
+func TestWAVInfoGarbageDoesNotOverrideID3(t *testing.T) {
+	path := buildTestWAV(t, map[string][]byte{
+		"IART": []byte("????"),
+		"INAM": []byte("??"),
+		"IPRD": []byte("????"),
+	})
+	probed := map[string]string{"title": "传奇", "artist": "凤凰传奇", "album": "胡杨新娘"}
+	applyWAVInfo(probed, path)
+	if probed["title"] != "传奇" || probed["artist"] != "凤凰传奇" || probed["album"] != "胡杨新娘" {
+		t.Fatalf("applyWAVInfo overwrote good tags: %v", probed)
+	}
+	if tags := WAVInfoTags(path); len(tags) != 0 {
+		t.Fatalf("WAVInfoTags kept lossy values: %v", tags)
+	}
+}
+
 func TestWAVInfoTagsUTF8(t *testing.T) {
 	path := buildTestWAV(t, map[string][]byte{
 		"IART": []byte("周杰伦"),

@@ -17,6 +17,10 @@ func TestLooksMojibake(t *testing.T) {
 		{"gbk as latin1", "ä¸­æ–‡", true},
 		{"gbk garbage", "锟斤拷锟斤拷", true},
 		{"invalid utf8", string([]byte{0xD6, 0xDC, 0xBD, 0xDC}), true},
+		{"question marks only", "????", true},
+		{"question marks prefix", "?Hi-Res?????", true},
+		{"legitimate question", "Help, Lord! Wilt Thou quite destroy us?", false},
+		{"single question", "Why?", false},
 	}
 	for _, tc := range cases {
 		if got := LooksMojibake(tc.in); got != tc.want {

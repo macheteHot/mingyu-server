@@ -154,6 +154,28 @@ func (s *Store) AlbumsWithUnknownCoverKind(ctx context.Context, limit int) ([]st
 	return out, rows.Err()
 }
 
+// AlbumsWithPlaceholderCoverKinds lists albums currently marked as placeholder
+// or missed so startup can repair rows whose cached JPEG is actually real
+// (for example after a cover file was restored out of band).
+func (s *Store) AlbumsWithPlaceholderCoverKinds(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`select id from album where cover_kind in (?, ?) and cover_art_id <> '' order by id`,
+		CoverPlaceholder, CoverPlaceholderMiss)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
 // CountAlbumsNeedingCovers counts albums showing the placeholder whose visible
 // tracks are all scraped and can enter the cover queue.
 func (s *Store) CountAlbumsNeedingCovers(ctx context.Context) (int, error) {

@@ -29,6 +29,21 @@ func LooksMojibake(s string) bool {
 	if strings.ContainsRune(s, '\uFFFD') {
 		return true
 	}
+	// Legacy code page conversion replaces undecodable characters with '?'.
+	// A value made mostly of question marks is lossy garbage, not a title.
+	question, total := 0, 0
+	for _, r := range s {
+		if r == ' ' || r == '\t' || r == '\n' || r == '\r' {
+			continue
+		}
+		total++
+		if r == '?' {
+			question++
+		}
+	}
+	if question >= 2 && question*2 >= total {
+		return true
+	}
 	for _, marker := range mojibakeMarkers {
 		if strings.Contains(s, marker) {
 			return true

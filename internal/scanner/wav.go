@@ -78,7 +78,8 @@ func parseWAVInfo(payload []byte, out map[string]string) {
 		}
 		value := bytes.TrimRight(payload[8:8+size], "\x00")
 		if text, ok := textutil.DecodeLegacyText(value); ok {
-			if text = strings.TrimSpace(text); text != "" {
+			text = strings.TrimSpace(text)
+			if text != "" && !textutil.LooksMojibake(text) {
 				out[strings.ToUpper(id)] = text
 			}
 		}
@@ -105,11 +106,17 @@ func applyWAVInfo(tags map[string]string, path string) {
 	} {
 		if value := info[key]; value != "" {
 			if target != "track" || tags[target] == "" {
-				tags[target] = value
+				// A valid ID3 tag already read by ffprobe (for example UTF-16
+				// tags in the ID3 chunk) is better than RIFF INFO. Only replace
+				// missing or lossy values.
+				existing := strings.TrimSpace(tags[target])
+				if existing == "" || textutil.LooksMojibake(existing) {
+					tags[target] = value
+				}
 			}
 		}
 	}
-	if tags["artist"] == "" {
+	if strings.TrimSpace(tags["artist"]) == "" || textutil.LooksMojibake(tags["artist"]) {
 		if value := info["IPRO"]; value != "" {
 			tags["artist"] = value
 		}

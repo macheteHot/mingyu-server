@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -312,12 +313,16 @@ func (s *Scanner) ReplaceTrackFile(ctx context.Context, lib store.Library, old s
 // cleanTag drops mojibake tag values so the caller can fall back to the file
 // name or directory. A tag with U+FFFD (GBK decoded lossily by ffprobe) is not
 // better than the path, which is usually clean on an organized library.
+var tagQualityPrefix = regexp.MustCompile(`(?i)^(?:\s*[\(\[【（][^)\]】）]*(?:hi-?res|无损|高清|4k|hq)[^)\]】）]*[\)\]】）]\s*)+`)
+
 func cleanTag(v string) string {
 	v = textutil.CleanText(v)
 	if textutil.LooksMojibake(v) {
 		return ""
 	}
-	return strings.TrimSpace(v)
+	v = strings.TrimSpace(v)
+	v = strings.TrimSpace(tagQualityPrefix.ReplaceAllString(v, ""))
+	return v
 }
 
 // pathArtistAlbum derives the artist and album from an organized path:
