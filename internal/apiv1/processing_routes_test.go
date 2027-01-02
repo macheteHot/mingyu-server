@@ -21,12 +21,16 @@ func TestSongProcessingPendingFlagsAndPlayingPriority(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Pending tracks are invisible: song detail and playback are 404.
+	// Pending tracks stay directly addressable by their stable id so clients
+	// can follow a saved temporary song through conversion and playback.
 	rec := env.request(t, http.MethodGet, "/api/v1/songs/so-1", nil, nil)
-	libRequireStatus(t, rec, http.StatusNotFound)
+	libRequireStatus(t, rec, http.StatusOK)
+	if pending := libDecode[Song](t, rec); !pending.MetadataPending || pending.ID != "so-1" {
+		t.Fatalf("pending song detail = %+v", pending)
+	}
 	rec = env.request(t, http.MethodPost, "/api/v1/playback/now-playing",
 		NowPlayingRequest{SongID: "so-1", PositionSec: 1, IsPlaying: true}, nil)
-	if rec.Code != http.StatusNotFound {
+	if rec.Code != http.StatusNoContent {
 		t.Fatalf("pending now-playing = %d %s", rec.Code, rec.Body.String())
 	}
 
